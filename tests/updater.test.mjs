@@ -6,6 +6,7 @@ import {join,resolve} from 'node:path';
 import {spawn,execFileSync} from 'node:child_process';
 import net from 'node:net';
 import {once} from 'node:events';
+import {createAdmin} from '../app/auth.mjs';
 
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const until=async(fn, ms=25000)=>{
@@ -14,8 +15,10 @@ const until=async(fn, ms=25000)=>{
   throw Error('Délai de validation dépassé');
 };
 const git=(dir,...args)=>execFileSync('git',args,{cwd:dir,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
-const json=async url=>{const r=await fetch(url);assert.equal(r.status,200);return r.json()};
-const post=async(url,body)=>fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+let cookie='';
+const request=(url,opts={})=>fetch(url,{...opts,headers:{...opts.headers,Cookie:cookie}});
+const json=async url=>{const r=await request(url);assert.equal(r.status,200);return r.json()};
+const post=async(url,body)=>request(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
 test('mise à jour Git réelle, persistance, refus du déploiement modifié et restauration', {timeout:90000}, async()=>{
   const root=await mkdtemp(join(tmpdir(),'powerdesk-updater-test-'));
   const source=join(root,'publish'), work=join(root,'installed'), remote=join(root,'remote.git'), data=join(work,'data');
@@ -24,17 +27,18 @@ test('mise à jour Git réelle, persistance, refus du déploiement modifié et r
   try{
     await mkdir(source);git(root,'init','--bare',remote);git(source,'init','-b','main');
     git(source,'config','user.email','test@example.test');git(source,'config','user.name','Test');
-    await cp(resolve('app'),join(source,'app'),{recursive:true});await cp(resolve('runtime'),join(source,'runtime'),{recursive:true});
+    await cp(resolve('app'),join(source,'app'),{recursive:true,filter:src=>!src.split('/').includes('node_modules')});await cp(resolve('runtime'),join(source,'runtime'),{recursive:true});
     await writeFile(join(source,'app/VERSION'),'0.0.10\n');
     await writeFile(join(source,'.gitignore'),'data/\n');await writeFile(join(source,'compose.yaml'),'# baseline\n');
     git(source,'add','.');git(source,'commit','-m','baseline');git(source,'remote','add','origin',remote);git(source,'push','-u','origin','main');
-    git(root,'clone','-b','main',remote,work);await mkdir(data);
+    git(root,'clone','-b','main',remote,work);await mkdir(data);const password=await createAdmin(data);
     const probe=net.createServer().listen(0,'127.0.0.1');await once(probe,'listening');const port=probe.address().port;await new Promise(r=>probe.close(r));
     const base='http://127.0.0.1:'+port;
-    launch('sh',['runtime/runner.sh'],{DATA_DIR:data,PORT:String(port),POWERDESK_APP_DIR:join(work,'app')},work);
+    launch('sh',['runtime/runner.sh'],{DATA_DIR:data,PORT:String(port),POWERDESK_APP_DIR:join(work,'app'),POWERDESK_DEPS_DIR:resolve('app')},work);
     launch('sh',[resolve('runtime/updater.sh')],{POWERDESK_REPO:work,POWERDESK_STATE:join(data,'update'),POWERDESK_TEST_LOCAL_ORIGIN:'1',POWERDESK_CHECK_INTERVAL:'120',POWERDESK_HEALTH_TIMEOUT:'7'},work);
+    await until(async()=>{const r=await post(base+'/api/login',{password});if(!r.ok)return false;cookie=r.headers.get('set-cookie').split(';')[0];return true});
     await until(async()=>{const d=await json(base+'/api/update');return d.online&&d.state==='current'});
-    const note=await fetch(base+'/api/note',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({text:'À conserver'})});assert.equal(note.status,200);
+    const note=await request(base+'/api/note',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({text:'À conserver'})});assert.equal(note.status,200);
     await writeFile(join(source,'app/VERSION'),'0.0.11\n');git(source,'add','.');git(source,'commit','-m','application change');git(source,'push');
     assert.equal((await post(base+'/api/update',{action:'check'})).status,202);
     const available=await until(async()=>{const d=await json(base+'/api/update');return d.state==='available'&&d});

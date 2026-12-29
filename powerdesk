@@ -3,8 +3,8 @@ set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 action="${1:-help}"
 case "$action" in
-  install|start|update|restart|status|logs|stop|public|local) ;;
-  *) echo "Usage : sh powerdesk {install|start|update|restart|status|logs|stop|public HOTE|local}"; exit 0 ;;
+  install|start|update|restart|status|logs|stop|public|local|password) ;;
+  *) echo "Usage : sh powerdesk {install|start|update|restart|status|logs|stop|public HOTE|local|password}"; exit 0 ;;
 esac
 
 if [ "$action" = public ]; then
@@ -66,9 +66,11 @@ if ! docker info >/dev/null 2>&1; then
     exit 1
   fi
 fi
+[ -S /var/run/docker.sock ] || { echo "Socket Docker standard indisponible." >&2; exit 1; }
+export POWERDESK_DOCKER_GID="$(stat -c %g /var/run/docker.sock)"
 docker_cmd() {
   if [ "$docker_sudo" = 1 ]; then
-    sudo env "POWERDESK_UID=$POWERDESK_UID" "POWERDESK_GID=$POWERDESK_GID" "POWERDESK_UPDATER_UID=$POWERDESK_UPDATER_UID" "POWERDESK_UPDATER_GID=$POWERDESK_UPDATER_GID" \
+    sudo env "POWERDESK_DOCKER_GID=$POWERDESK_DOCKER_GID" "POWERDESK_UID=$POWERDESK_UID" "POWERDESK_GID=$POWERDESK_GID" "POWERDESK_UPDATER_UID=$POWERDESK_UPDATER_UID" "POWERDESK_UPDATER_GID=$POWERDESK_UPDATER_GID" \
       ${POWERDESK_BIND+"POWERDESK_BIND=$POWERDESK_BIND"} ${POWERDESK_PORT+"POWERDESK_PORT=$POWERDESK_PORT"} docker "$@"
   else
     docker "$@"
@@ -78,6 +80,10 @@ docker_cmd() {
 prepare_data() {
   mkdir -p data
   if [ "$(id -u)" = 0 ]; then chown "$POWERDESK_UID:$POWERDESK_GID" data; fi
+}
+prepare_runtime() {
+  prepare_data
+  docker_cmd compose run --rm --no-deps -T powerdesk sh /runtime/setup.sh
 }
 configure_public() {
   tmp=$(mktemp .env.XXXXXX)
@@ -91,11 +97,11 @@ configure_public() {
 }
 case "$action" in
   public)
-    prepare_data
+    prepare_runtime
     configure_public enabled
     docker_cmd compose --profile public up -d --no-build --force-recreate
     docker_cmd compose ps
-    echo "PowerDesk (test public sans authentification) : http://$public_host"
+    echo "PowerDesk : https://$public_host"
     ;;
   local)
     docker_cmd compose --profile public stop caddy
@@ -103,17 +109,22 @@ case "$action" in
     echo "Caddy arrêté. L'accès local reste disponible."
     ;;
   install|start)
-    prepare_data
+    prepare_runtime
     docker_cmd compose up -d --no-build --force-recreate
     docker_cmd compose ps
-    echo "PowerDesk : http://${POWERDESK_BIND:-127.0.0.1}:${POWERDESK_PORT:-8085}"
+    echo "PowerDesk : http://127.0.0.1:${POWERDESK_PORT:-8085}"
     ;;
   update)
     git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "La mise à jour nécessite un dépôt Git." >&2; exit 1; }
     git pull --ff-only
-    prepare_data
+    prepare_runtime
     docker_cmd compose up -d --no-build --force-recreate
     docker_cmd compose ps
+    ;;
+  password)
+    prepare_data
+    docker_cmd compose run --rm --no-deps -T powerdesk node /app/admin.mjs reset
+    docker_cmd compose restart powerdesk
     ;;
   restart) docker_cmd compose restart powerdesk ;;
   status) docker_cmd compose ps ;;

@@ -5,18 +5,22 @@ services:
     init: true
     restart: unless-stopped
     user: "${POWERDESK_UID:-1000}:${POWERDESK_GID:-1000}"
+    group_add:
+      - "${POWERDESK_DOCKER_GID:-0}"
     working_dir: /app
     command: ["sh", "/runtime/runner.sh"]
     environment:
       NODE_ENV: production
       PORT: 8080
       DATA_DIR: /data
+      POWERDESK_DEPS_DIR: /data/dependencies
     ports:
-      - "${POWERDESK_BIND:-127.0.0.1}:${POWERDESK_PORT:-8085}:8080"
+      - "127.0.0.1:${POWERDESK_PORT:-8085}:8080"
     volumes:
       - ./app:/app:ro
       - ./runtime:/runtime:ro
       - ./data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       - updater
     healthcheck:

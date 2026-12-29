@@ -6,6 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
 import { once } from 'node:events';
+import { createAdmin } from '../app/auth.mjs';
+import { createRequire } from 'node:module';
+const require=createRequire(new URL('../app/package.json',import.meta.url));
+const {WebSocket}=require('ws');
 
 test('interface, API système et persistance après redémarrage', async () => {
   const data = await mkdtemp(join(tmpdir(), 'powerdesk-'));
@@ -14,7 +18,9 @@ test('interface, API système et persistance après redémarrage', async () => {
   const port = probe.address().port;
   await new Promise(resolve=>probe.close(resolve));
   const base = 'http://127.0.0.1:' + port;
-  let child;
+  let child, cookie='';
+  const password=await createAdmin(data);
+  const request=(url,opts={})=>fetch(url,{...opts,headers:{...opts.headers,Cookie:cookie}});
   async function launch() {
     child = spawn(process.execPath, ['app/server.mjs'], { env: { ...process.env, PORT:String(port), DATA_DIR:data }, stdio: ['ignore','pipe','pipe'] });
     await new Promise((resolve,reject)=>{
@@ -27,19 +33,33 @@ test('interface, API système et persistance après redémarrage', async () => {
   async function stop() { if(child && child.exitCode===null){const ended=once(child,'exit');child.kill();await ended;} }
   try {
     await launch();
-    assert.match(await (await fetch(base)).text(), /PowerDesk/);
-    assert.equal((await (await fetch(base+'/api/health')).json()).status,'ok');
-    const sys = await (await fetch(base+'/api/system')).json();
+    assert.match(await (await fetch(base)).text(), /Mot de passe administrateur/);
+    assert.equal((await fetch(base+'/api/system')).status,401);
+    assert.equal((await fetch(base+'/api/environments')).status,401);
+    assert.equal((await fetch(base+'/assets/xterm.js')).status,401);
+    const login=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password})});
+    assert.equal(login.status,200);cookie=login.headers.get('set-cookie').split(';')[0];
+    assert.match(login.headers.get('set-cookie'),/HttpOnly; SameSite=Strict/);
+    assert.match(await (await request(base)).text(),/Environnements Linux/);
+    assert.equal((await request(base+'/assets/xterm.js')).status,200);
+    assert.equal((await request(base+'/api/environments',{method:'POST',headers:{'content-type':'application/json',Origin:'https://evil.invalid'},body:JSON.stringify({name:'test',image:'ubuntu:24.04'})})).status,403);
+    assert.equal((await request(base+'/api/environments',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:'test',image:'untrusted:latest'})})).status,400);
+    const ws=new WebSocket(base.replace('http','ws')+'/api/terminal/'+'a'.repeat(64),{origin:base});
+    await new Promise((resolve,reject)=>{ws.on('unexpected-response',(_,res)=>{assert.equal(res.statusCode,403);res.resume();ws.terminate();resolve();});ws.on('error',reject);});
+    assert.equal((await (await request(base+'/api/health')).json()).status,'ok');
+    const sys = await (await request(base+'/api/system')).json();
     assert.equal(sys.version,(await readFile('app/VERSION','utf8')).trim());
-    assert.equal((await (await fetch(base+'/api/update')).json()).state,'offline');
-    assert.equal((await fetch(base+'/api/update',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'check'})})).status,503);
-    assert.equal((await (await fetch(base+'/api/note')).json()).text,'');
-    const put=await fetch(base+'/api/note',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({text:'Données persistantes'})});
+    assert.equal((await (await request(base+'/api/update')).json()).state,'offline');
+    assert.equal((await request(base+'/api/update',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'check'})})).status,503);
+    assert.equal((await (await request(base+'/api/note')).json()).text,'');
+    const put=await request(base+'/api/note',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({text:'Données persistantes'})});
     assert.equal(put.status,200);
-    const invalid=await fetch(base+'/api/note',{method:'PUT',headers:{'content-type':'application/json'},body:'{}'});
+    const invalid=await request(base+'/api/note',{method:'PUT',headers:{'content-type':'application/json'},body:'{}'});
     assert.equal(invalid.status,400);
-    assert.equal((await fetch(base+'/unknown')).status,404);
+    assert.equal((await request(base+'/unknown')).status,404);
     await stop();await launch();
-    assert.equal((await (await fetch(base+'/api/note')).json()).text,'Données persistantes');
+    assert.equal((await (await request(base+'/api/note')).json()).text,'Données persistantes');
+    assert.equal((await request(base+'/api/logout',{method:'POST'})).status,200);
+    assert.equal((await request(base+'/api/system')).status,401);
   } finally { await stop();await rm(data,{recursive:true,force:true}); }
 });

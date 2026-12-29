@@ -40,7 +40,9 @@ check() {
   # Les images, le lanceur et le service de mise à jour exigent Compose.
   paths=$(git_run diff --name-only "$current" "$latest")
   for path in $paths; do
-    case "$path" in app/*|README.md|tests/*|.gitignore) ;; *)
+    case "$path" in app/package.json|app/package-lock.json)
+      status manual 'Les dépendances changent. Lance sh powerdesk update.'; return 1 ;;
+      app/*|README.md|tests/*|.gitignore) ;; *)
       status manual 'Cette version modifie le déploiement. Lance sh powerdesk update.'; return 1 ;;
     esac
   done

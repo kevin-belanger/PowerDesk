@@ -1,13 +1,10 @@
 # PowerDesk
 
-Prototype de bureau Web pour valider l'installation et le cycle de mise à jour.
-
-## Prérequis
-
-- Linux (Ubuntu recommandé). Docker et Docker Compose v2 sont installés automatiquement si absents lors de la commande d’installation. Des droits sudo ou root sont nécessaires pour cette étape.
-- Git est installé automatiquement si absent lors du démarrage via le script curl.
+Bureau Web autohébergé pour gérer des environnements Linux isolés, destiné à accueillir des terminaux SSH et des agents IA.
 
 ## Installation
+
+Linux (Ubuntu recommandé), avec sudo ou root pour installer Docker si nécessaire.
 
 Depuis ton dossier personnel :
 
@@ -15,69 +12,73 @@ Depuis ton dossier personnel :
 curl -fsSL https://raw.githubusercontent.com/kevin-belanger/PowerDesk/main/install.sh -o /tmp/powerdesk-install.sh && sh /tmp/powerdesk-install.sh
 ```
 
-Le script clone le dépôt public dans `~/PowerDesk` ou met à jour le dépôt existant. Git et Docker sont installés si nécessaire.
+Le script clone le dépôt dans `~/PowerDesk` (ou récupère les changements si déjà présent) et installe Git, Docker et Compose si nécessaire. Il utilise sudo seulement si nécessaire pour Docker. PowerDesk s'exécute avec un UID non-root, avec accès au socket Unix du moteur Docker pour gérer ses environnements.
 
-Si le dépôt est déjà cloné, tu peux aussi lancer `sh powerdesk install` directement dans ce dossier.
+À la première installation, le terminal affiche un mot de passe administrateur aléatoire. Conserve-le. Pour le régénérer, depuis le dépôt :
 
-Si Docker exige des droits administrateur, le script utilise sudo pour ses commandes Docker, sans modifier les groupes de ton utilisateur. L’application continue de s’exécuter avec un utilisateur non-root dans le conteneur.
+```sh
+sh powerdesk password
+```
 
-PowerDesk est accessible localement sur http://127.0.0.1:8085. Pour un VPS, lancer depuis son propre poste :
+Le changement redémarre PowerDesk et invalide les sessions existantes.
+
+## Accès
+
+Par défaut, le port 8085 est accessible uniquement sur le serveur lui-même. Pour un VPS, depuis ton ordinateur :
 
 ```sh
 ssh -N -L 8085:127.0.0.1:8085 utilisateur@IP_DU_VPS
 ```
 
-Puis ouvrir http://127.0.0.1:8085 dans le navigateur.
+Ouvre ensuite http://127.0.0.1:8085 et entre ton mot de passe.
 
-### Accès public facultatif — test seulement
+### Accès public facultatif
 
 ```sh
 sh powerdesk public IP_OU_DOMAINE
 ```
 
-Le profil public démarre Caddy sur les ports TCP 80 et 443 et configure l'adresse dans le fichier `.env`. Le mode local ne démarre pas de reverse proxy. Pour désactiver l'accès public :
+Caddy écoute sur les ports 80 et 443 et redirige HTTP vers HTTPS. Utilise un domaine dont le DNS pointe vers le VPS pour obtenir un certificat public. Lors d'un test par IP, Caddy peut émettre un certificat avec son autorité locale, que le navigateur ne reconnaît pas par défaut. Utilise alors le tunnel SSH plutôt que d'ignorer un avertissement de certificat. Le profil public et l'adresse sont conservés dans `.env`, les certificats Caddy dans des volumes Docker.
+
+Pour désactiver l'accès public :
 
 ```sh
 sh powerdesk local
 ```
 
-Accéder à `http://IP_OU_DOMAINE`. HTTPS est également configuré ; pour une IP, le certificat Caddy est normalement émis par son autorité locale et non reconnu par le navigateur. Pour un domaine public, configurer le DNS vers le serveur ; Caddy peut alors obtenir un certificat public. Les certificats et la configuration Caddy sont conservés dans deux volumes Docker.
+## Environnements Linux
 
-Le mode public temporaire est **sans authentification** : toute personne ayant accès au serveur Web peut lire/modifier les notes et déclencher les mises à jour. Ne pas y mettre de secrets ni activer cette option sur un serveur de production. Il faudra activer une authentification et rediriger HTTP vers HTTPS avant utilisation réelle.
+Ouvre l'application **Environnements** dans le bureau. Choisis un nom, une distribution (Ubuntu, Debian ou Alpine), et des limites de mémoire/CPU (ou illimitées). L'image est téléchargée une fois, seulement si absente. Le bouton Terminal ouvre un shell interactif root dans le conteneur. Tu peux installer des logiciels et conserver tes fichiers : arrêter/redémarrer le conteneur ne supprime rien. Supprimer un environnement détruit son système de fichiers.
+
+Les conteneurs ne sont pas privilégiés et n'ont ni accès au socket Docker, ni montage de dossiers de l'hôte, ni ports publiés. Le réseau bridge Docker permet les téléchargements et n'isole pas les environnements entre eux au niveau réseau. Ils partagent le noyau Linux de l'hôte. Ce prototype est conçu pour un administrateur unique et des environnements de confiance, pas pour des utilisateurs hostiles ni une isolation forte de type VM. Le processus Web dispose d'un accès Docker équivalent à des droits administrateur sur l'hôte : protège son accès et n'expose jamais directement le socket Docker.
+
+Un seul terminal interactif est affiché à la fois. Les mises à jour du bureau peuvent déconnecter le terminal, mais pas arrêter les conteneurs. Les comptes IA et les clés SSH seront intégrés ultérieurement.
 
 ## Mise à jour
 
 ```sh
-sh powerdesk update
+cd ~/PowerDesk
+git pull --ff-only
+sh powerdesk install
 ```
 
-Le script récupère le code avec Git et recrée les services nécessaires. Les commandes d’installation et d’activation du mode public recréent également les conteneurs, pour que le code local et le processus exécuté correspondent. Il n'exécute aucune compilation, aucun npm install et aucun docker build.
+Cette commande récupère le code et recrée les services PowerDesk, sans reconstruire d'image. Les conteneurs d'environnement restent indépendants de Compose. Les dépendances Node et terminal sont installées dans `data/dependencies` uniquement lorsque le verrou npm change. Le fichier de connexion et les notes restent dans `data/`.
 
-À partir de la version 0.1.1, l'application **Mises à jour** du bureau vérifie périodiquement GitHub. Une mise à jour applicative peut être déclenchée par un clic : le service updater effectue un fast-forward de Git, redémarre le processus Web et vérifie son démarrage. Si le nouveau serveur ne démarre pas, il tente de restaurer la révision précédente. L’arrêt du processus Web est borné à quatre secondes afin qu’une connexion HTTP bloquée ne puisse pas empêcher son redémarrage. Après installation, le bouton **Recharger le bureau** permet d'afficher le nouveau code sans effacer une note non enregistrée.
+L'application **Mises à jour** vérifie périodiquement GitHub. Les modifications applicatives sans changement de dépendances peuvent être installées depuis le bureau : l'updater effectue un fast-forward Git, redémarre le serveur et tente une restauration si le serveur ne démarre pas. Les changements de Compose, du runtime ou des dépendances nécessitent la commande manuelle ci-dessus. Le script `sh powerdesk update` est également disponible.
 
-Les modifications de Compose, des scripts de déploiement ou du service updater exigent une mise à jour manuelle. Le service n'accepte que la branche main du dépôt HTTPS PowerDesk, sans modifications locales suivies ni historique divergent. La première activation nécessite une mise à jour manuelle. En cas d'installation initiale en root, préférer la commande curl d'installation pour récupérer le nouveau script avant de lancer Compose.
+Les images Node.js 24 Alpine, alpine/git et Caddy (si activé) sont téléchargées au besoin, pas reconstruites. Pour modifier le port local, ajoute `POWERDESK_PORT=8086` à `.env`.
 
-Images téléchargées une fois : Node.js 24 Alpine et alpine/git v2.52.0. Aucun socket Docker n'est monté. Les données restent dans `./data`.
+## Développement
 
-Le port peut être personnalisé dans un fichier `.env` (`POWERDESK_PORT=8086`). L'adresse d'écoute par défaut est 127.0.0.1. Ne la changer que derrière une protection adaptée.
-
-## Fonctions du prototype
-
-- Bureau avec fenêtres déplaçables, minimisables et redimensionnables.
-- Informations réelles sur le processus serveur via une API.
-- Bloc-notes à persistance côté serveur.
-- Écran À propos et commandes de déploiement.
-- Gestionnaire des mises à jour Web avec vérification Git et restauration au besoin.
-
-Il n'y a pas encore de terminal SSH, de gestionnaire d'agents IA, de connexion par abonnement ni de gestionnaire de clés. Aucun accès au socket Docker n'est nécessaire pour cette version.
-
-## Développement sans Docker
+Node.js 24 recommandé. Sans Docker, l'interface et les fonctions ne nécessitant pas le moteur demeurent utilisables :
 
 ```sh
+cd app && npm ci --ignore-scripts && cd ..
+DATA_DIR=./data node app/admin.mjs init
 node app/server.mjs
 ```
 
-Ouvrir http://localhost:8080. Node.js 24 recommandé.
+Ouvre http://localhost:8080. Le serveur utilise un socket Docker local standard pour gérer les environnements.
 
 ## Tests
 
@@ -85,4 +86,4 @@ Ouvrir http://localhost:8080. Node.js 24 recommandé.
 node --test tests/*.test.mjs
 ```
 
-Le prototype évite volontairement les dépendances npm et une chaîne de compilation afin de valider le déploiement avant de décider du framework final.
+Tests de l'authentification, des API, du cycle de mise à jour avec restauration et du gestionnaire Docker simulé. Le test réel des conteneurs et du terminal nécessite Linux et Docker.

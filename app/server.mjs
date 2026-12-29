@@ -4,6 +4,9 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { loadAdmin, verifyPassword, session, currentSession, cookie, sameOrigin, transport } from './auth.mjs';
+import { createEnvironments } from './environments.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dataDir = resolve(process.env.DATA_DIR || resolve(here, '../data'));
@@ -11,6 +14,20 @@ const version = (await readFile(resolve(here, 'VERSION'), 'utf8')).trim();
 const port = Number(process.env.PORT || 8080);
 const startTime = Date.now();
 await mkdir(dataDir, { recursive: true });
+const admin = await loadAdmin(dataDir);
+const deps = resolve(process.env.POWERDESK_DEPS_DIR || here);
+const require = createRequire(resolve(deps,'package.json'));
+const Docker = require('dockerode');
+const { WebSocketServer, WebSocket } = require('ws');
+const environments = createEnvironments(new Docker(process.env.POWERDESK_TEST_DOCKER_PORT ? {host:'127.0.0.1',port:Number(process.env.POWERDESK_TEST_DOCKER_PORT),protocol:'http'} : {socketPath:'/var/run/docker.sock'}));
+const wss = new WebSocketServer({noServer:true,maxPayload:65536,perMessageDeflate:false});
+const revoked = new Map();
+const sessions = req => {
+  const own=currentSession(admin,req);
+  for(const [token,expires] of revoked) if(expires<=Date.now()/1000)revoked.delete(token);
+  return own&&!revoked.has(own.token)?own:null;
+};
+let loginAttempts=[];
 const notePath = resolve(dataDir, 'note.json');
 const updateDir = resolve(dataDir, 'update');
 await mkdir(updateDir, { recursive: true });
@@ -35,10 +52,6 @@ async function getUpdate() {
   } catch { return result; }
 }
 
-function sameOrigin(req) {
-  if (!req.headers.origin) return true;
-  try { return new URL(req.headers.origin).host === req.headers.host; } catch { return false; }
-}
 async function requestUpdate(req, res) {
   if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'JSON requis' });
   if (!sameOrigin(req)) return json(res, 403, { error: 'Origine non autorisée' });
@@ -86,10 +99,62 @@ async function readJson(req) {
   catch { throw Object.assign(new Error('JSON invalide'), { status: 400 }); }
 }
 
+const assets = {
+  '/assets/xterm.js': ['@xterm/xterm/lib/xterm.js','application/javascript'],
+  '/assets/xterm.css': ['@xterm/xterm/css/xterm.css','text/css'],
+  '/assets/addon-fit.js': ['@xterm/addon-fit/lib/addon-fit.js','application/javascript']
+};
+async function html(res,file) {
+  const content=await readFile(resolve(here,'public',file));
+  res.writeHead(200,{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});
+  res.end(content);
+}
 const server = http.createServer(async (req, res) => {
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
     if (req.method === 'GET' && path === '/api/health') return json(res, 200, { status: 'ok', version });
+    if (!transport(req)) return json(res,403,{error:'HTTPS ou tunnel SSH requis'});
+    if (req.method === 'POST' && path === '/api/login') {
+      if(!sameOrigin(req)||!req.headers['content-type']?.startsWith('application/json'))return json(res,403,{error:'Requête refusée'});
+      const now=Date.now();
+      loginAttempts=loginAttempts.filter(t=>now-t<60000);
+      if(loginAttempts.length>=10)return json(res,429,{error:'Trop de tentatives. Réessaie dans une minute.'});
+      loginAttempts.push(now);
+      const body=await readJson(req);
+      if(!verifyPassword(admin,body?.password))return json(res,401,{error:'Mot de passe incorrect'});
+      loginAttempts=[];
+      res.setHeader('Set-Cookie',cookie(req,session(admin)));
+      return json(res,200,{ok:true});
+    }
+    const own=sessions(req);
+    if (req.method==='GET'&&(path==='/'||path==='/index.html')) return html(res,own?'index.html':'login.html');
+    if(!own)return json(res,401,{error:'Authentification requise'});
+    if(!['GET','HEAD'].includes(req.method)&&!sameOrigin(req))return json(res,403,{error:'Origine non autorisée'});
+    if(req.method==='POST'&&path==='/api/logout') {
+      revoked.set(own.token,own.expires);
+      for(const ws of wss.clients)if(ws.sessionToken===own.token)ws.terminate();
+      res.setHeader('Set-Cookie',cookie(req));
+      return json(res,200,{ok:true});
+    }
+    if(req.method==='GET'&&path==='/assets/environments.js'){
+      res.writeHead(200,{...headers,'Content-Type':'application/javascript'});return res.end(await readFile(resolve(here,'public/environments.js')));
+    }
+    if(req.method==='GET'&&Object.hasOwn(assets,path)){
+      const [file,type]=assets[path];
+      res.writeHead(200,{...headers,'Content-Type':type});return res.end(await readFile(resolve(deps,'node_modules',file)));
+    }
+    if(path==='/api/environments'){
+      if(req.method==='GET') return json(res,200,await environments.list());
+      if(req.method==='POST'){
+        if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
+        return json(res,201,await environments.create(await readJson(req)));
+      }
+    }
+    const actionPath=/^\/api\/environments\/([a-f0-9]{64})\/(start|stop|delete)$/.exec(path);
+    if(req.method==='POST'&&actionPath){
+      if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
+      return json(res,200,await environments.action(actionPath[1],actionPath[2]));
+    }
     if (req.method === 'GET' && path === '/api/system') return json(res, 200, {
       version, runtime: process.version, platform: process.platform, arch: process.arch,
       uptime: Math.floor((Date.now() - startTime) / 1000),
@@ -116,17 +181,53 @@ const server = http.createServer(async (req, res) => {
       await rename(tmp, notePath);
       return json(res, 200, data);
     }
-    if (req.method === 'GET' && (path === '/' || path === '/index.html')) {
-      const html = await readFile(resolve(here, 'public/index.html'));
-      res.writeHead(200, { ...headers, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" });
-      return res.end(html);
-    }
     return json(res, 404, { error: 'Introuvable' });
   } catch (err) {
     console.error(err.message);
     if (!res.headersSent) json(res, err.status || 500, { error: err.status ? err.message : 'Erreur interne' });
     else res.end();
   }
+});
+server.on('upgrade',(req,socket,head)=>{
+  const own=sessions(req);
+  const match=/^\/api\/terminal\/([a-f0-9]{64})$/.exec(req.url);
+  if(!own||!sameOrigin(req,true)||!match){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
+  if(wss.clients.size>=10){socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');return;}
+  wss.handleUpgrade(req,socket,head,ws=>{
+    ws.sessionToken=own.token;
+    let terminal,closed=false;
+    const expire=setTimeout(()=>ws.close(1008,'Session expirée'),Math.max(0,own.expires*1000-Date.now()));
+    const cleanup=()=>{closed=true;clearTimeout(expire);terminal?.stream.destroy();};
+    ws.on('close',cleanup);ws.on('error',cleanup);
+    const tell=msg=>{if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(msg));};
+    ws.on('message',(raw,isBinary)=>{
+      if(!terminal||isBinary)return;
+      try {
+        const msg=JSON.parse(raw.toString());
+        if(msg.type==='input'&&typeof msg.data==='string'&&msg.data.length<=65536){
+          if(!terminal.stream.write(msg.data)&&terminal.stream.writableLength>1048576)ws.close(1009,'Entrée trop rapide');
+        }else if(msg.type==='resize'&&Number.isInteger(msg.cols)&&Number.isInteger(msg.rows)&&msg.cols>0&&msg.cols<=500&&msg.rows>0&&msg.rows<=300){
+          terminal.exec.resize({w:msg.cols,h:msg.rows}).catch(()=>{});
+        }
+      }catch{}
+    });
+    (async()=>{
+      try {
+        terminal=await environments.terminal(match[1]);
+        const {stream}=terminal;
+        stream.on('error',()=>{tell({type:'error',message:'Connexion au terminal perdue'});ws.close();});
+        if(closed){stream.destroy();return;}
+        stream.on('data',data=>{
+          if(ws.readyState!==WebSocket.OPEN)return;
+          if(ws.bufferedAmount>1048576){stream.pause();ws.send(data,()=>{if(!closed)stream.resume();});}
+          else ws.send(data);
+        });
+        stream.on('end',()=>ws.close());
+        stream.on('close',()=>ws.close());
+        tell({type:'ready'});
+      }catch(err){console.error(err.message);tell({type:'error',message:err.status?err.message:'Impossible d’ouvrir le terminal Docker'});ws.close();}
+    })();
+  });
 });
 server.listen(port, '0.0.0.0', async () => {
   console.log('PowerDesk ' + version + ' sur le port ' + port);
@@ -143,6 +244,7 @@ let stopping = false;
 function shutdown() {
   if (stopping) return;
   stopping = true;
+  for(const ws of wss.clients)ws.terminate();
   console.log('Arrêt du serveur Web demandé');
   const deadline = setTimeout(() => {
     console.log('Fermeture forcée des connexions HTTP restantes');
