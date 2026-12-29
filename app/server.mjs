@@ -12,6 +12,7 @@ import { createSharedFiles, createSharedMounts } from './shared.mjs';
 import { createAiAccounts } from './ai-accounts.mjs';
 import { createClaudeAccounts } from './claude-accounts.mjs';
 import { createCodexAccounts } from './codex-accounts.mjs';
+import { createAgents } from './agents.mjs';
 import { pipeline } from 'node:stream/promises';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -26,12 +27,14 @@ const require = createRequire(resolve(deps,'package.json'));
 const Docker = require('dockerode');
 const { WebSocketServer, WebSocket } = require('ws');
 const shared = await createSharedFiles(dataDir,process.env.POWERPILOT_HOST_DIR);
-const environments = createEnvironments(new Docker(process.env.POWERPILOT_TEST_DOCKER_PORT ? {host:'127.0.0.1',port:Number(process.env.POWERPILOT_TEST_DOCKER_PORT),protocol:'http'} : {socketPath:'/var/run/docker.sock'}),{sharedPath:shared.hostPath});
+const docker = new Docker(process.env.POWERPILOT_TEST_DOCKER_PORT ? {host:'127.0.0.1',port:Number(process.env.POWERPILOT_TEST_DOCKER_PORT),protocol:'http'} : {socketPath:'/var/run/docker.sock'});
+const environments=createEnvironments(docker,{sharedPath:shared.hostPath});
 const ssh = await createSshManager(dataDir,require('ssh2'),{hostAddress:process.env.POWERPILOT_HOST_SSH_HOST||'host.docker.internal'});
 const sharedMounts=await createSharedMounts(dataDir,ssh,{port:Number(process.env.POWERPILOT_SHARE_PORT||2222),scriptsDir:here});
 const ai=await createAiAccounts(dataDir);
 const claude=createClaudeAccounts(environments,ssh);
 const codex=createCodexAccounts(environments,ssh,{version});
+const agents=await createAgents(dataDir,{docker,environments,ssh,version,sharedPath:shared.hostPath,hostDir:process.env.POWERPILOT_HOST_DIR||resolve(here,'..')});
 const wss = new WebSocketServer({noServer:true,maxPayload:65536,perMessageDeflate:false});
 const revoked = new Map();
 const sessions = req => {
@@ -130,6 +133,11 @@ const server = http.createServer(async (req, res) => {
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
     if (req.method === 'GET' && path === '/api/health') return json(res, 200, { status: 'ok', version });
+    if(req.method==='POST'&&path==='/internal/agent-mcp'){
+      const result=await agents.mcp(req.headers.authorization,await readJson(req));
+      if(result===null){res.writeHead(204);return res.end();}
+      return json(res,200,result);
+    }
     if (!transport(req)) return json(res,403,{error:'HTTPS ou tunnel SSH requis'});
     if(req.method==='GET'&&path==='/auth/callback'){
       if(req.headers['x-forwarded-proto']||!/^127\.0\.0\.1:\d+$/.test(req.headers.host||''))return json(res,403,{error:'Retour OAuth local uniquement'});
@@ -160,11 +168,12 @@ const server = http.createServer(async (req, res) => {
       revoked.set(own.token,own.expires);
       ai.cancelOwner(own.token);
       codex.cancelOwner(own.token);
+      agents.cancelOwner(own.token);
       for(const ws of wss.clients)if(ws.sessionToken===own.token)ws.terminate();
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js'].includes(path)){
+    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js'].includes(path)){
       res.writeHead(200,{...headers,'Content-Type':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
@@ -172,6 +181,30 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200,{...headers,'Content-Type':type});return res.end(await readFile(resolve(deps,'node_modules',file)));
     }
     const query=new URL(req.url,'http://localhost').searchParams;
+    if(path.startsWith('/api/agents/')){
+      if(req.method==='POST'&&!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
+      if(path==='/api/agents/accounts'&&req.method==='GET')return json(res,200,await agents.listAccounts());
+      if(path==='/api/agents/accounts'&&req.method==='POST')return json(res,201,await agents.createAccount(await readJson(req)));
+      if(path==='/api/agents/conversations'&&req.method==='GET')return json(res,200,agents.listConversations());
+      if(path==='/api/agents/conversations'&&req.method==='POST')return json(res,201,await agents.createConversation(await readJson(req)));
+      const login=/^\/api\/agents\/login\/([a-f0-9-]{36})(\/cancel)?$/.exec(path);
+      if(login&&req.method==='GET'&&!login[2])return json(res,200,agents.poll(login[1],own.token));
+      if(login&&req.method==='POST'&&login[2])return json(res,200,await agents.cancelLogin(login[1],own.token));
+      const accountAction=/^\/api\/agents\/accounts\/([a-f0-9]{64})\/(prepare|status|login|logout)$/.exec(path);
+      if(accountAction){
+        const [,id,action]=accountAction;
+        if(action==='status'&&req.method==='GET')return json(res,200,await agents.status(id,own.token));
+        if(action!=='status'&&req.method==='POST')return json(res,200,await agents[action](id,own.token));
+      }
+      const conversation=/^\/api\/agents\/conversations\/([a-f0-9-]{36})(?:\/(send|stop))?$/.exec(path);
+      if(conversation){
+        const [,id,action]=conversation;
+        if(!action&&req.method==='GET')return json(res,200,agents.getConversation(id));
+        if(action==='send'&&req.method==='POST')return json(res,202,await agents.send(id,await readJson(req),own.token));
+        if(action==='stop'&&req.method==='POST')return json(res,200,await agents.stop(id));
+      }
+      return json(res,404,{error:'Action agent introuvable'});
+    }
     if(path.startsWith('/api/ai/')){
       if(req.method==='POST'&&!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
       if(path==='/api/ai/accounts'&&req.method==='GET')return json(res,200,{accounts:ai.list(),sshPort:Number(process.env.POWERPILOT_PORT||8085)});
@@ -302,7 +335,7 @@ const server = http.createServer(async (req, res) => {
 });
 server.on('upgrade',(req,socket,head)=>{
   const own=sessions(req);
-  const match=/^\/api\/terminal\/([a-f0-9]{64}|ssh-[a-f0-9]{32})$/.exec(req.url);
+  const match=/^\/api\/terminal\/([a-f0-9]{64}|ssh-[a-f0-9]{32}|ai-[a-f0-9]{64})$/.exec(req.url);
   if(!own||!sameOrigin(req,true)||!match){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
   if(wss.clients.size>=10){socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');return;}
   wss.handleUpgrade(req,socket,head,ws=>{
@@ -325,7 +358,7 @@ server.on('upgrade',(req,socket,head)=>{
     });
     (async()=>{
       try {
-        terminal=await (match[1].startsWith('ssh-')?ssh:environments).terminal(match[1]);
+        terminal=match[1].startsWith('ai-')?await agents.terminal(match[1].slice(3)):await (match[1].startsWith('ssh-')?ssh:environments).terminal(match[1]);
         const {stream}=terminal;
         stream.on('error',()=>{tell({type:'error',message:'Connexion au terminal perdue'});ws.close();});
         if(closed){if(terminal.close)terminal.close();else stream.destroy();return;}
@@ -358,6 +391,7 @@ function shutdown() {
   if (stopping) return;
   stopping = true;
   codex.close();
+  agents.close();
   for(const ws of wss.clients)ws.terminate();
   console.log('Arrêt du serveur Web demandé');
   const deadline = setTimeout(() => {

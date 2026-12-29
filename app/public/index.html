@@ -89,7 +89,7 @@
   .ai-form{display:grid;gap:10px;margin-top:12px}.ai-form label{display:grid;gap:6px;color:var(--muted);font-size:12px}
   .ai-command{display:block;padding:10px;margin:8px 0;background:#0c1721;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;color:#bdcdd7;font-size:12px}
   .ai-link{display:inline-block;color:#77d8ce;font-weight:600;padding:8px 0}.ai-status{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
-</style>
+#agentCreate[hidden],#agentSend[hidden],#agentStop[hidden],#managedLogin [hidden]{display:none}.agent-chat{display:flex;flex-direction:column;gap:10px;min-height:0}.agent-transcript{flex:1;min-height:180px;overflow:auto;border:1px solid #324758;background:#101c28;border-radius:9px;padding:12px;display:flex;flex-direction:column;gap:10px}.agent-message{white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;border-radius:8px;background:#192b39;max-width:94%;line-height:1.55}.agent-message.user{align-self:flex-end;background:#234b4a}.agent-message strong{display:block;font-size:11px;color:#a4ded2;margin-bottom:5px}.agent-chat textarea,.agent-create textarea{min-height:76px;width:100%;resize:vertical;background:#0e1925;color:var(--fg);border:1px solid #324758;border-radius:8px;padding:10px}.agent-allowed{display:flex;flex-direction:column;gap:7px;max-height:140px;overflow:auto}.agent-allowed label{display:flex;align-items:center;gap:8px}.agent-allowed input{width:auto}.agent-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.agent-top select{flex:1;min-width:120px;font:inherit;background:#0e1925;color:var(--fg);border:1px solid #324758;border-radius:7px;padding:9px}</style>
 </head>
 <body>
 <main id="desktop">
@@ -99,6 +99,7 @@
     <button class="shortcut" id="sshKeysShortcut" data-open="environments"><span class="app-icon">⚿</span>Clés SSH</button>
     <button class="shortcut" data-open="shared"><span class="app-icon">▰</span>Fichiers partagés</button>
     <button class="shortcut" data-open="aiAccounts"><span class="app-icon">✳</span>Comptes IA</button>
+    <button class="shortcut" data-open="agents"><span class="app-icon">◈</span>Agents</button>
     <button class="shortcut" data-open="system"><span class="app-icon">▥</span>Système</button>
     <button class="shortcut" data-open="note"><span class="app-icon note">≡</span>Bloc-notes</button>
     <button class="shortcut" data-open="updates"><span class="app-icon update">↻</span>Mises à jour</button>
@@ -255,9 +256,20 @@
   <section class="window" id="aiAccounts" hidden style="left:150px;top:76px;width:680px;height:600px" aria-label="Comptes IA">
     <div class="titlebar"><div class="window-title"><span>✳</span>Comptes IA</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
     <div class="content">
-      <div class="hero"><div><h1>Comptes IA</h1><p>Connexions aux fournisseurs pour les futurs agents</p></div><button class="button secondary" id="aiRefresh">Actualiser</button></div>
-      <div class="env-modes" aria-label="Fournisseur"><button class="selected" data-ai-mode="codex" aria-pressed="true">ChatGPT · Codex</button><button data-ai-mode="claude" aria-pressed="false">Claude Code</button><button data-ai-mode="openai" aria-pressed="false">ChatGPT · OAuth direct</button></div>
-      <div class="env-panel" id="aiCodex">
+      <div class="hero"><div><h1>Comptes IA</h1><p>Comptes dédiés aux agents et connexions existantes</p></div><button class="button secondary" id="aiRefresh">Actualiser</button></div>
+      <div class="env-modes" aria-label="Fournisseur"><button class="selected" data-ai-mode="managed" aria-pressed="true">Comptes dédiés</button><button data-ai-mode="codex" aria-pressed="false">Codex · ancien mode</button><button data-ai-mode="claude" aria-pressed="false">Claude Code</button><button data-ai-mode="openai" aria-pressed="false">ChatGPT · OAuth direct</button></div>
+      <div class="env-panel" id="aiManaged">
+        <p>Chaque compte dispose d’un conteneur privé avec son CLI et sa connexion persistante.</p>
+        <div id="managedAccounts"></div>
+        <form id="managedCreate" class="ai-form">
+          <label>Nom du compte<input id="managedName" required maxlength="80" placeholder="Mon compte ChatGPT"></label>
+          <label>Fournisseur<select id="managedProvider"><option value="codex">ChatGPT · Codex</option><option value="claude">Claude Code</option></select></label>
+          <div class="ai-actions"><button class="button" type="submit">Créer le compte et installer</button></div>
+        </form>
+        <div class="ai-account" id="managedLogin" hidden><strong>Autorisation ChatGPT</strong><p>Entre le code sur le site officiel.</p><div class="codex-code" id="managedCode"></div><div class="ai-actions"><a class="button" id="managedLink" target="_blank" rel="noopener noreferrer">Continuer avec ChatGPT ↗</a><button class="button secondary" id="managedCopy">Copier</button><button class="button secondary" id="managedCancel">Annuler</button></div></div>
+        <p class="ai-status" id="managedStatus" role="status"></p>
+      </div>
+      <div class="env-panel" id="aiCodex" hidden>
         <h2>ChatGPT avec Codex</h2><p style="font-size:12px;margin:8px 0">Connecte ton abonnement par code temporaire, directement depuis PowerPilot AI. Aucun tunnel SSH supplémentaire. Codex conserve la connexion dans le compte Linux sélectionné.</p>
         <div class="ai-form"><label>Environnement<select id="codexTarget"></select></label></div>
         <div class="ai-account" id="codexAccount"><p>Choisis un environnement.</p></div>
@@ -293,6 +305,26 @@
       </div>
     </div>
   </section>
+  <section class="window" id="agents" hidden style="left:160px;top:70px;width:850px;height:660px" aria-label="Agents">
+    <div class="titlebar"><div class="window-title"><span>◈</span>Agents</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
+    <div class="content agent-chat">
+      <div class="hero" style="margin-bottom:0"><div><h1>Agents</h1><p>Conversations persistantes dans les comptes dédiés</p></div><button class="button secondary" id="agentRefresh">Actualiser</button></div>
+      <div class="agent-top"><select id="agentConversation" aria-label="Conversation"></select><button class="button" id="agentNew">Nouvelle conversation</button></div>
+      <form class="ai-form agent-create" id="agentCreate" hidden>
+        <label>Nom<input id="agentName" required maxlength="80" placeholder="Administration VPS"></label>
+        <label>Compte IA<select id="agentAccount" required></select></label>
+        <label>Instructions de l’agent<textarea id="agentInstructions" maxlength="20000" placeholder="Rôle, méthodes de travail, consignes…"></textarea></label>
+        <h2>Environnements autorisés</h2><div class="agent-allowed" id="agentAllowed"></div>
+        <div class="ai-actions"><button class="button" type="submit">Créer la conversation</button><button type="button" class="button secondary" id="agentCancelCreate">Annuler</button></div>
+      </form>
+      <div id="agentTranscript" class="agent-transcript"><p>Crée une conversation pour démarrer.</p></div>
+      <form id="agentSend" class="ai-form" hidden>
+        <textarea id="agentPrompt" aria-label="Message" maxlength="30000" placeholder="Écris ton message…" required></textarea>
+        <div class="ai-actions"><button id="agentSendButton" type="submit" class="button">Envoyer</button><button id="agentStop" type="button" class="button secondary" hidden>Interrompre</button></div>
+      </form>
+      <p class="ai-status" id="agentStatus" role="status"></p>
+    </div>
+  </section>
   <section class="window" id="terminal" hidden style="left:205px;top:95px;width:760px;height:480px" aria-label="Terminal">
     <div class="titlebar"><div class="window-title"><span>›_</span>Terminal<span id="terminalName" style="color:inherit;font-size:12px"></span></div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
     <div class="terminal-tabs-bar"><div id="terminalTabs" class="terminal-tabs" role="tablist" aria-label="Sessions de terminal"></div><button type="button" id="terminalNew" class="terminal-new" aria-label="Nouveau terminal" title="Nouveau terminal">+</button></div>
@@ -304,6 +336,7 @@
   <button class="dock-button" data-open="terminal"><span class="glyph">›_</span><span class="dock-label">Terminal</span></button>
   <button class="dock-button" data-open="shared"><span class="glyph">▰</span><span class="dock-label">Fichiers partagés</span></button>
   <button class="dock-button" data-open="aiAccounts"><span class="glyph">✳</span><span class="dock-label">Comptes IA</span></button>
+  <button class="dock-button" data-open="agents"><span class="glyph">◈</span><span class="dock-label">Agents</span></button>
   <button class="dock-button" data-open="system"><span class="glyph">▥</span><span class="dock-label">Système</span></button>
   <button class="dock-button" data-open="note"><span class="glyph note">≡</span><span class="dock-label">Bloc-notes</span></button>
   <button class="dock-button" data-open="updates"><span class="glyph">↻</span><span class="dock-label">Mises à jour</span></button>
@@ -317,7 +350,7 @@ let z=10, active='system', noteLoaded=false, noteDirty=false;
 const updateDock=()=>document.querySelectorAll('.dock-button[data-open]').forEach(b=>{b.classList.toggle('active',active===b.dataset.open);b.classList.toggle('open',openApps.has(b.dataset.open))});
 function focus(w){wins.forEach(v=>v.classList.toggle('focused',v===w));w.style.zIndex=++z;active=w.id;updateDock()}
 function focusNext(){const remaining=wins.filter(w=>!w.hidden).sort((a,b)=>Number(b.style.zIndex||0)-Number(a.style.zIndex||0));if(remaining.length)focus(remaining[0]);else{active=null;updateDock()}}
-function openApp(id){const w=$(id);w.hidden=false;openApps.add(id);focus(w);if(id==='note'&&!noteLoaded)loadNote();if(id==='updates')refreshUpdate();if(id==='environments'){loadEnvironments();if(sshMode==='share')loadSharedMounts()}if(id==='shared')loadShared();if(id==='aiAccounts')loadAiAccounts();if(id==='terminal')requestAnimationFrame(()=>{resizeTerminal();if(active==='terminal'&&!w.hidden)currentSession()?.term.focus()})}
+function openApp(id){const w=$(id);w.hidden=false;openApps.add(id);focus(w);if(id==='note'&&!noteLoaded)loadNote();if(id==='updates')refreshUpdate();if(id==='environments'){loadEnvironments();if(sshMode==='share')loadSharedMounts()}if(id==='shared')loadShared();if(id==='aiAccounts')loadAiAccounts();if(id==='agents')loadAgentConversations();if(id==='terminal')requestAnimationFrame(()=>{resizeTerminal();if(active==='terminal'&&!w.hidden)currentSession()?.term.focus()})}
 document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openApp(b.dataset.open)));
 wins.forEach(w=>{
  w.addEventListener('pointerdown',()=>focus(w));
@@ -405,4 +438,5 @@ updateDock();
 <script src="/assets/mounts.js"></script>
 <script src="/assets/ai.js"></script>
 <script src="/assets/codex.js"></script>
+<script src="/assets/agents.js"></script>
 </body></html>

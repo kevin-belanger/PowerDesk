@@ -1,0 +1,109 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {PassThrough} from 'node:stream';
+import {setTimeout as delay} from 'node:timers/promises';
+import {createAgents} from '../app/agents.mjs';
+import {createAgentRuntimes,quote} from '../app/agent-runtimes.mjs';
+
+const localId='a'.repeat(64),remoteId='ssh-'+'b'.repeat(32),nativeId='01234567-89ab-4def-8123-456789abcdef';
+const waitFor=async fn=>{for(let i=0;i<200;i++){const value=await fn();if(value)return value;await delay(10);}throw Error('Timed out');};
+
+test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum, interruption et persistance',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'powerpilot-agents-'));const runs=[],commands=[],leases=new Set();let agents;
+  const engines={
+    environments:{list:async()=>[{id:localId,name:'Docker',state:'running'}],command:async(id,cmd)=>{commands.push([id,cmd]);return 'local output';}},
+    ssh:{listRemotes:()=>[{id:remoteId,name:'SSH',kind:'remote',state:'running'}],command:async(id,cmd)=>{commands.push([id,cmd]);return 'remote output';}}
+  };
+  const runtimeFactory=(_docker,{account})=>({
+    ensure:async id=>account(id),
+    status:async()=>({state:'sleeping'}),
+    lease:id=>{const key=Symbol(id);leases.add(key);return ()=>leases.delete(key);},
+    sweep:async()=>{},
+    command:async(id,script)=>{if(script.includes('claude auth status'))return JSON.stringify({loggedIn:true,authMethod:'claude.ai'});if(script.includes('printf installed'))return 'installed';return '';},
+    stdio:async()=>{
+      const stdin=new PassThrough(),stdout=new PassThrough();
+      stdin.on('data',raw=>{
+        const request=JSON.parse(raw);if(request.id===undefined)return;
+        const result=request.method==='account/read'?{account:{type:'chatgpt',email:'test@example.com'}}:{};
+        stdout.write(JSON.stringify({id:request.id,result})+'\n');
+      });
+      return {stdin,stdout,close(){stdin.end();stdout.end();}};
+    },
+    startTurn:async(id,cid,argv,token)=>{
+      const stdout=new PassThrough(),stderr=new PassThrough();
+      let finish;const done=new Promise(r=>{finish=r;});
+      const run={id,cid,argv,token,stdout,stderr,done,finish(code=0){stdout.end();stderr.end();finish(code);},async cancel(){this.cancelled=true;this.finish(143);}};
+      runs.push(run);return run;
+    }
+  });
+  const options={...engines,runtimeFactory,version:'test',idleMs:100,maxConcurrent:2};
+  try{
+    agents=await createAgents(dir,options);
+    const codex=await agents.createAccount({name:'Codex Plus',provider:'codex'}),claude=await agents.createAccount({name:'Claude Pro',provider:'claude'});
+    assert.notEqual(codex.id,claude.id);
+    const c=await agents.createConversation({accountId:codex.id,name:'Docker agent',instructions:'Mes consignes',environmentIds:[localId]});
+    const d=await agents.createConversation({accountId:claude.id,name:'SSH agent',environmentIds:[remoteId]});
+    const third=await agents.createConversation({accountId:codex.id,name:'Sans accès'});
+    await agents.send(c.id,{text:'Premier message'},'owner');
+    await agents.send(d.id,{text:'Bonjour'},'owner');
+    await assert.rejects(()=>agents.send(third.id,{text:'Troisième'},'owner'),{status:409});
+    await waitFor(()=>runs.length===2);
+    const first=runs.find(r=>r.cid===c.id),second=runs.find(r=>r.cid===d.id);
+    assert.equal(first.argv[0],'codex');assert.equal(second.argv[0],'claude');assert.notEqual(first.token,second.token);
+    await assert.rejects(()=>agents.mcp('Bearer bad',{id:1,method:'tools/list'}),{status:403});
+    const call=(run,name,args={})=>agents.mcp('Bearer '+run.token,{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}});
+    const list=await call(first,'list_environments');
+    assert.equal(JSON.parse(list.result.content[0].text)[0].id,localId);
+    assert.equal((await call(first,'execute_command',{environmentId:remoteId,command:'whoami'})).result.isError,true);
+    assert.equal((await call(second,'execute_command',{environmentId:remoteId,command:'whoami'})).result.content[0].text,'remote output');
+    assert.deepEqual(commands,[[remoteId,'whoami']]);
+    first.stdout.write(JSON.stringify({type:'thread.started',thread_id:nativeId})+'\n');
+    first.stdout.write(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Réponse 1'}})+'\n');
+    first.stdout.write(JSON.stringify({type:'turn.completed'})+'\n');first.finish();
+    second.stdout.write(JSON.stringify({type:'system',subtype:'init',session_id:nativeId})+'\n');
+    await waitFor(()=>agents.getConversation(c.id).status==='sleeping');
+    assert.equal(agents.getConversation(c.id).sessionId,nativeId);
+    assert.equal(agents.getConversation(c.id).messages.at(-1).text,'Réponse 1');
+    await assert.rejects(()=>call(first,'list_environments'),{status:403});
+    await agents.stop(d.id);
+    await waitFor(()=>agents.getConversation(d.id).status==='interrupted');
+    assert.equal(second.cancelled,true);
+    await agents.send(c.id,{text:'Suite'},'owner');await waitFor(()=>runs.length===3);
+    assert.ok(runs[2].argv.includes('resume'));assert.ok(runs[2].argv.includes(nativeId));
+    runs[2].stdout.write(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Réponse 2'}})+'\n'+JSON.stringify({type:'turn.completed'})+'\n');runs[2].finish();
+    await waitFor(()=>agents.getConversation(c.id).status==='sleeping');
+    assert.equal(leases.size,0);
+    assert.equal(agents.getConversation(c.id).messages.length,4);
+    agents.close();agents=await createAgents(dir,options);
+    assert.equal(agents.getConversation(c.id).messages.at(-1).text,'Réponse 2');
+    assert.equal((await agents.listAccounts()).length,2);
+    assert.doesNotMatch(await readFile(join(dir,'agents/state.json'),'utf8'),new RegExp(first.token));
+  }finally{agents?.close();await rm(dir,{recursive:true,force:true});}
+});
+
+test('Conteneur IA : volume persistant, réseau privé, non-root, veille et réveil',async()=>{
+  let clock=0,config,started=0,stopped=0,exists=false,running=false;
+  const id='c'.repeat(64);
+  const container={
+    async inspect(){if(!exists)throw Object.assign(Error('missing'),{statusCode:404});return {Config:{Labels:{'io.powerpilot.ai-account':id}},State:{Running:running}};},
+    async start(){started++;running=true;},
+    async stop(){stopped++;running=false;},
+    async exec(options){return {async start(){const stream=new PassThrough();setImmediate(()=>{stream.write('ok');stream.end();});return stream;},async inspect(){return {ExitCode:0};}};}
+  };
+  const docker={getContainer:()=>container,getImage:()=>({inspect:async()=>{}}),createContainer:async options=>{config=options;exists=true;return container;},modem:{demuxStream:(stream,stdout)=>stream.pipe(stdout,{end:false})}};
+  const runtime=createAgentRuntimes(docker,{account:x=>{assert.equal(x,id);return {id,provider:'codex'};},hostDir:'/srv/powerpilot',sharedPath:'/srv/powerpilot/data/shared',now:()=>clock,idleMs:100});
+  await runtime.ensure(id);
+  assert.equal(started,1);assert.equal(config.User,'node');
+  assert.equal(config.HostConfig.NetworkMode,'powerpilot-ai_default');
+  assert.equal(config.Labels['io.powerpilot.environment'],undefined);
+  assert.ok(config.HostConfig.Mounts.some(m=>m.Type==='volume'&&m.Target==='/home/node'));
+  assert.ok(config.HostConfig.Mounts.some(m=>m.Target==='/powerpilot/mcp-bridge.mjs'&&m.ReadOnly));
+  assert.ok(config.HostConfig.Mounts.some(m=>m.Target==='/shared'));
+  const release=runtime.lease(id);clock=200;await runtime.sweep([id]);assert.equal(stopped,0);
+  release();clock=301;await runtime.sweep([id]);assert.equal(stopped,1);assert.equal((await runtime.status(id)).state,'sleeping');
+  await runtime.ensure(id);assert.equal(started,2);assert.equal((await runtime.status(id)).state,'running');
+  assert.equal(quote("a'b"),"'a'\\''b'");
+});

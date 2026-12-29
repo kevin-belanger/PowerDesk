@@ -1,4 +1,4 @@
-let aiMode='codex',aiAttempt=null,aiPoll=null,aiWorking=false,aiHostPort=8085,claudeItems=[],claudeGeneration=0;
+let aiMode='managed',aiAttempt=null,aiPoll=null,aiWorking=false,aiHostPort=8085,claudeItems=[],claudeGeneration=0;
 const aiBase='/api/ai';
 async function aiApi(path,body){
   const r=await fetch(aiBase+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -141,10 +141,10 @@ async function inspectClaude(){
   }catch(e){if(generation===claudeGeneration){box.replaceChildren(el('p','',e.message));box.append(action('Terminal',()=>openTerminal(item)),action('Actualiser',inspectClaude));}}
 }
 $('claudeTarget').addEventListener('change',inspectClaude);
-function loadAiAccounts(){return aiMode==='openai'?loadOpenai():aiMode==='claude'?loadClaude():loadCodex();}
+function loadAiAccounts(){return aiMode==='managed'?loadManagedAccounts():aiMode==='openai'?loadOpenai():aiMode==='claude'?loadClaude():loadCodex();}
 $('aiRefresh').addEventListener('click',loadAiAccounts);
 document.querySelectorAll('[data-ai-mode]').forEach(button=>button.addEventListener('click',()=>{
   aiMode=button.dataset.aiMode;document.querySelectorAll('[data-ai-mode]').forEach(b=>{b.classList.toggle('selected',b===button);b.setAttribute('aria-pressed',String(b===button));});
-  $('aiOpenai').hidden=aiMode!=='openai';$('aiClaude').hidden=aiMode!=='claude';$('aiCodex').hidden=aiMode!=='codex';loadAiAccounts();
+  $('aiManaged').hidden=aiMode!=='managed';$('aiOpenai').hidden=aiMode!=='openai';$('aiClaude').hidden=aiMode!=='claude';$('aiCodex').hidden=aiMode!=='codex';loadAiAccounts();
 }));
 updateAiTunnel();

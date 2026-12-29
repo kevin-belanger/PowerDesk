@@ -1,0 +1,161 @@
+import {PassThrough} from 'node:stream';
+import {resolve} from 'node:path';
+
+const label='io.powerpilot.ai-account';
+const image='node:24-bookworm-slim';
+const home='/home/node';
+const prefix='export PATH="$HOME/.local/bin:$HOME/.codex/bin:$PATH"; ';
+const fail=(status,message)=>Object.assign(new Error(message),{status});
+export const quote=s=>"'"+String(s).replaceAll("'","'\\''")+"'";
+export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='powerpilot-ai_default',idleMs=900000,now=Date.now}){
+  const preparing=new Map(),leases=new Map(),last=new Map(),errors=new Map(),stopping=new Map(),ready=new Set();
+  let pulling;
+  const name=id=>'powerpilot-ai-account-'+id;
+  async function owned(id){
+    account(id);
+    const container=docker.getContainer(name(id));
+    try{
+      const info=await container.inspect();
+      if(info.Config.Labels?.[label]!==id)throw fail(409,'Conteneur de compte incompatible.');
+      return {container,info};
+    }catch(e){if(e.statusCode===404)return null;throw e;}
+  }
+  async function pull(){
+    if(!pulling)pulling=(async()=>{
+      try{await docker.getImage(image).inspect();return;}catch(e){if(e.statusCode!==404)throw e;}
+      const stream=await docker.pull(image);
+      await new Promise((ok,no)=>docker.modem.followProgress(stream,(err,events)=>{const error=events?.find(e=>e.error)?.error;err||error?no(err||Error(error)):ok();}));
+    })().finally(()=>{pulling=null;});
+    return pulling;
+  }
+  function touch(id){last.set(id,now());}
+  function lease(id){
+    account(id);touch(id);leases.set(id,(leases.get(id)||0)+1);
+    let released=false;return ()=>{if(released)return;released=true;leases.set(id,Math.max(0,(leases.get(id)||1)-1));touch(id);};
+  }
+  async function execStream(container,cmd,{user='node',cwd=home,env=[],stdin=false,tty=false}={}){
+    const exec=await container.exec({User:user,WorkingDir:cwd,Env:env,Cmd:cmd,AttachStdout:true,AttachStderr:true,AttachStdin:stdin,Tty:tty});
+    const stream=await exec.start({hijack:true,stdin,Tty:tty});
+    if(tty)return {exec,stream};
+    const stdout=new PassThrough(),stderr=new PassThrough();
+    let ended=false;
+    const finish=()=>{if(ended)return;ended=true;stdout.end();stderr.end();};
+    const done=new Promise((ok,no)=>{
+      stream.once('error',e=>{finish();no(e);});
+      const close=()=>{finish();exec.inspect().then(info=>ok(info.ExitCode),no);};
+      stream.once('end',close);stream.once('close',close);
+    });
+    done.catch(()=>{});
+    docker.modem.demuxStream(stream,stdout,stderr);
+    return {stdin:stream,stdout,stderr,done,close(){stream.end();const t=setTimeout(()=>stream.destroy(),1000);t.unref();}};
+  }
+  async function commandOn(container,script,{timeout=30000,user='node'}={}){
+    const run=await execStream(container,['/bin/sh','-c',prefix+'exec timeout -k 5s '+Math.ceil(timeout/1000)+'s sh -c '+quote(script)],{user});
+    let output='',error='';
+    run.stdout.on('data',c=>{output=(output+c).slice(-64000);});
+    run.stderr.on('data',c=>{error=(error+c).slice(-500);});
+    const code=await run.done;
+    if(code!==0)throw fail(422, 'Commande du compte IA en échec (code '+code+').'+(user==='root'&&error?' '+error:''));
+    return output;
+  }
+  async function provision(id){
+    const record=account(id);
+    if(stopping.has(id))await stopping.get(id);
+    let entry=await owned(id);
+    if(!entry){
+      ready.delete(id);
+      await pull();
+      const container=await docker.createContainer({
+        name:name(id),Image:image,Labels:{[label]:id},User:'node',WorkingDir:home,
+        Env:['HOME='+home,'TERM=xterm-256color'],Cmd:['sh','-c','while :; do sleep 3600; done'],
+        HostConfig:{Init:true,NetworkMode:network,RestartPolicy:{Name:'no'},Mounts:[
+          {Type:'volume',Source:name(id)+'-home',Target:home},
+          {Type:'bind',Source:resolve(hostDir,'app/agent-mcp-bridge.mjs'),Target:'/powerpilot/mcp-bridge.mjs',ReadOnly:true},
+          ...(sharedPath?[{Type:'bind',Source:sharedPath,Target:'/shared'}]:[])
+        ]}
+      });
+      entry={container,info:{State:{Running:false}}};
+    }
+    if(!entry.info.State.Running)await entry.container.start();
+    const c=entry.container;
+    if(ready.has(id))return c;
+    await commandOn(c,'if ! command -v curl >/dev/null || ! command -v git >/dev/null || ! command -v setsid >/dev/null; then apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git tar gzip util-linux && rm -rf /var/lib/apt/lists/*; fi; mkdir -p '+home+'/conversations; chown node:node '+home+' '+home+'/conversations',{user:'root',timeout:600000});
+    // Installateurs officiels, exécutés sous le compte Linux non privilégié.
+    const install=record.provider==='codex'?'curl -fsSL https://chatgpt.com/codex/install.sh | sh':'curl -fsSL https://claude.ai/install.sh | bash';
+    await commandOn(c,'if ! command -v '+record.provider+' >/dev/null; then '+install+'; fi; command -v '+record.provider,{timeout:600000});
+    ready.add(id);return c;
+  }
+  async function ensure(id){
+    account(id);touch(id);
+    if(!preparing.has(id)){
+      errors.delete(id);
+      const job=provision(id).catch(e=>{errors.set(id,e.message);throw e;}).finally(()=>{preparing.delete(id);touch(id);});
+      preparing.set(id,job);
+    }
+    return preparing.get(id);
+  }
+  async function status(id){
+    account(id);
+    if(preparing.has(id))return {state:'preparing'};
+    if(errors.has(id))return {state:'error',error:errors.get(id)};
+    const entry=await owned(id);
+    return {state:entry?.info.State.Running?'running':entry?'sleeping':'new'};
+  }
+  async function command(id,script,options){
+    const release=lease(id);
+    try{return await commandOn(await ensure(id),script,options);}finally{release();}
+  }
+  async function stdio(id,script){
+    const release=lease(id);
+    try{
+      const run=await execStream(await ensure(id),['sh','-c',prefix+script],{stdin:true});
+      run.stderr.resume();run.done.finally(release).catch(()=>{});
+      return {...run,close(){run.close();release();}};
+    }catch(e){release();throw e;}
+  }
+  async function terminal(id){
+    const release=lease(id);
+    try{
+      const run=await execStream(await ensure(id),['sh','-c',prefix+'exec bash --noprofile --norc -i'],{stdin:true,tty:true});
+      run.stream.once('close',release);run.stream.once('end',release);
+      return {...run,username:'node',close(){run.stream.destroy();release();}};
+    }catch(e){release();throw e;}
+  }
+  async function stopProcess(c,conversation,wait=false){
+    const cwd=home+'/conversations/'+conversation,pidFile=cwd+'/.powerpilot-turn.pid';
+    // Le PID est celui de la session setsid : vérifier son répertoire évite de
+    // signaler un autre processus si le PID a été réutilisé après un redémarrage.
+    const script=(wait?'for i in 1 2 3; do [ -f '+quote(pidFile)+' ] && break; sleep 1; done; ':'')+
+      'if [ -f '+quote(pidFile)+' ]; then pid=$(cat '+quote(pidFile)+'); case "$pid" in \'\'|*[!0-9]*) exit 1;; esac; '+
+      'if [ "$(readlink /proc/"$pid"/cwd 2>/dev/null)" = '+quote(cwd)+' ]; then bash -c '+quote('kill -TERM -- "-$1"')+' bash "$pid" 2>/dev/null || true; fi; fi';
+    await commandOn(c,script,{timeout:10000});
+  }
+  async function stopTurn(id,conversation){
+    const entry=await owned(id);
+    if(entry?.info.State.Running)await stopProcess(entry.container,conversation);
+  }
+  async function startTurn(id,conversation,argv,token){
+    const release=lease(id),cwd=home+'/conversations/'+conversation;
+    const pidFile=cwd+'/.powerpilot-turn.pid';
+    try{
+      const c=await ensure(id);
+      const run=await execStream(c,['sh','-c',prefix+'exec setsid --wait sh -c '+quote('echo $$ > '+quote(pidFile)+'; exec timeout -k 10s 1800s "$@"')+' powerpilot "$@"','powerpilot',...argv],{cwd,env:['POWERPILOT_MCP_TOKEN='+token]});
+      run.done.finally(release).catch(()=>{});
+      return {...run,cancel:()=>stopProcess(c,conversation,true)};
+    }catch(e){release();throw e;}
+  }
+  async function sweep(ids){
+    for(const id of ids){
+      if(preparing.has(id)||leases.get(id)>0)continue;
+      // Après un redémarrage du contrôleur, accorde un délai complet.
+      if(!last.has(id)){touch(id);continue;}
+      if(now()-last.get(id)<idleMs)continue;
+      const entry=await owned(id);
+      if(entry?.info.State.Running&&!preparing.has(id)&&!leases.get(id)&&now()-last.get(id)>=idleMs){
+        const stop=entry.container.stop({t:10});stopping.set(id,stop);
+        try{await stop;}finally{stopping.delete(id);}
+      }
+    }
+  }
+  return {ensure,status,command,stdio,terminal,startTurn,stopTurn,sweep,lease,touch};
+}

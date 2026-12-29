@@ -13,7 +13,7 @@ test('Interface Chromium : connexion Codex sans tunnel, copie du code, résultat
   const id='a'.repeat(64),attempt='abcdefab-1234-1234-1234-abcdefabcdef',base='/api/ai/codex/'+id;
   let connected=false,status='pending',browser;
   const staticPaths={'/':'app/public/index.html','/assets/brand.png':'app/public/brand.png','/assets/xterm.js':'app/node_modules/@xterm/xterm/lib/xterm.js','/assets/xterm.css':'app/node_modules/@xterm/xterm/css/xterm.css','/assets/addon-fit.js':'app/node_modules/@xterm/addon-fit/lib/addon-fit.js'};
-  for(const name of ['environments','ssh','shared','mounts','ai','codex'])staticPaths['/assets/'+name+'.js']='app/public/'+name+'.js';
+  for(const name of ['environments','ssh','shared','mounts','ai','codex','agents'])staticPaths['/assets/'+name+'.js']='app/public/'+name+'.js';
   const server=createServer(async(req,res)=>{
     const path=req.url;
     if(staticPaths[path]){
@@ -39,6 +39,7 @@ test('Interface Chromium : connexion Codex sans tunnel, copie du code, résultat
     page.on('pageerror',e=>errors.push(e.message));
     await page.goto('http://127.0.0.1:'+server.address().port);
     await page.locator('.shortcut[data-open=aiAccounts]').click();
+    await page.locator('[data-ai-mode=codex]').click();
     await page.getByRole('button',{name:'Connecter ChatGPT',exact:true}).click();
     await page.locator('#codexUserCode').waitFor({state:'visible'});
     assert.equal(await page.locator('#codexUserCode').textContent(),'ABCD-1234');

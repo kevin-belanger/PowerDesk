@@ -3,5 +3,6 @@
 }
 
 {$POWERPILOT_PUBLIC_HOST:localhost} {
+    respond /internal/* 404
     reverse_proxy powerpilot:8080
 }
