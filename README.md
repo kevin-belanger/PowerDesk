@@ -67,7 +67,7 @@ Ouvre l'application **Environnements** dans le bureau. Choisis un nom, une distr
 
 Les conteneurs ne sont pas privilégiés et n'ont ni accès au socket Docker, ni montage de dossiers de l'hôte, ni ports publiés. Le réseau bridge Docker permet les téléchargements et n'isole pas les environnements entre eux au niveau réseau. Ils partagent le noyau Linux de l'hôte. Ce prototype est conçu pour un administrateur unique et des environnements de confiance, pas pour des utilisateurs hostiles ni une isolation forte de type VM. Le processus Web dispose d'un accès Docker équivalent à des droits administrateur sur l'hôte : protège son accès et n'expose jamais directement le socket Docker.
 
-Un seul terminal interactif est affiché à la fois. Les mises à jour du bureau peuvent déconnecter le terminal, mais pas arrêter les conteneurs. Les comptes IA et les clés SSH seront intégrés ultérieurement.
+Chaque clic sur **Terminal** ouvre une session indépendante dans un nouvel onglet. Le bouton **+** ouvre une autre session dans l’environnement de l’onglet actif. Jusqu’à dix sessions WebSocket simultanées sont autorisées par le serveur. Réduire la fenêtre conserve les sessions ; fermer un onglet ferme uniquement sa session et fermer la fenêtre ferme toutes ses sessions. **Ctrl+V** ou **Ctrl+Maj+V** colle dans le terminal ; **Ctrl+C** copie le texte sélectionné ou interrompt la commande en l’absence de sélection. **Ctrl+Maj+C** copie la sélection. Les mises à jour du bureau peuvent déconnecter les terminaux, mais pas arrêter les conteneurs. Les comptes IA et les clés SSH seront intégrés ultérieurement.
 
 ## Mise à jour
 
@@ -108,3 +108,5 @@ node --test tests/*.test.mjs
 ```
 
 Tests de l'authentification, des API, du cycle de mise à jour avec restauration et du gestionnaire Docker simulé. Le test réel des conteneurs et du terminal nécessite Linux et Docker.
+
+Le test navigateur facultatif (onglets et presse-papiers réel) utilise Playwright et Chromium s’ils sont disponibles ; sinon il est ignoré. Pour l’exécuter avec Chromium installé séparément : `CHROMIUM_PATH=/chemin/vers/chromium node --test tests/terminal-ui.test.mjs`.

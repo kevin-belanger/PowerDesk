@@ -14,7 +14,8 @@ const {WebSocket}=require('ws');
 
 test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:15000}, async()=>{
   const data=await mkdtemp(join(tmpdir(),'powerpilot-docker-'));
-  const id='a'.repeat(64),execId='b'.repeat(64);
+  const id='a'.repeat(64),execIds=['b'.repeat(64),'c'.repeat(64)];
+  let execCount=0;
   const password=await createAdmin(data);
   let config,running=false,pulled=false,removed=false,resize,execConfig,child;
   const sockets=new Set();
@@ -29,13 +30,13 @@ test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:1
     if(url.pathname==='/containers/'+id+'/json')return send(200,{Config:config,State:{Running:running}});
     if(url.pathname==='/containers/'+id+'/start'){running=true;return send(204);}
     if(url.pathname==='/containers/'+id+'/stop'){running=false;return send(204);}
-    if(url.pathname==='/containers/'+id+'/exec'){execConfig=await body();return send(201,{Id:execId});}
-    if(url.pathname==='/exec/'+execId+'/resize'){resize=Object.fromEntries(url.searchParams);return send(200);}
+    if(url.pathname==='/containers/'+id+'/exec'){execConfig=await body();return send(201,{Id:execIds[execCount++]});}
+    if(execIds.some(execId=>url.pathname==='/exec/'+execId+'/resize')){resize=Object.fromEntries(url.searchParams);return send(200);}
     if(url.pathname==='/containers/'+id&&req.method==='DELETE'){removed=true;return send(204);}
     return send(404,{message:'Missing '+url.pathname});
   });
   engine.on('upgrade',(req,socket,head)=>{
-    assert.equal(req.url,'/exec/'+execId+'/start');
+    assert.ok(execIds.some(execId=>req.url==='/exec/'+execId+'/start'));
     sockets.add(socket);socket.on('close',()=>sockets.delete(socket));
     socket.on('error',()=>{});
     socket.write('HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n');
@@ -71,7 +72,23 @@ test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:1
     assert.equal(execConfig.Tty,true);
     for(let i=0;i<10&&!resize;i++)await new Promise(r=>setTimeout(r,50));
     assert.equal(resize.w,'80');assert.equal(resize.h,'24');
-    ws.close();await once(ws,'close');
+    const ws2=new WebSocket(base.replace('http','ws')+'/api/terminal/'+id,{origin:base,headers:{Cookie:cookie}});
+    await new Promise((resolve,reject)=>{
+      ws2.on('error',reject);
+      ws2.on('message',(d,binary)=>{
+        if(!binary&&JSON.parse(d).type==='ready')resolve();
+      });
+    });
+    assert.equal(execCount,2);assert.equal(ws.readyState,WebSocket.OPEN);
+    const echo=(socket,input)=>new Promise((resolve,reject)=>{
+      const listener=(data,binary)=>{if(binary&&data.toString().includes(input)){socket.off('message',listener);resolve();}};
+      socket.on('message',listener);socket.once('error',reject);
+      socket.send(JSON.stringify({type:'input',data:input}));
+    });
+    await Promise.all([echo(ws,'premiere session'),echo(ws2,'deuxieme session')]);
+    ws.close();await once(ws,'close');assert.equal(ws2.readyState,WebSocket.OPEN);
+    await echo(ws2,'encore active');
+    ws2.close();await once(ws2,'close');
     await api('/api/environments/'+id+'/stop',{});assert.equal(running,false);
     await api('/api/environments/'+id+'/delete',{});assert.equal(removed,true);
   }finally{
