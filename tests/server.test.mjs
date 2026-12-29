@@ -12,7 +12,7 @@ const require=createRequire(new URL('../app/package.json',import.meta.url));
 const {WebSocket}=require('ws');
 
 test('interface, API système et persistance après redémarrage', async () => {
-  const data = await mkdtemp(join(tmpdir(), 'powerdesk-'));
+  const data = await mkdtemp(join(tmpdir(), 'powerpilot-'));
   const probe = net.createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
   const port = probe.address().port;
@@ -33,14 +33,24 @@ test('interface, API système et persistance après redémarrage', async () => {
   async function stop() { if(child && child.exitCode===null){const ended=once(child,'exit');child.kill();await ended;} }
   try {
     await launch();
-    assert.match(await (await fetch(base)).text(), /Mot de passe administrateur/);
+    const loginPage=await (await fetch(base)).text();
+    assert.match(loginPage, /Mot de passe administrateur/);
+    assert.match(loginPage, /PowerPilot AI/);
+    const icon=await fetch(base+'/assets/brand.png');
+    assert.equal(icon.status,200);
+    assert.equal(icon.headers.get('content-type'),'image/png');
+    assert.equal(Buffer.from(await icon.arrayBuffer()).subarray(0,8).toString('hex'),'89504e470d0a1a0a');
     assert.equal((await fetch(base+'/api/system')).status,401);
     assert.equal((await fetch(base+'/api/environments')).status,401);
     assert.equal((await fetch(base+'/assets/xterm.js')).status,401);
     const login=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password})});
     assert.equal(login.status,200);cookie=login.headers.get('set-cookie').split(';')[0];
+    assert.match(login.headers.get('set-cookie'),/^powerpilot_session=/);
     assert.match(login.headers.get('set-cookie'),/HttpOnly; SameSite=Strict/);
-    assert.match(await (await request(base)).text(),/Environnements Linux/);
+    const desktop=await (await request(base)).text();
+    assert.match(desktop,/Environnements Linux/);
+    assert.match(desktop,/PowerPilot AI/);
+    assert.doesNotMatch(desktop,/PowerDesk/);
     assert.equal((await request(base+'/assets/xterm.js')).status,200);
     assert.equal((await request(base+'/api/environments',{method:'POST',headers:{'content-type':'application/json',Origin:'https://evil.invalid'},body:JSON.stringify({name:'test',image:'ubuntu:24.04'})})).status,403);
     assert.equal((await request(base+'/api/environments',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:'test',image:'untrusted:latest'})})).status,400);

@@ -1,26 +1,30 @@
-# PowerDesk
+# PowerPilot AI
 
-Bureau Web autohébergé pour gérer des environnements Linux isolés, destiné à accueillir des terminaux SSH et des agents IA.
+Bureau Web autohébergé pour gérer des environnements Linux isolés, avec un terminal interactif et une architecture destinée à accueillir des agents IA.
 
 ## Installation
+
+### Nouvelle installation
 
 Linux (Ubuntu recommandé), avec sudo ou root pour installer Docker si nécessaire.
 
 Depuis ton dossier personnel :
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kevin-belanger/PowerDesk/main/install.sh -o /tmp/powerdesk-install.sh && sh /tmp/powerdesk-install.sh
+curl -fsSL https://raw.githubusercontent.com/kevin-belanger/PowerPilot-AI/main/install.sh -o /tmp/powerpilot-install.sh && sh /tmp/powerpilot-install.sh
 ```
 
-Le script clone le dépôt dans `~/PowerDesk` (ou récupère les changements si déjà présent) et installe Git, Docker et Compose si nécessaire. Il utilise sudo seulement si nécessaire pour Docker. PowerDesk s'exécute avec un UID non-root, avec accès au socket Unix du moteur Docker pour gérer ses environnements.
+Si le renommage GitHub n’est pas encore effectué, remplace `PowerPilot-AI` dans cette URL par `PowerDesk`.
+
+Le script clone le dépôt dans `~/PowerPilotAI` (ou récupère les changements si déjà présent) et installe Git, Docker et Compose si nécessaire. Il utilise sudo seulement si nécessaire pour Docker. PowerPilot AI s'exécute avec un UID non-root, avec accès au socket Unix du moteur Docker pour gérer ses environnements.
 
 À la première installation, le terminal affiche un mot de passe administrateur aléatoire. Conserve-le. Pour le régénérer, depuis le dépôt :
 
 ```sh
-sh powerdesk password
+sh powerpilot password
 ```
 
-Le changement redémarre PowerDesk et invalide les sessions existantes.
+Le changement redémarre PowerPilot AI et invalide les sessions existantes.
 
 ## Accès
 
@@ -32,18 +36,29 @@ ssh -N -L 8085:127.0.0.1:8085 utilisateur@IP_DU_VPS
 
 Ouvre ensuite http://127.0.0.1:8085 et entre ton mot de passe.
 
+### Remplacement d’une installation antérieure (0.2.x)
+
+PowerPilot AI utilise un nouveau nom de projet Compose (`powerpilot-ai`), un nouveau dossier et de nouveaux labels Docker. L’ancienne installation et ses données sont **conservées**, mais ses environnements ne sont pas automatiquement importés. Arrête les anciens services avant d'installer la nouvelle version pour libérer les ports 8085, 80 et 443 :
+
+```sh
+cd ~/PowerDesk
+sudo docker compose --profile public stop
+```
+
+Installe ensuite PowerPilot AI depuis ton dossier personnel avec la commande d’installation ci-dessus. Ne supprime pas l’ancien dossier ni ses volumes Docker tant que tu n’as pas validé le nouveau service. Si tu avais créé des conteneurs d’environnement, ils restent indépendants des services Compose et peuvent continuer de fonctionner.
+
 ### Accès public facultatif
 
 ```sh
-sh powerdesk public IP_OU_DOMAINE
+sh powerpilot public IP_OU_DOMAINE
 ```
 
-Caddy écoute sur les ports 80 et 443 et redirige HTTP vers HTTPS. Utilise un domaine dont le DNS pointe vers le VPS pour obtenir un certificat public. Lors d'un test par IP, Caddy peut émettre un certificat avec son autorité locale, que le navigateur ne reconnaît pas par défaut. Utilise alors le tunnel SSH plutôt que d'ignorer un avertissement de certificat. Le profil public et l'adresse sont conservés dans `.env`, les certificats Caddy dans des volumes Docker.
+Caddy écoute sur les ports 80 et 443 et redirige HTTP vers HTTPS. Configure d’abord un enregistrement DNS A vers l’adresse publique du VPS (et un AAAA uniquement si IPv6 est effectivement disponible). Utilise un domaine dont le DNS pointe vers le VPS pour obtenir un certificat public. Lors d'un test par IP, Caddy peut émettre un certificat avec son autorité locale, que le navigateur ne reconnaît pas par défaut. Utilise alors le tunnel SSH plutôt que d'ignorer un avertissement de certificat. Le profil public et l'adresse sont conservés dans `.env`, les certificats Caddy dans des volumes Docker. Un SNI par défaut permet de sélectionner le certificat même lorsqu'un client n'en transmet pas.
 
 Pour désactiver l'accès public :
 
 ```sh
-sh powerdesk local
+sh powerpilot local
 ```
 
 ## Environnements Linux
@@ -56,17 +71,23 @@ Un seul terminal interactif est affiché à la fois. Les mises à jour du bureau
 
 ## Mise à jour
 
+Le service de mise à jour reconnaît le dépôt `PowerPilot-AI` ainsi que son ancienne adresse `PowerDesk` pendant la transition. Après le renommage GitHub, si nécessaire :
+
 ```sh
-cd ~/PowerDesk
-git pull --ff-only
-sh powerdesk install
+git remote set-url origin https://github.com/kevin-belanger/PowerPilot-AI.git
 ```
 
-Cette commande récupère le code et recrée les services PowerDesk, sans reconstruire d'image. Les conteneurs d'environnement restent indépendants de Compose. Les dépendances Node et terminal sont installées dans `data/dependencies` uniquement lorsque le verrou npm change. Le fichier de connexion et les notes restent dans `data/`.
+```sh
+cd ~/PowerPilotAI
+git pull --ff-only
+sh powerpilot install
+```
 
-L'application **Mises à jour** vérifie périodiquement GitHub. Les modifications applicatives sans changement de dépendances peuvent être installées depuis le bureau : l'updater effectue un fast-forward Git, redémarre le serveur et tente une restauration si le serveur ne démarre pas. Les changements de Compose, du runtime ou des dépendances nécessitent la commande manuelle ci-dessus. Le script `sh powerdesk update` est également disponible.
+Cette commande récupère le code et recrée les services PowerPilot AI, sans reconstruire d'image. Les conteneurs d'environnement restent indépendants de Compose. Les dépendances Node et terminal sont installées dans `data/dependencies` uniquement lorsque le verrou npm change. Le fichier de connexion et les notes restent dans `data/`.
 
-Les images Node.js 24 Alpine, alpine/git et Caddy (si activé) sont téléchargées au besoin, pas reconstruites. Pour modifier le port local, ajoute `POWERDESK_PORT=8086` à `.env`.
+L'application **Mises à jour** vérifie périodiquement GitHub. Les modifications applicatives sans changement de dépendances peuvent être installées depuis le bureau : l'updater effectue un fast-forward Git, redémarre le serveur et tente une restauration si le serveur ne démarre pas. Les changements de Compose, du runtime ou des dépendances nécessitent la commande manuelle ci-dessus. Le script `sh powerpilot update` est également disponible.
+
+Les images Node.js 24 Alpine, alpine/git et Caddy (si activé) sont téléchargées au besoin, pas reconstruites. Pour modifier le port local, ajoute `POWERPILOT_PORT=8086` à `.env`.
 
 ## Développement
 

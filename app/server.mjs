@@ -15,11 +15,11 @@ const port = Number(process.env.PORT || 8080);
 const startTime = Date.now();
 await mkdir(dataDir, { recursive: true });
 const admin = await loadAdmin(dataDir);
-const deps = resolve(process.env.POWERDESK_DEPS_DIR || here);
+const deps = resolve(process.env.POWERPILOT_DEPS_DIR || here);
 const require = createRequire(resolve(deps,'package.json'));
 const Docker = require('dockerode');
 const { WebSocketServer, WebSocket } = require('ws');
-const environments = createEnvironments(new Docker(process.env.POWERDESK_TEST_DOCKER_PORT ? {host:'127.0.0.1',port:Number(process.env.POWERDESK_TEST_DOCKER_PORT),protocol:'http'} : {socketPath:'/var/run/docker.sock'}));
+const environments = createEnvironments(new Docker(process.env.POWERPILOT_TEST_DOCKER_PORT ? {host:'127.0.0.1',port:Number(process.env.POWERPILOT_TEST_DOCKER_PORT),protocol:'http'} : {socketPath:'/var/run/docker.sock'}));
 const wss = new WebSocketServer({noServer:true,maxPayload:65536,perMessageDeflate:false});
 const revoked = new Map();
 const sessions = req => {
@@ -32,7 +32,7 @@ const notePath = resolve(dataDir, 'note.json');
 const updateDir = resolve(dataDir, 'update');
 await mkdir(updateDir, { recursive: true });
 const requestPath = resolve(updateDir, 'request');
-const revision = process.env.POWERDESK_REVISION || 'standalone';
+const revision = process.env.POWERPILOT_REVISION || 'standalone';
 const updateBusy = new Set(['checking', 'applying', 'rollback']);
 
 async function getUpdate() {
@@ -46,7 +46,7 @@ async function getUpdate() {
     if (!online) return result;
     const pending = await readFile(requestPath, 'utf8').then(() => true, () => false);
     if (state === 'current' && availableVersion && availableVersion !== version) {
-      return { state: 'manual', current, latest, availableVersion, version, online, pending, message: 'Le code local est à jour, mais le serveur utilise une ancienne version. Lance sh powerdesk restart.' };
+      return { state: 'manual', current, latest, availableVersion, version, online, pending, message: 'Le code local est à jour, mais le serveur utilise une ancienne version. Lance sh powerpilot restart.' };
     }
     return { state, current, latest, availableVersion, message, version, online, pending };
   } catch { return result; }
@@ -114,6 +114,9 @@ const server = http.createServer(async (req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname;
     if (req.method === 'GET' && path === '/api/health') return json(res, 200, { status: 'ok', version });
     if (!transport(req)) return json(res,403,{error:'HTTPS ou tunnel SSH requis'});
+    if(req.method==='GET'&&path==='/assets/brand.png'){
+      res.writeHead(200,{...headers,'Content-Type':'image/png'});return res.end(await readFile(resolve(here,'public/brand.png')));
+    }
     if (req.method === 'POST' && path === '/api/login') {
       if(!sameOrigin(req)||!req.headers['content-type']?.startsWith('application/json'))return json(res,403,{error:'Requête refusée'});
       const now=Date.now();
@@ -230,7 +233,7 @@ server.on('upgrade',(req,socket,head)=>{
   });
 });
 server.listen(port, '0.0.0.0', async () => {
-  console.log('PowerDesk ' + version + ' sur le port ' + port);
+  console.log('PowerPilot AI ' + version + ' sur le port ' + port);
   // Le service updater vérifie ce marqueur après un véritable démarrage du serveur.
   if (revision !== 'standalone') {
     const tmp = resolve(updateDir, 'active.' + randomUUID());

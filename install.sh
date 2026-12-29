@@ -1,8 +1,9 @@
 #!/usr/bin/env sh
 set -eu
 
-repo=https://github.com/kevin-belanger/PowerDesk.git
-destination="${POWERDESK_DIR:-$HOME/PowerDesk}"
+repo=https://github.com/kevin-belanger/PowerPilot-AI.git
+legacy_repo=https://github.com/kevin-belanger/PowerDesk.git
+destination="${POWERPILOT_DIR:-$HOME/PowerPilotAI}"
 
 admin() {
   if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi
@@ -17,13 +18,17 @@ fi
 if [ -d "$destination" ]; then
   origin=$(git -C "$destination" remote get-url origin 2>/dev/null || true)
   case "$origin" in
-    "$repo"|https://github.com/kevin-belanger/PowerDesk|git@github.com:kevin-belanger/PowerDesk.git)
+    "$repo"|"$legacy_repo"|https://github.com/kevin-belanger/PowerDesk|git@github.com:kevin-belanger/PowerDesk.git|https://github.com/kevin-belanger/PowerPilot-AI|git@github.com:kevin-belanger/PowerPilot-AI.git)
       git -C "$destination" pull --ff-only ;;
-    *) echo "Le dossier $destination existe, mais ne correspond pas au dépôt PowerDesk." >&2; exit 1 ;;
+    *) echo "Le dossier $destination existe, mais ne correspond pas au dépôt PowerPilot AI." >&2; exit 1 ;;
   esac
 else
   mkdir -p "$(dirname "$destination")"
+  # L'ancienne adresse reste disponible pendant le renommage GitHub.
+  if ! git ls-remote --exit-code "$repo" refs/heads/main >/dev/null 2>&1; then
+    repo="$legacy_repo"
+  fi
   git clone "$repo" "$destination"
 fi
 
-sh "$destination/powerdesk" install
+sh "$destination/powerpilot" install

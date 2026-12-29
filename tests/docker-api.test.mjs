@@ -13,7 +13,7 @@ const require=createRequire(new URL('../app/package.json',import.meta.url));
 const {WebSocket}=require('ws');
 
 test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:15000}, async()=>{
-  const data=await mkdtemp(join(tmpdir(),'powerdesk-docker-'));
+  const data=await mkdtemp(join(tmpdir(),'powerpilot-docker-'));
   const id='a'.repeat(64),execId='b'.repeat(64);
   const password=await createAdmin(data);
   let config,running=false,pulled=false,removed=false,resize,execConfig,child;
@@ -25,7 +25,7 @@ test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:1
     if(url.pathname==='/images/ubuntu:24.04/json'||url.pathname==='/images/ubuntu%3A24.04/json')return send(pulled?200:404,{});
     if(url.pathname==='/images/create'){pulled=true;res.writeHead(200,{'Content-Type':'application/json'});return res.end('{"status":"Downloaded"}\n');}
     if(url.pathname==='/containers/create'){config=await body();return send(201,{Id:id,Warnings:[]});}
-    if(url.pathname==='/containers/json')return send(200,config&&!removed?[{Id:id,Labels:config.Labels,Image:config.Image,State:running?'running':'exited',Names:['/powerdesk-test'],Status:running?'Up':'Exited'}]:[]);
+    if(url.pathname==='/containers/json')return send(200,config&&!removed?[{Id:id,Labels:config.Labels,Image:config.Image,State:running?'running':'exited',Names:['/powerpilot-test'],Status:running?'Up':'Exited'}]:[]);
     if(url.pathname==='/containers/'+id+'/json')return send(200,{Config:config,State:{Running:running}});
     if(url.pathname==='/containers/'+id+'/start'){running=true;return send(204);}
     if(url.pathname==='/containers/'+id+'/stop'){running=false;return send(204);}
@@ -47,7 +47,7 @@ test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:1
     engine.listen(0,'127.0.0.1');await once(engine,'listening');
     const probe=net.createServer().listen(0,'127.0.0.1');await once(probe,'listening');const port=probe.address().port;await new Promise(r=>probe.close(r));
     const base='http://127.0.0.1:'+port;
-    child=spawn(process.execPath,['app/server.mjs'],{env:{...process.env,PORT:String(port),DATA_DIR:data,POWERDESK_TEST_DOCKER_PORT:String(engine.address().port)},stdio:['ignore','pipe','pipe']});
+    child=spawn(process.execPath,['app/server.mjs'],{env:{...process.env,PORT:String(port),DATA_DIR:data,POWERPILOT_TEST_DOCKER_PORT:String(engine.address().port)},stdio:['ignore','pipe','pipe']});
     child.stderr.on('data',d=>process.stderr.write(d));
     await once(child.stdout,'data');
     const login=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password})});

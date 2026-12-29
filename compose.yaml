@@ -1,21 +1,21 @@
-name: powerdesk
+name: powerpilot-ai
 services:
-  powerdesk:
+  powerpilot:
     image: node:24-alpine
     init: true
     restart: unless-stopped
-    user: "${POWERDESK_UID:-1000}:${POWERDESK_GID:-1000}"
+    user: "${POWERPILOT_UID:-1000}:${POWERPILOT_GID:-1000}"
     group_add:
-      - "${POWERDESK_DOCKER_GID:-0}"
+      - "${POWERPILOT_DOCKER_GID:-0}"
     working_dir: /app
     command: ["sh", "/runtime/runner.sh"]
     environment:
       NODE_ENV: production
       PORT: 8080
       DATA_DIR: /data
-      POWERDESK_DEPS_DIR: /data/dependencies
+      POWERPILOT_DEPS_DIR: /data/dependencies
     ports:
-      - "127.0.0.1:${POWERDESK_PORT:-8085}:8080"
+      - "127.0.0.1:${POWERPILOT_PORT:-8085}:8080"
     volumes:
       - ./app:/app:ro
       - ./runtime:/runtime:ro
@@ -32,13 +32,13 @@ services:
     image: alpine/git:v2.52.0
     init: true
     restart: unless-stopped
-    user: "${POWERDESK_UPDATER_UID:-1000}:${POWERDESK_UPDATER_GID:-1000}"
+    user: "${POWERPILOT_UPDATER_UID:-1000}:${POWERPILOT_UPDATER_GID:-1000}"
     working_dir: /repo
-    entrypoint: ["sh", "-c", "cp /repo/runtime/updater.sh /tmp/powerdesk-updater.sh && exec sh /tmp/powerdesk-updater.sh"]
+    entrypoint: ["sh", "-c", "cp /repo/runtime/updater.sh /tmp/powerpilot-updater.sh && exec sh /tmp/powerpilot-updater.sh"]
     environment:
       HOME: /tmp
-      POWERDESK_REPO: /repo
-      POWERDESK_STATE: /data/update
+      POWERPILOT_REPO: /repo
+      POWERPILOT_STATE: /data/update
     read_only: true
     tmpfs:
       - /tmp
@@ -50,9 +50,9 @@ services:
     profiles: ["public"]
     restart: unless-stopped
     depends_on:
-      - powerdesk
+      - powerpilot
     environment:
-      POWERDESK_PUBLIC_HOST: "${POWERDESK_PUBLIC_HOST:-localhost}"
+      POWERPILOT_PUBLIC_HOST: "${POWERPILOT_PUBLIC_HOST:-localhost}"
     ports:
       - "80:80"
       - "443:443"

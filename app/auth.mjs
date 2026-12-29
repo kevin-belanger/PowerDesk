@@ -45,12 +45,12 @@ export function session(admin) {
 }
 export function currentSession(admin,req) {
   if (!transport(req)) return null;
-  const token = /(?:^|;\s*)powerdesk_session=([^;]+)/.exec(req.headers.cookie||'')?.[1]||'';
+  const token = /(?:^|;\s*)powerpilot_session=([^;]+)/.exec(req.headers.cookie||'')?.[1]||'';
   if (!/^\d{10,12}\.[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const [expires,nonce,signature]=token.split('.');
   if (Number(expires) <= Math.floor(Date.now()/1000) || !equal(Buffer.from(signature),Buffer.from(sign(admin,expires+'.'+nonce)))) return null;
   return {token,expires:Number(expires)};
 }
 export function cookie(req,token='') {
-  return 'powerdesk_session='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+(token?ttl:0)+(transport(req)==='https'?'; Secure':'');
+  return 'powerpilot_session='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+(token?ttl:0)+(transport(req)==='https'?'; Secure':'');
 }

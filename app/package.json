@@ -1,10 +1,9 @@
 {
-  "name": "app",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "name": "powerpilot-ai",
+  "version": "0.3.0",
+  "description": "Bureau Web autohébergé pour environnements Linux et agents IA",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "cd .. && node --test tests/*.test.mjs"
   },
   "keywords": [],
   "author": "",
@@ -15,5 +14,6 @@
     "@xterm/xterm": "5.5.0",
     "dockerode": "5.0.1",
     "ws": "8.23.4"
-  }
+  },
+  "private": true
 }

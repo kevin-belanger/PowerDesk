@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createEnvironments,LABEL,options} from '../app/environments.mjs';
 
-test('création bornée, label, root interne et actions sur conteneurs PowerDesk seulement',async()=>{
+test('création bornée, label, root interne et actions sur conteneurs PowerPilot AI seulement',async()=>{
   const id='a'.repeat(64), other='b'.repeat(64);
   let config, running=false, removed=false, execConfig;
   const makeContainer=owned=>({
@@ -17,7 +17,7 @@ test('création bornée, label, root interne et actions sur conteneurs PowerDesk
     getImage:()=>({inspect:async()=>({})}),
     createContainer:async opt=>{config=opt;return makeContainer(true)},
     getContainer:i=>makeContainer(i===id),
-    listContainers:async()=>[{Id:id,Labels:{[LABEL]:'true','io.powerdesk.name':'Test'},Image:'ubuntu:24.04',State:'running',Status:'Up'},{Id:other,Labels:{},Names:['other']}]
+    listContainers:async()=>[{Id:id,Labels:{[LABEL]:'true','io.powerpilot.name':'Test'},Image:'ubuntu:24.04',State:'running',Status:'Up'},{Id:other,Labels:{},Names:['other']}]
   };
   const env=createEnvironments(docker);
   assert.throws(()=>options({name:'x',image:'random'}),/Image/);

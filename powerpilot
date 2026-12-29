@@ -4,13 +4,13 @@ cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 action="${1:-help}"
 case "$action" in
   install|start|update|restart|status|logs|stop|public|local|password) ;;
-  *) echo "Usage : sh powerdesk {install|start|update|restart|status|logs|stop|public HOTE|local|password}"; exit 0 ;;
+  *) echo "Usage : sh powerpilot {install|start|update|restart|status|logs|stop|public HOTE|local|password}"; exit 0 ;;
 esac
 
 if [ "$action" = public ]; then
   public_host="${2:-}"
   case "$public_host" in
-    ''|*[!a-zA-Z0-9.-]*) echo "Usage : sh powerdesk public IP_OU_DOMAINE" >&2; exit 1 ;;
+    ''|*[!a-zA-Z0-9.-]*) echo "Usage : sh powerpilot public IP_OU_DOMAINE" >&2; exit 1 ;;
   esac
 fi
 
@@ -19,7 +19,7 @@ admin() {
 }
 
 if ! command -v docker >/dev/null 2>&1; then
-  [ "$action" = install ] || { echo "Docker est absent. Lance sh powerdesk install." >&2; exit 1; }
+  [ "$action" = install ] || { echo "Docker est absent. Lance sh powerpilot install." >&2; exit 1; }
   echo "Installation de Docker et Docker Compose..."
   if ! command -v curl >/dev/null 2>&1; then
     admin apt-get update
@@ -34,7 +34,7 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 
 if ! docker compose version >/dev/null 2>&1; then
-  [ "$action" = install ] || { echo "Docker Compose v2 est requis. Lance sh powerdesk install." >&2; exit 1; }
+  [ "$action" = install ] || { echo "Docker Compose v2 est requis. Lance sh powerpilot install." >&2; exit 1; }
   command -v apt-get >/dev/null 2>&1 || { echo "Installe le plugin Docker Compose v2." >&2; exit 1; }
   echo "Installation de Docker Compose v2..."
   admin apt-get update
@@ -47,19 +47,19 @@ if ! docker compose version >/dev/null 2>&1; then
 fi
 
 if [ "$(id -u)" = 0 ]; then
-  export POWERDESK_UID="${POWERDESK_UID:-1000}" POWERDESK_GID="${POWERDESK_GID:-1000}"
+  export POWERPILOT_UID="${POWERPILOT_UID:-1000}" POWERPILOT_GID="${POWERPILOT_GID:-1000}"
 else
-  export POWERDESK_UID="${POWERDESK_UID:-$(id -u)}" POWERDESK_GID="${POWERDESK_GID:-$(id -g)}"
+  export POWERPILOT_UID="${POWERPILOT_UID:-$(id -u)}" POWERPILOT_GID="${POWERPILOT_GID:-$(id -g)}"
 fi
 
-export POWERDESK_UPDATER_UID="$(stat -c %u .)" POWERDESK_UPDATER_GID="$(stat -c %g .)"
+export POWERPILOT_UPDATER_UID="$(stat -c %u .)" POWERPILOT_UPDATER_GID="$(stat -c %g .)"
 
 # Aucun changement automatique des groupes de l'utilisateur.
 # sudo est utilisé seulement si le moteur Docker est inaccessible sans lui.
 docker_sudo=0
 if ! docker info >/dev/null 2>&1; then
   if [ "$(id -u)" != 0 ] && command -v sudo >/dev/null 2>&1 && sudo docker info >/dev/null; then
-    echo "Accès à Docker via sudo (PowerDesk reste exécuté avec ton UID)."
+    echo "Accès à Docker via sudo (PowerPilot AI reste exécuté avec ton UID)."
     docker_sudo=1
   else
     echo "Le moteur Docker est inaccessible. Vérifie que le service Docker est démarré." >&2
@@ -67,11 +67,11 @@ if ! docker info >/dev/null 2>&1; then
   fi
 fi
 [ -S /var/run/docker.sock ] || { echo "Socket Docker standard indisponible." >&2; exit 1; }
-export POWERDESK_DOCKER_GID="$(stat -c %g /var/run/docker.sock)"
+export POWERPILOT_DOCKER_GID="$(stat -c %g /var/run/docker.sock)"
 docker_cmd() {
   if [ "$docker_sudo" = 1 ]; then
-    sudo env "POWERDESK_DOCKER_GID=$POWERDESK_DOCKER_GID" "POWERDESK_UID=$POWERDESK_UID" "POWERDESK_GID=$POWERDESK_GID" "POWERDESK_UPDATER_UID=$POWERDESK_UPDATER_UID" "POWERDESK_UPDATER_GID=$POWERDESK_UPDATER_GID" \
-      ${POWERDESK_BIND+"POWERDESK_BIND=$POWERDESK_BIND"} ${POWERDESK_PORT+"POWERDESK_PORT=$POWERDESK_PORT"} docker "$@"
+    sudo env "POWERPILOT_DOCKER_GID=$POWERPILOT_DOCKER_GID" "POWERPILOT_UID=$POWERPILOT_UID" "POWERPILOT_GID=$POWERPILOT_GID" "POWERPILOT_UPDATER_UID=$POWERPILOT_UPDATER_UID" "POWERPILOT_UPDATER_GID=$POWERPILOT_UPDATER_GID" \
+      ${POWERPILOT_BIND+"POWERPILOT_BIND=$POWERPILOT_BIND"} ${POWERPILOT_PORT+"POWERPILOT_PORT=$POWERPILOT_PORT"} docker "$@"
   else
     docker "$@"
   fi
@@ -79,19 +79,19 @@ docker_cmd() {
 
 prepare_data() {
   mkdir -p data
-  if [ "$(id -u)" = 0 ]; then chown "$POWERDESK_UID:$POWERDESK_GID" data; fi
+  if [ "$(id -u)" = 0 ]; then chown "$POWERPILOT_UID:$POWERPILOT_GID" data; fi
 }
 prepare_runtime() {
   prepare_data
-  docker_cmd compose run --rm --no-deps -T powerdesk sh /runtime/setup.sh
+  docker_cmd compose run --rm --no-deps -T powerpilot sh /runtime/setup.sh
 }
 configure_public() {
   tmp=$(mktemp .env.XXXXXX)
   if [ -f .env ]; then
-    awk '!/^[[:space:]]*(COMPOSE_PROFILES|POWERDESK_PUBLIC_HOST)[[:space:]]*=/' .env > "$tmp"
+    awk '!/^[[:space:]]*(COMPOSE_PROFILES|POWERPILOT_PUBLIC_HOST)[[:space:]]*=/' .env > "$tmp"
   fi
   if [ "$1" = enabled ]; then
-    printf 'COMPOSE_PROFILES=public\nPOWERDESK_PUBLIC_HOST=%s\n' "$public_host" >> "$tmp"
+    printf 'COMPOSE_PROFILES=public\nPOWERPILOT_PUBLIC_HOST=%s\n' "$public_host" >> "$tmp"
   fi
   mv -f "$tmp" .env
 }
@@ -101,7 +101,7 @@ case "$action" in
     configure_public enabled
     docker_cmd compose --profile public up -d --no-build --force-recreate
     docker_cmd compose ps
-    echo "PowerDesk : https://$public_host"
+    echo "PowerPilot AI : https://$public_host"
     ;;
   local)
     docker_cmd compose --profile public stop caddy
@@ -112,7 +112,7 @@ case "$action" in
     prepare_runtime
     docker_cmd compose up -d --no-build --force-recreate
     docker_cmd compose ps
-    echo "PowerDesk : http://127.0.0.1:${POWERDESK_PORT:-8085}"
+    echo "PowerPilot AI : http://127.0.0.1:${POWERPILOT_PORT:-8085}"
     ;;
   update)
     git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "La mise à jour nécessite un dépôt Git." >&2; exit 1; }
@@ -123,11 +123,11 @@ case "$action" in
     ;;
   password)
     prepare_data
-    docker_cmd compose run --rm --no-deps -T powerdesk node /app/admin.mjs reset
-    docker_cmd compose restart powerdesk
+    docker_cmd compose run --rm --no-deps -T powerpilot node /app/admin.mjs reset
+    docker_cmd compose restart powerpilot
     ;;
-  restart) docker_cmd compose restart powerdesk ;;
+  restart) docker_cmd compose restart powerpilot ;;
   status) docker_cmd compose ps ;;
-  logs) docker_cmd compose logs --tail=100 -f powerdesk updater ;;
+  logs) docker_cmd compose logs --tail=100 -f powerpilot updater ;;
   stop) docker_cmd compose stop ;;
 esac

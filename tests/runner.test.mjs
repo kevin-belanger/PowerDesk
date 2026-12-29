@@ -15,17 +15,17 @@ async function waitFor(fn, max=15000) {
   throw Error('Délai dépassé');
 }
 test('le lanceur redémarre même si le serveur ignore SIGTERM',{timeout:20000},async()=>{
-  const root=await mkdtemp(join(tmpdir(),'powerdesk-runner-'));
+  const root=await mkdtemp(join(tmpdir(),'powerpilot-runner-'));
   const data=join(root,'data'),app=join(root,'app'),state=join(data,'update');
   await mkdir(state,{recursive:true});await mkdir(app);
   await writeFile(join(app,'server.mjs'), `
     import {writeFileSync} from 'node:fs';
     process.on('SIGTERM',()=>{});
-    writeFileSync(process.env.DATA_DIR+'/update/active',process.env.POWERDESK_REVISION+':'+process.pid);
+    writeFileSync(process.env.DATA_DIR+'/update/active',process.env.POWERPILOT_REVISION+':'+process.pid);
     setInterval(()=>{},1000);
   `);
   let logs='';
-  const child=spawn('sh',[resolve('runtime/runner.sh')],{env:{...process.env,DATA_DIR:data,POWERDESK_APP_DIR:app},stdio:['ignore','pipe','pipe'],detached:true});
+  const child=spawn('sh',[resolve('runtime/runner.sh')],{env:{...process.env,DATA_DIR:data,POWERPILOT_APP_DIR:app},stdio:['ignore','pipe','pipe'],detached:true});
   child.stdout.on('data',x=>logs+=x);
   child.stderr.on('data',x=>logs+=x);
   try {

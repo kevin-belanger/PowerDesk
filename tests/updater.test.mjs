@@ -20,7 +20,7 @@ const request=(url,opts={})=>fetch(url,{...opts,headers:{...opts.headers,Cookie:
 const json=async url=>{const r=await request(url);assert.equal(r.status,200);return r.json()};
 const post=async(url,body)=>request(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
 test('mise à jour Git réelle, persistance, refus du déploiement modifié et restauration', {timeout:90000}, async()=>{
-  const root=await mkdtemp(join(tmpdir(),'powerdesk-updater-test-'));
+  const root=await mkdtemp(join(tmpdir(),'powerpilot-updater-test-'));
   const source=join(root,'publish'), work=join(root,'installed'), remote=join(root,'remote.git'), data=join(work,'data');
   const logs=[];const children=[];
   const launch=(cmd,args,env,cwd)=>{const child=spawn(cmd,args,{env:{...process.env,...env},cwd,stdio:['ignore','pipe','pipe'],detached:true});children.push(child);child.stdout.on('data',b=>logs.push(b.toString()));child.stderr.on('data',b=>logs.push(b.toString()));return child};
@@ -34,8 +34,8 @@ test('mise à jour Git réelle, persistance, refus du déploiement modifié et r
     git(root,'clone','-b','main',remote,work);await mkdir(data);const password=await createAdmin(data);
     const probe=net.createServer().listen(0,'127.0.0.1');await once(probe,'listening');const port=probe.address().port;await new Promise(r=>probe.close(r));
     const base='http://127.0.0.1:'+port;
-    launch('sh',['runtime/runner.sh'],{DATA_DIR:data,PORT:String(port),POWERDESK_APP_DIR:join(work,'app'),POWERDESK_DEPS_DIR:resolve('app')},work);
-    launch('sh',[resolve('runtime/updater.sh')],{POWERDESK_REPO:work,POWERDESK_STATE:join(data,'update'),POWERDESK_TEST_LOCAL_ORIGIN:'1',POWERDESK_CHECK_INTERVAL:'120',POWERDESK_HEALTH_TIMEOUT:'7'},work);
+    launch('sh',['runtime/runner.sh'],{DATA_DIR:data,PORT:String(port),POWERPILOT_APP_DIR:join(work,'app'),POWERPILOT_DEPS_DIR:resolve('app')},work);
+    launch('sh',[resolve('runtime/updater.sh')],{POWERPILOT_REPO:work,POWERPILOT_STATE:join(data,'update'),POWERPILOT_TEST_LOCAL_ORIGIN:'1',POWERPILOT_CHECK_INTERVAL:'120',POWERPILOT_HEALTH_TIMEOUT:'7'},work);
     await until(async()=>{const r=await post(base+'/api/login',{password});if(!r.ok)return false;cookie=r.headers.get('set-cookie').split(';')[0];return true});
     await until(async()=>{const d=await json(base+'/api/update');return d.online&&d.state==='current'});
     const note=await request(base+'/api/note',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({text:'À conserver'})});assert.equal(note.status,200);

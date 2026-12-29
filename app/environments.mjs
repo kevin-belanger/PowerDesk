@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-export const LABEL = 'io.powerdesk.environment';
-const NAME = 'io.powerdesk.name';
+export const LABEL = 'io.powerpilot.environment';
+const NAME = 'io.powerpilot.name';
 export const images = ['ubuntu:24.04','debian:bookworm-slim','alpine:3.23'];
 const fail = (status,message) => Object.assign(new Error(message),{status});
 export function options(body) {
@@ -43,7 +43,7 @@ export function createEnvironments(docker) {
       const {name,image,memory,cpus}=options(body);
       await pull(image);
       const c=await docker.createContainer({
-        name:'powerdesk-env-'+randomUUID(),Image:image,Labels:{[LABEL]:'true',[NAME]:name},
+        name:'powerpilot-env-'+randomUUID(),Image:image,Labels:{[LABEL]:'true',[NAME]:name},
         User:'0:0',WorkingDir:'/root',Env:['TERM=xterm-256color'],Cmd:['/bin/sh','-c','while :; do sleep 3600; done'],
         HostConfig:{Init:true,NetworkMode:'bridge',RestartPolicy:{Name:'unless-stopped'},Memory:memory*1048576,NanoCpus:Math.round(cpus*1e9), PidsLimit:1024}
       });

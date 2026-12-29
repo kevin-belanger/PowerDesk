@@ -1,3 +1,7 @@
-{$POWERDESK_PUBLIC_HOST:localhost} {
-    reverse_proxy powerdesk:8080
+{
+    default_sni {$POWERPILOT_PUBLIC_HOST:localhost}
+}
+
+{$POWERPILOT_PUBLIC_HOST:localhost} {
+    reverse_proxy powerpilot:8080
 }

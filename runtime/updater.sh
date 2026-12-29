@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
 set -eu
-repo="${POWERDESK_REPO:-/repo}"
-state="${POWERDESK_STATE:-/data/update}"
-interval="${POWERDESK_CHECK_INTERVAL:-120}"
-timeout_seconds="${POWERDESK_HEALTH_TIMEOUT:-30}"
+repo="${POWERPILOT_REPO:-/repo}"
+state="${POWERPILOT_STATE:-/data/update}"
+interval="${POWERPILOT_CHECK_INTERVAL:-120}"
+timeout_seconds="${POWERPILOT_HEALTH_TIMEOUT:-30}"
 export GIT_TERMINAL_PROMPT=0
 cd "$repo"
 # Le serveur crée ce dossier avec les permissions de son utilisateur.
@@ -18,9 +18,9 @@ status() {
 git_run() { git -c core.hooksPath=/dev/null "$@"; }
 allowed_origin() {
   case "$(git_run remote get-url origin 2>/dev/null || true)" in
-    https://github.com/kevin-belanger/PowerDesk.git|https://github.com/kevin-belanger/PowerDesk) return 0 ;;
+    https://github.com/kevin-belanger/PowerDesk.git|https://github.com/kevin-belanger/PowerDesk|https://github.com/kevin-belanger/PowerPilot-AI.git|https://github.com/kevin-belanger/PowerPilot-AI) return 0 ;;
     # Un dépôt de test local est permis seulement hors du conteneur, sur demande explicite.
-    *) [ "${POWERDESK_TEST_LOCAL_ORIGIN:-0}" = 1 ] ;;
+    *) [ "${POWERPILOT_TEST_LOCAL_ORIGIN:-0}" = 1 ] ;;
   esac
 }
 check() {
@@ -34,16 +34,16 @@ check() {
   fi
   latest=$(git_run rev-parse refs/remotes/origin/main)
   available_version=$(git_run show "$latest:app/VERSION" 2>/dev/null | tr -d '\r\n' | cut -c1-30 || true)
-  if [ "$current" = "$latest" ]; then status current 'PowerDesk est à jour.'; return 0; fi
+  if [ "$current" = "$latest" ]; then status current 'PowerPilot AI est à jour.'; return 0; fi
   if ! git_run merge-base --is-ancestor "$current" "$latest"; then status manual 'Historique Git divergent. Intervention manuelle nécessaire.'; return 1; fi
   if [ -n "$(git_run status --porcelain --untracked-files=no)" ]; then status manual 'Modifications locales détectées. La mise à jour Web est bloquée.'; return 1; fi
   # Les images, le lanceur et le service de mise à jour exigent Compose.
   paths=$(git_run diff --name-only "$current" "$latest")
   for path in $paths; do
     case "$path" in app/package.json|app/package-lock.json)
-      status manual 'Les dépendances changent. Lance sh powerdesk update.'; return 1 ;;
+      status manual 'Les dépendances changent. Lance sh powerpilot update.'; return 1 ;;
       app/*|README.md|tests/*|.gitignore) ;; *)
-      status manual 'Cette version modifie le déploiement. Lance sh powerdesk update.'; return 1 ;;
+      status manual 'Cette version modifie le déploiement. Lance sh powerpilot update.'; return 1 ;;
     esac
   done
   status available 'Nouvelle version disponible.'
@@ -71,7 +71,7 @@ apply() {
   atomic reload "$latest"
   if wait_for_app "$latest"; then
     current=$latest
-    status current 'Mise à jour installée. PowerDesk a redémarré.'
+    status current 'Mise à jour installée. PowerPilot AI a redémarré.'
     return 0
   fi
   status rollback 'Le serveur ne répond pas. Retour à la version précédente…'
@@ -82,7 +82,7 @@ apply() {
     current=$old
     if wait_for_app "$old"; then status error 'La mise à jour a échoué. La version précédente est restaurée.'; return 0; fi
   fi
-  status error 'La restauration automatique a échoué. Lance sh powerdesk update après vérification.'
+  status error 'La restauration automatique a échoué. Lance sh powerpilot update après vérification.'
 }
 
 check || true

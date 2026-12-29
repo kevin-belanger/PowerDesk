@@ -24,7 +24,7 @@ trap 'stop; exit 0' INT TERM
 while :; do
   current=$(revision)
   echo "Démarrage du processus Web (révision $current)"
-  POWERDESK_REVISION="$current" node "${POWERDESK_APP_DIR:-/app}/server.mjs" &
+  POWERPILOT_REVISION="$current" node "${POWERPILOT_APP_DIR:-/app}/server.mjs" &
   child=$!
   while [ "$(revision)" = "$current" ]; do
     if ! kill -0 "$child" 2>/dev/null; then
