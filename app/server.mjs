@@ -38,19 +38,20 @@ const revision = process.env.POWERPILOT_REVISION || 'standalone';
 const updateBusy = new Set(['checking', 'applying', 'rollback']);
 
 async function getUpdate() {
-  const result = { state: 'offline', version, current: '', latest: '', availableVersion: '', message: 'Service de mise à jour indisponible.', online: false, pending: false };
+  const result = { state: 'offline', version, current: '', latest: '', availableVersion: '', message: 'Service de mise à jour indisponible.', online: false, pending: false, updatedAt: null };
   try {
     const raw = await readFile(resolve(updateDir, 'status'), 'utf8');
     const [state, current, latest, availableVersion, message, stamp] = raw.trimEnd().split('\n');
     const heartbeat = await readFile(resolve(updateDir, 'heartbeat'), 'utf8').catch(() => '0');
     const now = Date.now() / 1000;
+    const updatedAt = Number(stamp)>0 && Number.isFinite(Number(stamp)) ? Number(stamp)*1000 : null;
     const online = now - Math.max(Number(heartbeat) || 0, Number(stamp) || 0) < 95;
-    if (!online) return result;
+    if (!online) return {...result,updatedAt};
     const pending = await readFile(requestPath, 'utf8').then(() => true, () => false);
     if (state === 'current' && availableVersion && availableVersion !== version) {
-      return { state: 'manual', current, latest, availableVersion, version, online, pending, message: 'Le code local est à jour, mais le serveur utilise une ancienne version. Lance sh powerpilot restart.' };
+      return { state: 'manual', current, latest, availableVersion, version, online, pending, updatedAt, message: 'Le code local est à jour, mais le serveur utilise une ancienne version. Lance sh powerpilot restart.' };
     }
-    return { state, current, latest, availableVersion, message, version, online, pending };
+    return { state, current, latest, availableVersion, message, version, online, pending, updatedAt };
   } catch { return result; }
 }
 

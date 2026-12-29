@@ -54,6 +54,7 @@
         <div class="metric"><label>Version disponible</label><strong id="updateLatest">—</strong><small id="updateCommit">Dépôt GitHub</small></div>
       </div>
       <div class="details"><div><dt id="updateMessage" role="status">En attente du service…</dt></div></div>
+      <p id="updateActivity" style="font-size:11px;margin-top:8px">Dernière activité : —</p>
       <div class="footerline" style="flex-wrap:wrap;justify-content:flex-end;gap:8px">
         <button class="button secondary" id="checkUpdate" disabled>Vérifier</button>
         <button class="button" id="applyUpdate" disabled>Installer</button>
@@ -206,6 +207,7 @@ async function refreshUpdate(){
     $('updateLatest').textContent=d.availableVersion||'—';
     $('updateCommit').textContent=d.latest?d.latest.slice(0,8):'Dépôt GitHub';
     $('updateMessage').textContent=d.message;
+    $('updateActivity').textContent='Dernière activité : '+(d.updatedAt?new Date(d.updatedAt).toLocaleString('fr-CA'):'—');
     $('checkUpdate').disabled=!d.online||busy;
     $('applyUpdate').disabled=!d.online||busy||d.state!=='available';
     $('refreshDesktop').hidden=!updateChanged;

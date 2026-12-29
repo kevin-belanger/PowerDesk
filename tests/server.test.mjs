@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
@@ -50,6 +50,7 @@ test('interface, API système et persistance après redémarrage', async () => {
     const desktop=await (await request(base)).text();
     assert.match(desktop,/Environnements Linux/);
     assert.match(desktop,/PowerPilot AI/);
+    assert.match(desktop,/id="updateActivity"/);
     assert.doesNotMatch(desktop,/PowerDesk/);
     assert.equal((await request(base+'/assets/xterm.js')).status,200);
     assert.equal((await request(base+'/api/environments',{method:'POST',headers:{'content-type':'application/json',Origin:'https://evil.invalid'},body:JSON.stringify({name:'test',image:'ubuntu:24.04'})})).status,403);
@@ -59,8 +60,13 @@ test('interface, API système et persistance après redémarrage', async () => {
     assert.equal((await (await request(base+'/api/health')).json()).status,'ok');
     const sys = await (await request(base+'/api/system')).json();
     assert.equal(sys.version,(await readFile('app/VERSION','utf8')).trim());
-    assert.equal((await (await request(base+'/api/update')).json()).state,'offline');
+    const offline=await (await request(base+'/api/update')).json();
+    assert.equal(offline.state,'offline');assert.equal(offline.updatedAt,null);
     assert.equal((await request(base+'/api/update',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'check'})})).status,503);
+    const stamp=Math.floor(Date.now()/1000);
+    await writeFile(join(data,'update','status'),['current','a'.repeat(40),'a'.repeat(40),sys.version,'À jour',stamp].join('\n')+'\n');
+    const update=await (await request(base+'/api/update')).json();
+    assert.equal(update.online,true);assert.equal(update.updatedAt,stamp*1000);
     assert.equal((await (await request(base+'/api/note')).json()).text,'');
     const put=await request(base+'/api/note',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({text:'Données persistantes'})});
     assert.equal(put.status,200);
