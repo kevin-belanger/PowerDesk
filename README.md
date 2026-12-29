@@ -129,11 +129,24 @@ Utilise idéalement l’adresse privée ou VPN du serveur. Vérifie les règles 
 
 Le service SFTP, les données et les montages distants sont indépendants du serveur Web. Sauvegarde `data/shared`, `data/shared-control` et le volume de clé hôte. Le client SSHFS se reconnecte en cas de coupure temporaire ; un accès peut attendre ou échouer si le réseau est indisponible.
 
-## Comptes IA (0.7.0)
+## Comptes IA (0.7.1)
 
 L’application **Comptes IA** prépare les fournisseurs pour les futurs agents. Cette version permet de connecter et de tester un compte ; elle ne lance pas encore d’agents autonomes.
 
-### ChatGPT
+### ChatGPT · Codex (sans tunnel)
+
+Le mode recommandé pour les futurs agents Codex utilise le [serveur officiel Codex](https://learn.chatgpt.com/docs/app-server), en JSONL sur l’entrée et la sortie standard d’une commande Docker ou SSH. Aucun port réseau supplémentaire n’est ouvert et PowerPilot AI ne lit pas les jetons enregistrés par Codex.
+
+1. Dans **ChatGPT → Paramètres → Sécurité**, active la connexion par code (device code). Pour un espace de travail administré, cette option peut dépendre de l’administrateur.
+2. Ouvre **Comptes IA → ChatGPT · Codex**. Choisis un conteneur démarré, la machine hôte configurée ou un environnement distant.
+3. Si Codex est absent, clique sur **Installer Codex**. L’installateur officiel est lancé dans le terminal de cet environnement. Après installation, reviens dans Comptes IA et actualise. Mets Codex à jour si sa version est trop ancienne pour le mode par code.
+4. Clique sur **Connecter ChatGPT**. PowerPilot affiche un code temporaire et un lien OpenAI. Ouvre ce lien, entre uniquement ton propre code et accepte la connexion. PowerPilot affiche automatiquement le résultat. Les tentatives peuvent être annulées ; elles expirent après dix minutes dans PowerPilot.
+5. **Vérifier la connexion et le quota** consulte les limites Codex via le serveur officiel, sans envoyer de demande de génération. **Déconnecter** utilise la déconnexion officielle Codex.
+
+La connexion est propre à l’utilisateur Linux et à son dossier Codex sur l’environnement sélectionné, comme pour Claude Code. Ses identifiants restent gérés par Codex, hors de `/shared` dans la configuration par défaut. Si tu utilises déjà Codex sous ce compte Linux, PowerPilot détecte cette connexion et ne la remplace pas sans déconnexion préalable. La connexion n’est pas copiée entre environnements.
+
+### ChatGPT · OAuth direct (option avancée)
+
 
 PowerPilot AI utilise le flux officiel [Sign in with ChatGPT pour outils open source et autohébergés](https://developers.openai.com/siwc/token-sharing-open-source). Les modèles admissibles utilisent le quota ou les crédits ChatGPT de l’utilisateur, selon son autorisation et les limites de son compte. Aucun accès aux conversations ChatGPT existantes n’est donné. Cette intégration ne constitue pas une clé API OpenAI classique. Pour une offre commerciale ou hébergée pour des tiers, consulte les conditions et le formulaire d’intérêt OpenAI.
 
@@ -143,7 +156,7 @@ PowerPilot AI utilise le flux officiel [Sign in with ChatGPT pour outils open so
    ssh -N -L 1455:127.0.0.1:8085 utilisateur@IP_DU_VPS
    ```
 
-2. Dans **Comptes IA → ChatGPT**, choisis un nom, vérifie le port local et prépare la connexion.
+2. Dans **Comptes IA → ChatGPT · OAuth direct**, choisis un nom, vérifie le port local et prépare la connexion.
 3. Clique sur **Continuer avec ChatGPT**. Termine la connexion sur le site officiel. Le navigateur revient à l’adresse locale via le tunnel ; retourne dans PowerPilot AI.
 4. Charge les modèles, choisis-en un et clique sur **Tester (quota)**. La requête est envoyée seulement à ta demande. Tu peux gérer l’utilisation sur [ChatGPT](https://chatgpt.com/settings/usage).
 5. Tu peux renommer, reconnecter, déconnecter ou retirer les comptes. Si la révocation distante échoue, les jetons locaux sont quand même effacés ; vérifie les autorisations dans ChatGPT.

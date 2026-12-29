@@ -11,6 +11,7 @@ import { createSshManager } from './ssh.mjs';
 import { createSharedFiles, createSharedMounts } from './shared.mjs';
 import { createAiAccounts } from './ai-accounts.mjs';
 import { createClaudeAccounts } from './claude-accounts.mjs';
+import { createCodexAccounts } from './codex-accounts.mjs';
 import { pipeline } from 'node:stream/promises';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -30,6 +31,7 @@ const ssh = await createSshManager(dataDir,require('ssh2'),{hostAddress:process.
 const sharedMounts=await createSharedMounts(dataDir,ssh,{port:Number(process.env.POWERPILOT_SHARE_PORT||2222),scriptsDir:here});
 const ai=await createAiAccounts(dataDir);
 const claude=createClaudeAccounts(environments,ssh);
+const codex=createCodexAccounts(environments,ssh,{version});
 const wss = new WebSocketServer({noServer:true,maxPayload:65536,perMessageDeflate:false});
 const revoked = new Map();
 const sessions = req => {
@@ -157,11 +159,12 @@ const server = http.createServer(async (req, res) => {
     if(req.method==='POST'&&path==='/api/logout') {
       revoked.set(own.token,own.expires);
       ai.cancelOwner(own.token);
+      codex.cancelOwner(own.token);
       for(const ws of wss.clients)if(ws.sessionToken===own.token)ws.terminate();
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js'].includes(path)){
+    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js'].includes(path)){
       res.writeHead(200,{...headers,'Content-Type':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
@@ -184,6 +187,16 @@ const server = http.createServer(async (req, res) => {
           const body=await readJson(req);
           return json(res,200,await ai[action](id,action==='test'?body.model:body));
         }
+      }
+      const codexLogin=/^\/api\/ai\/codex\/login\/([a-f0-9-]{36})(\/cancel)?$/.exec(path);
+      if(codexLogin&&req.method==='GET'&&!codexLogin[2])return json(res,200,codex.poll(codexLogin[1],own.token));
+      if(codexLogin&&req.method==='POST'&&codexLogin[2])return json(res,200,await codex.cancel(codexLogin[1],own.token));
+      const codexTarget=/^\/api\/ai\/codex\/([a-f0-9]{64}|ssh-[a-f0-9]{32})\/(status|login|logout|quota)$/.exec(path);
+      if(codexTarget){
+        const [_,id,action]=codexTarget;
+        if(action==='status'&&req.method==='GET')return json(res,200,await codex.status(id,own.token));
+        if(action==='login'&&req.method==='POST')return json(res,200,await codex.begin(id,own.token));
+        if(['logout','quota'].includes(action)&&req.method==='POST')return json(res,200,await codex[action](id));
       }
       const target=/^\/api\/ai\/claude\/([a-f0-9]{64}|ssh-[a-f0-9]{32})\/(status|test|logout)$/.exec(path);
       if(target&&((target[2]==='status'&&req.method==='GET')||(target[2]!=='status'&&req.method==='POST')))return json(res,200,await claude[target[2]](target[1]));
@@ -344,6 +357,7 @@ let stopping = false;
 function shutdown() {
   if (stopping) return;
   stopping = true;
+  codex.close();
   for(const ws of wss.clients)ws.terminate();
   console.log('Arrêt du serveur Web demandé');
   const deadline = setTimeout(() => {

@@ -36,6 +36,7 @@ async function sshServer(hostKey){
       session.on('window-change',(accept,reject,info)=>{windows.push(info);accept?.();});
       session.on('exec',(accept,reject,info)=>{
         const stream=accept();let input='';
+        if(info.command==='stdio-test'){stream.on('data',data=>stream.write(data));stream.on('end',()=>{stream.exit(0);stream.end();});return;}
         stream.on('data',data=>input+=data);
         stream.on('end',()=>{
           if(info.command==='failure'){stream.stderr.write('échec simulé');stream.exit(1);}
@@ -92,6 +93,9 @@ test('coffre central SSH, génération/import/export, empreinte et shells réels
     assert.equal(manager.exportKey(key.id).privateKey,exported);
     assert.equal(await manager.command(remote.id,'test','script distant'), 'script distant');
     await assert.rejects(manager.command(remote.id,'failure','script'),/échec simulé/);
+    const channel=await manager.stdio(remote.id,'stdio-test');
+    const echoed=once(channel.stdout,'data');channel.stdin.write('jsonl\n');
+    assert.equal((await echoed)[0].toString(),'jsonl\n');channel.close();
     const a=await manager.terminal(remote.id),b=await manager.terminal(remotePassword.id);
     const echo=async(terminal,text)=>{
       const result=new Promise(resolve=>terminal.stream.on('data',function handle(data){if(data.toString().includes(text)){terminal.stream.off('data',handle);resolve();}}));

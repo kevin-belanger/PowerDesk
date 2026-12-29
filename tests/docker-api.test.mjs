@@ -14,7 +14,7 @@ const {WebSocket}=require('ws');
 
 test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:15000}, async()=>{
   const data=await mkdtemp(join(tmpdir(),'powerpilot-docker-'));
-  const id='a'.repeat(64),execIds=['b'.repeat(64),'c'.repeat(64)];
+  const id='a'.repeat(64),execIds=['b'.repeat(64),'c'.repeat(64),'d'.repeat(64),'e'.repeat(64),'f'.repeat(64)];
   let execCount=0;
   const password=await createAdmin(data);
   let config,running=false,pulled=false,removed=false,resize,execConfig,child;
@@ -31,6 +31,7 @@ test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:1
     if(url.pathname==='/containers/'+id+'/start'){running=true;return send(204);}
     if(url.pathname==='/containers/'+id+'/stop'){running=false;return send(204);}
     if(url.pathname==='/containers/'+id+'/exec'){execConfig=await body();return send(201,{Id:execIds[execCount++]});}
+    if(execIds.some(execId=>url.pathname==='/exec/'+execId+'/json'))return send(200,{ExitCode:0});
     if(execIds.some(execId=>url.pathname==='/exec/'+execId+'/resize')){resize=Object.fromEntries(url.searchParams);return send(200);}
     if(url.pathname==='/containers/'+id&&req.method==='DELETE'){removed=true;return send(204);}
     return send(404,{message:'Missing '+url.pathname});
@@ -40,6 +41,22 @@ test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:1
     sockets.add(socket);socket.on('close',()=>sockets.delete(socket));
     socket.on('error',()=>{});
     socket.write('HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n');
+    const frame=(type,value)=>{const data=Buffer.from(value),header=Buffer.alloc(8);header[0]=type;header.writeUInt32BE(data.length,4);socket.write(Buffer.concat([header,data]));};
+    if(!execConfig.Tty){
+      if(!execConfig.AttachStdin){frame(1,'installed');socket.end();return;}
+      let buffer='';
+      socket.on('data',data=>{
+        buffer+=data.toString();const lines=buffer.split('\n');buffer=lines.pop();
+        for(const line of lines){
+          if(!line)continue;
+          const msg=JSON.parse(line);if(msg.id===undefined)continue;
+          frame(2,'Diagnostic ignoré\n');
+          const result=msg.method==='account/read'?{account:{type:'chatgpt',email:'demo@example.com',planType:'plus'},requiresOpenaiAuth:true}:{};
+          frame(1,JSON.stringify({id:msg.id,result})+'\n');
+        }
+      });
+      return;
+    }
     socket.on('data',d=>socket.write(d));
     // First bytes sent after headers demonstrate server-to-browser binary transmission.
     setTimeout(()=>{if(!socket.destroyed)socket.write('root@test:# ');},250);
@@ -89,6 +106,9 @@ test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:1
     ws.close();await once(ws,'close');assert.equal(ws2.readyState,WebSocket.OPEN);
     await echo(ws2,'encore active');
     ws2.close();await once(ws2,'close');
+    const codex=await api('/api/ai/codex/'+id+'/status');
+    assert.deepEqual(codex,{installed:true,connected:true,method:'chatgpt',email:'demo@example.com',subscription:'plus'});
+    assert.equal(execConfig.Tty,false);assert.equal(execConfig.AttachStdin,true);
     await api('/api/environments/'+id+'/stop',{});assert.equal(running,false);
     await api('/api/environments/'+id+'/delete',{});assert.equal(removed,true);
   }finally{

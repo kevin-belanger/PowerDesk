@@ -63,6 +63,10 @@ test('interface, API système et persistance après redémarrage', async () => {
     assert.match(environments,/id="sharedAddress"/);
     assert.match(desktop,/id="aiAccounts"/);
     assert.equal((await request(base+'/assets/ai.js')).status,200);
+    assert.equal((await request(base+'/assets/codex.js')).status,200);
+    assert.match(desktop,/id="aiCodex"/);
+    assert.equal((await fetch(base+'/api/ai/codex/'+'a'.repeat(64)+'/status')).status,401);
+    assert.equal((await request(base+'/api/ai/codex/login/'+'a'.repeat(36))).status,404);
     assert.deepEqual((await (await request(base+'/api/ai/accounts')).json()).accounts,[]);
     const aiLogin=await (await request(base+'/api/ai/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({label:'Test',port})})).json();
     assert.match(aiLogin.url,/^https:\/\/auth\.openai\.com\//);

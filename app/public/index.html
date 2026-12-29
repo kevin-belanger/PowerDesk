@@ -81,6 +81,8 @@
 @media(max-width:700px){.explorer-sidebar{display:none}.explorer-nav,.explorer-actions{padding:6px;gap:4px}.explorer-actions .button{font-size:11px;padding:5px 6px}.explorer-search{flex:1 1 110px}.shortcuts{max-height:none;overflow:visible;flex-wrap:wrap}.shortcut{width:63px}}
 @media(max-width:1050px){.dock-button .dock-label{display:none}}
   .ai-account{border:1px solid var(--border,#344751);border-radius:8px;padding:12px;margin:8px 0;display:grid;gap:8px}
+  .codex-code{font:600 27px ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:2px;color:#a2e6d7;padding:12px;background:#0e1925;border:1px solid #324758;border-radius:7px;user-select:all;text-align:center}
+  #codexAttempt [hidden]{display:none}
   .ai-account[hidden]{display:none}.ai-form input,.ai-form select,.ai-actions select{font:inherit;color:var(--fg);background:#0e1925;border:1px solid #324758;border-radius:7px;padding:9px;min-width:0}
   .ai-account strong{overflow-wrap:anywhere}.ai-account p{font-size:12px;overflow-wrap:anywhere}
   .ai-actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center}.ai-actions select{flex:1;min-width:130px}
@@ -254,8 +256,22 @@
     <div class="titlebar"><div class="window-title"><span>✳</span>Comptes IA</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
     <div class="content">
       <div class="hero"><div><h1>Comptes IA</h1><p>Connexions aux fournisseurs pour les futurs agents</p></div><button class="button secondary" id="aiRefresh">Actualiser</button></div>
-      <div class="env-modes" aria-label="Fournisseur"><button class="selected" data-ai-mode="openai" aria-pressed="true">ChatGPT</button><button data-ai-mode="claude" aria-pressed="false">Claude Code</button></div>
-      <div class="env-panel" id="aiOpenai">
+      <div class="env-modes" aria-label="Fournisseur"><button class="selected" data-ai-mode="codex" aria-pressed="true">ChatGPT · Codex</button><button data-ai-mode="claude" aria-pressed="false">Claude Code</button><button data-ai-mode="openai" aria-pressed="false">ChatGPT · OAuth direct</button></div>
+      <div class="env-panel" id="aiCodex">
+        <h2>ChatGPT avec Codex</h2><p style="font-size:12px;margin:8px 0">Connecte ton abonnement par code temporaire, directement depuis PowerPilot AI. Aucun tunnel SSH supplémentaire. Codex conserve la connexion dans le compte Linux sélectionné.</p>
+        <div class="ai-form"><label>Environnement<select id="codexTarget"></select></label></div>
+        <div class="ai-account" id="codexAccount"><p>Choisis un environnement.</p></div>
+        <div class="ai-account" id="codexAttempt" hidden>
+          <strong>Autorisation ChatGPT</strong>
+          <p id="codexAttemptMessage">Préparation du code…</p>
+          <div id="codexUserCode" class="codex-code" hidden></div>
+          <div class="ai-actions"><button class="button secondary" id="codexCopy" hidden>Copier le code</button><a class="button" id="codexLink" target="_blank" rel="noopener noreferrer" hidden>Continuer avec ChatGPT ↗</a><button class="button secondary" id="codexCancel">Annuler</button></div>
+          <p style="font-size:12px">N'utilise que ton propre code. La connexion par code doit être activée dans ChatGPT → Paramètres → Sécurité, ou par ton administrateur.</p>
+        </div>
+        <p class="ai-status" id="codexStatus" role="status"></p>
+        <p style="font-size:12px">Le quota est celui de Codex dans ton abonnement ChatGPT. Les comptes API à facturation séparée ne sont pas utilisés pour la vérification du quota.</p>
+      </div>
+      <div class="env-panel" id="aiOpenai" hidden>
         <div id="aiList"></div>
         <h2>Connecter un compte ChatGPT</h2>
         <p style="font-size:12px;margin-top:7px">Utilise l’autorisation officielle OpenAI. Le quota sera celui de ton abonnement si le compte y est admissible. <a class="ai-link" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Gérer l’utilisation ChatGPT ↗</a></p>
@@ -388,4 +404,5 @@ updateDock();
 <script src="/assets/shared.js"></script>
 <script src="/assets/mounts.js"></script>
 <script src="/assets/ai.js"></script>
+<script src="/assets/codex.js"></script>
 </body></html>

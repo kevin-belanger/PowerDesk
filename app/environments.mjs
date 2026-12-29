@@ -80,6 +80,22 @@ export function createEnvironments(docker,{sharedPath}={}) {
       if((await exec.inspect()).ExitCode!==0)throw fail(422,'Échec de la commande dans cet environnement');
       return stdout;
     },
+    async stdio(id,command) {
+      const {container,info}=await owned(id);
+      if(!info.State.Running)throw fail(409,'Environnement arrêté');
+      const exec=await container.exec({AttachStdin:true,AttachStdout:true,AttachStderr:true,Tty:false,User:'0:0',Cmd:['/bin/sh','-c',command]});
+      const stream=await exec.start({hijack:true,stdin:true,Tty:false});
+      const stdout=new PassThrough(),stderr=new PassThrough();
+      stderr.resume();
+      docker.modem.demuxStream(stream,stdout,stderr);
+      stream.on('end',()=>stdout.end());
+      stream.on('close',()=>stdout.end());
+      stream.on('error',()=>stdout.end());
+      return {stdin:stream,stdout,close(){
+        stream.end();
+        const timer=setTimeout(()=>stream.destroy(),1000);timer.unref();
+      }};
+    },
     async terminal(id) {
       const {container,info}=await owned(id);
       if(!info.State.Running)throw fail(409,'Environnement arrêté');

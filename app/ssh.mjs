@@ -219,6 +219,28 @@ export async function createSshManager(dataDir,{Client,utils},{hostAddress='host
         });
       });
     },
+    async stdio(id,command){
+      const record=findRemote(id),client=await connect(record,credentialsFor(record));
+      return new Promise((resolve,reject)=>{
+        let finished=false;
+        const failOpen=()=>{if(finished)return;finished=true;clearTimeout(timer);client.destroy();reject(fail(502,'Impossible d’ouvrir la commande SSH'));};
+        const timer=setTimeout(failOpen,12000);
+        client.once('close',failOpen);
+        client.exec(command,(err,stream)=>{
+          if(err){failOpen();return;}
+          if(finished){stream.destroy();return;}
+          finished=true;clearTimeout(timer);client.removeListener('close',failOpen);
+          stream.stderr.resume();
+          stream.on('error',()=>client.destroy());
+          stream.once('close',()=>client.destroy());
+          client.once('close',()=>stream.destroy());
+          resolve({stdin:stream,stdout:stream,close(){
+            stream.end();
+            const timer=setTimeout(()=>client.destroy(),1000);timer.unref();
+          }});
+        });
+      });
+    },
     async terminal(id){
       const record=findRemote(id),client=await connect(record,credentialsFor(record));
       return new Promise((resolve,reject)=>{
