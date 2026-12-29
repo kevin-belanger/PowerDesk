@@ -72,14 +72,14 @@ test('coffre central SSH, génération/import/export, empreinte et shells réels
     await assert.rejects(manager.createRemote({...base,auth:'password',password:'incorrect'}),/Authentification SSH refusée/);
     const remote=await manager.createRemote({...base,auth:'key',keyId:key.id});
     const remotePassword=await manager.createRemote({...base,name:'Password',auth:'password',password:testPassword});
-    assert.equal(remote.secret,undefined);assert.equal(remotePassword.secret,undefined);assert.equal(manager.listRemotes().length,2);
+    assert.equal(remote.secret,undefined);assert.equal(remotePassword.secret,undefined);assert.equal(manager.listRemotes().length,3);
     await assert.rejects(manager.deleteKey(key.id),/utilisée/);
     const onDisk=await readFile(join(dir,'ssh-vault.json'),'utf8');
     assert.doesNotMatch(onDisk,/PRIVATE KEY|test-password-not-a-real-credential|phrase-test/);
     assert.equal((await stat(join(dir,'ssh-master.key'))).mode&0o777,0o600);
     assert.equal((await stat(join(dir,'ssh-vault.json'))).mode&0o777,0o600);
     manager=await createSshManager(dir,ssh2);
-    assert.equal(manager.listKeys().length,2);assert.equal(manager.listRemotes().length,2);
+    assert.equal(manager.listKeys().length,2);assert.equal(manager.listRemotes().length,3);
     assert.equal(manager.exportKey(key.id).privateKey,exported);
     const a=await manager.terminal(remote.id),b=await manager.terminal(remotePassword.id);
     const echo=async(terminal,text)=>{
@@ -93,17 +93,18 @@ test('coffre central SSH, génération/import/export, empreinte et shells réels
     a.close();await echo(b,'encore-active');b.close();
     await manager.deleteRemote(remote.id);await manager.deleteRemote(remotePassword.id);
     await manager.deleteKey(key.id);await manager.deleteKey(imported.id);
-    assert.equal(manager.listKeys().length,0);assert.equal(manager.listRemotes().length,0);
+    assert.equal(manager.listKeys().length,0);assert.equal(manager.listRemotes().length,1);
+    assert.equal(manager.listRemotes()[0].state,'unconfigured');
   }finally{await host.close();await rm(dir,{recursive:true,force:true});}
 });
-test('API authentifiée, export privé protégé et terminal SSH WebSocket', {timeout:30000},async()=>{
+test('API authentifiée, export privé protégé et machine hôte par SSH WebSocket', {timeout:30000},async()=>{
   const dir=await mkdtemp(join(tmpdir(),'powerpilot-ssh-api-'));
   const host=await sshServer(utils.generateKeyPairSync('ed25519'));
   const adminPassword=await createAdmin(dir);
   const probe=net.createServer().listen(0,'127.0.0.1');await once(probe,'listening');
   const port=probe.address().port;await new Promise(r=>probe.close(r));
   const base='http://127.0.0.1:'+port;
-  const child=spawn(process.execPath,['app/server.mjs'],{env:{...process.env,PORT:String(port),DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+  const child=spawn(process.execPath,['app/server.mjs'],{env:{...process.env,PORT:String(port),DATA_DIR:dir,POWERPILOT_HOST_SSH_HOST:'127.0.0.1'},stdio:['ignore','pipe','pipe']});
   let cookie='';
   const api=(url,body,headers={})=>fetch(base+url,{headers:{Cookie:cookie,'content-type':'application/json',...headers},...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)})});
   const ok=async(url,body)=>{const r=await api(url,body);const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data;};
@@ -119,9 +120,20 @@ test('API authentifiée, export privé protégé et terminal SSH WebSocket', {ti
     const listed=await ok('/api/ssh-keys');assert.equal(listed[0].secret,undefined);
     assert.equal((await api('/api/ssh-keys/'+key.id+'/export',{password:'incorrect'})).status,403);
     assert.match((await ok('/api/ssh-keys/'+key.id+'/export',{password:adminPassword})).privateKey,/BEGIN OPENSSH PRIVATE KEY/);
-    const address={host:'127.0.0.1',port:host.port};
+    const initial=await ok('/api/remote-environments');
+    assert.deepEqual(initial,[{id:'host',name:'Machine hôte',kind:'host',state:'unconfigured',host:'127.0.0.1',port:22}]);
+    // Une requête host ne peut pas substituer un hôte arbitraire fourni par le navigateur.
+    const address={target:'host',host:'not-the-host.invalid',port:host.port};
     const fp=await ok('/api/remote-environments/probe',address);
-    const remote=await ok('/api/remote-environments',{...address,name:'Test',username:'testuser',auth:'key',keyId:key.id,fingerprint:fp.fingerprint,confirmFingerprint:true});
+    const profile={...address,name:'Nom ignoré',username:'testuser',auth:'key',keyId:key.id,fingerprint:fp.fingerprint,confirmFingerprint:true};
+    const remote=await ok('/api/remote-environments',profile);
+    assert.equal(remote.name,'Machine hôte');assert.equal(remote.kind,'host');assert.equal(remote.host,'127.0.0.1');
+    assert.equal((await ok('/api/remote-environments'))[0].id,remote.id);
+    const duplicate=await api('/api/remote-environments',profile);assert.equal(duplicate.status,409);
+    // La machine hôte persiste comme les autres profils, sans exposer ses identifiants.
+    const reopened=await createSshManager(dir,ssh2,{hostAddress:'127.0.0.1'});
+    assert.equal(reopened.listRemotes()[0].id,remote.id);
+    assert.equal(reopened.listRemotes()[0].secret,undefined);
     ws=new WebSocket(base.replace('http','ws')+'/api/terminal/'+remote.id,{origin:base,headers:{Cookie:cookie}});
     await new Promise((resolve,reject)=>{
       ws.on('error',reject);ws.on('close',()=>reject(Error('Session fermée prématurément')));
@@ -133,7 +145,7 @@ test('API authentifiée, export privé protégé et terminal SSH WebSocket', {ti
     const closed=once(ws,'close');
     await ok('/api/remote-environments/'+remote.id+'/delete',{});await closed;
     await ok('/api/ssh-keys/'+key.id+'/delete',{});
-    assert.deepEqual(await ok('/api/remote-environments'),[]);
+    assert.deepEqual(await ok('/api/remote-environments'),initial);
   }finally{
     ws?.terminate();
     if(child.exitCode===null){const ended=once(child,'exit');child.kill();await ended;}

@@ -58,7 +58,15 @@ function sshError(err,unexpectedKey){
   return fail(502,'Connexion SSH impossible. Vérifie le réseau et la configuration du serveur.');
 }
 
-export async function createSshManager(dataDir,{Client,utils}){
+export async function createSshManager(dataDir,{Client,utils},{hostAddress='host.docker.internal'}={}){
+  hostAddress=sshAddress({host:hostAddress}).host;
+  const targetOf=body=>{
+    const target=body?.target??'remote';
+    if(!['host','remote'].includes(target))throw fail(400,'Type de connexion SSH invalide');
+    return target;
+  };
+  const addressOf=body=>sshAddress(targetOf(body)==='host'?{host:hostAddress,port:body?.port}:body);
+  const describe=record=>({...publicInfo(record),kind:record.target==='host'?'host':'ssh',state:'remote'});
   const vaultPath=resolve(dataDir,'ssh-vault.json'),keyPath=resolve(dataDir,'ssh-master.key');
   let vault;
   try{vault=JSON.parse(await readFile(vaultPath,'utf8'));}
@@ -147,9 +155,15 @@ export async function createSshManager(dataDir,{Client,utils}){
         next.keys=next.keys.filter(k=>k.id!==id);return {ok:true};
       });
     },
-    listRemotes:()=>vault.remotes.map(r=>({...publicInfo(r),kind:'ssh',state:'remote'})),
+    listRemotes(){
+      const host=vault.remotes.find(r=>r.target==='host');
+      return [
+        host?describe(host):{id:'host',name:'Machine hôte',kind:'host',state:'unconfigured',host:hostAddress,port:22},
+        ...vault.remotes.filter(r=>r.target!=='host').map(describe)
+      ];
+    },
     async probe(body){
-      const address=sshAddress(body);
+      const address=addressOf(body);
       // Échange de clé uniquement : aucun secret utilisateur avant validation de l’empreinte.
       return withConnectionSlot(()=>new Promise((resolve,reject)=>{
         const client=new Client();let observed,settled=false;
@@ -164,10 +178,11 @@ export async function createSshManager(dataDir,{Client,utils}){
       }));
     },
     async createRemote(body){
-      const name=nameOf(body?.name),address=sshAddress(body),username=usernameOf(body?.username);
+      const target=targetOf(body),name=target==='host'?'Machine hôte':nameOf(body?.name),address=addressOf(body),username=usernameOf(body?.username);
+      if(target==='host'&&vault.remotes.some(r=>r.target==='host'))throw fail(409,'La machine hôte est déjà configurée. Réinitialise sa connexion pour la modifier.');
       if(!validFingerprint(body.fingerprint)||body.confirmFingerprint!==true)throw fail(400,'Confirme l’empreinte vérifiée du serveur SSH');
       if(!['key','password'].includes(body.auth))throw fail(400,'Méthode d’authentification invalide');
-      const id=identifier('ssh-'),record={id,name,...address,username,auth:body.auth,fingerprint:body.fingerprint};
+      const id=identifier('ssh-'),record={id,name,target,...address,username,auth:body.auth,fingerprint:body.fingerprint};
       if(body.auth==='key'){record.keyId=findKey(body.keyId).id;}
       else{
         if(typeof body.password!=='string'||!body.password||body.password.length>1024)throw fail(400,'Mot de passe SSH requis');
@@ -175,9 +190,10 @@ export async function createSshManager(dataDir,{Client,utils}){
       }
       const client=await connect(record,credentialsFor(record));client.end();client.destroy();
       return mutate(next=>{
+        if(target==='host'&&next.remotes.some(r=>r.target==='host'))throw fail(409,'La machine hôte est déjà configurée');
         if(next.remotes.length>=100)throw fail(409,'Maximum de 100 connexions SSH');
         if(record.keyId&&!next.keys.some(k=>k.id===record.keyId))throw fail(409,'La clé SSH a été supprimée');
-        next.remotes.push(record);return {...publicInfo(record),kind:'ssh',state:'remote'};
+        next.remotes.push(record);return describe(record);
       });
     },
     async deleteRemote(id){

@@ -1,6 +1,11 @@
-let sshKeys=[],sshMode='local',sshFingerprint=null,sshBusy=false,keyBusy=false,exportId=null;
+let sshKeys=[],sshMode='local',sshTarget='remote',sshHostAddress='host.docker.internal',sshFingerprint=null,sshBusy=false,keyBusy=false,exportId=null;
 function sshStatus(id,text,kind=''){$(id).textContent=text;$(id).className='ssh-status'+(kind?' '+kind:'')}
-function setSshMode(mode){
+function setSshMode(mode,target='remote'){
+  if(sshBusy)return;
+  if(mode==='remote'&&target!==sshTarget){
+    sshTarget=target;$('sshRemoteForm').reset();clearFingerprint();updateRemoteAuth();
+  }
+  if(mode==='remote')applyRemoteTarget();
   sshMode=mode;
   for(const [key,panel] of [['local','envPanelLocal'],['remote','envPanelRemote'],['keys','envPanelKeys']])$(panel).hidden=key!==mode;
   document.querySelectorAll('[data-env-mode]').forEach(b=>{const on=b.dataset.envMode===mode;b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on))});
@@ -40,7 +45,22 @@ async function loadSshKeys(){
   try{sshKeys=await envApi('/api/ssh-keys');renderSshKeys();}
   catch(e){sshStatus('sshKeyStatus',e.message,'error');sshStatus('sshRemoteStatus',e.message,'error');}
 }
-function remoteAddress(){return {host:$('sshRemoteHost').value.trim(),port:Number($('sshRemotePort').value)}}
+function applyRemoteTarget(){
+  const host=sshTarget==='host';
+  $('sshRemoteTitle').textContent=host?'Configurer la machine hôte':'Nouvelle connexion SSH';
+  $('sshHostHelp').hidden=!host;
+  $('sshRemoteName').readOnly=host;$('sshRemoteHost').readOnly=host;
+  if(host){$('sshRemoteName').value='Machine hôte';$('sshRemoteHost').value=sshHostAddress;}
+  $('sshRemoteHelp').textContent=host
+    ?'Le service SSH de l’hôte doit être accessible depuis le conteneur PowerPilot AI. Utilise ton compte SSH habituel ou une clé autorisée.'
+    :'La machine doit être accessible depuis le serveur PowerPilot AI. Aucun logiciel supplémentaire n’est installé sur la machine distante.';
+}
+function configureHostEnvironment(item){
+  if(sshBusy)return;
+  sshHostAddress=item.host;setSshMode('remote','host');$('sshRemotePort').value=item.port||22;clearFingerprint();
+  $('sshRemoteForm').scrollIntoView({block:'nearest'});$('sshRemoteUser').focus();
+}
+function remoteAddress(){return {target:sshTarget,host:$('sshRemoteHost').value.trim(),port:Number($('sshRemotePort').value)}}
 function clearFingerprint(){
   sshFingerprint=null;$('sshFingerprintSection').hidden=true;$('sshTrust').checked=false;updateRemoteSubmit();
 }
@@ -84,13 +104,17 @@ $('sshRemoteForm').addEventListener('submit',async event=>{
   lockRemote(true);sshStatus('sshRemoteStatus','Test de la connexion SSH…');
   try{
     await envApi('/api/remote-environments',body);
-    $('sshRemoteForm').reset();$('sshRemotePassword').value='';clearFingerprint();updateRemoteAuth();
+    $('sshRemoteForm').reset();$('sshRemotePassword').value='';clearFingerprint();updateRemoteAuth();applyRemoteTarget();
     sshStatus('sshRemoteStatus','Connexion SSH testée et enregistrée.','success');await loadEnvironments();
+    if(body.target==='host'){
+      lockRemote(false);setSshMode('local');envStatus.textContent='Machine hôte configurée. Ouvre son terminal.';
+    }
   }catch(e){sshStatus('sshRemoteStatus',e.message,'error');}
   finally{lockRemote(false);}
 });
 async function removeRemoteEnvironment(item){
-  if(envBusy||!confirm('Retirer « '+item.name+' » de PowerPilot AI ? Les fichiers et la machine distante ne seront pas supprimés.'))return;
+  const message=item.kind==='host'?'Réinitialiser la connexion à la machine hôte ? Le serveur ne sera ni arrêté ni modifié.':'Retirer « '+item.name+' » de PowerPilot AI ? Les fichiers et la machine distante ne seront pas supprimés.';
+  if(envBusy||!confirm(message))return;
   lockEnvironments(true);
   try{
     await envApi('/api/remote-environments/'+item.id+'/delete',{});

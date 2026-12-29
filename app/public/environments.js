@@ -15,15 +15,24 @@ async function loadEnvironments(){
   envStatus.textContent='Chargement…';
   try{
     const [local,remote]=await Promise.allSettled([envApi('/api/environments'),envApi('/api/remote-environments')]);
-    const list=[...(local.status==='fulfilled'&&Array.isArray(local.value)?local.value:[]),...(remote.status==='fulfilled'&&Array.isArray(remote.value)?remote.value:[])];
+    const remoteList=remote.status==='fulfilled'&&Array.isArray(remote.value)?remote.value:[];
+    const list=[...remoteList.filter(item=>item.kind==='host'),...(local.status==='fulfilled'&&Array.isArray(local.value)?local.value:[]),...remoteList.filter(item=>item.kind!=='host')];
     const failures=[local.status==='rejected'?'Docker : '+local.reason.message:'',remote.status==='rejected'?'SSH : '+remote.reason.message:''].filter(Boolean);
     envList.replaceChildren();
     if(!list.length)envList.append(el('p','empty-env','Aucun environnement. Crée le premier ci-dessous.'));
     for(const item of list){
       const row=el('div','env-row'), left=el('div','env-info'), controls=el('div','env-actions');
-      const title=el('strong','',item.name), info=el('small','',item.kind==='ssh'?'SSH · '+item.username+'@'+item.host+':'+item.port:item.image+' · '+(item.state==='running'?'En marche':item.state==='exited'?'Arrêté':item.state)), light=el('i','dot'+(item.state==='running'?' online':''));
+      const description=item.kind==='host'
+        ?(item.state==='unconfigured'?'Serveur PowerPilot AI · À configurer':'Serveur PowerPilot AI · SSH · '+item.username)
+        :item.kind==='ssh'?'SSH · '+item.username+'@'+item.host+':'+item.port
+        :item.image+' · '+(item.state==='running'?'En marche':item.state==='exited'?'Arrêté':item.state);
+      const title=el('strong','',item.name), info=el('small','',description), light=el('i','dot'+(item.state==='running'?' online':''));
+      if(item.kind==='host')row.classList.add('host-environment');
       left.append(light,title,info);
-      if(item.kind==='ssh'){
+      if(item.kind==='host'){
+        if(item.state==='unconfigured')controls.append(commandButton('Configurer',()=>configureHostEnvironment(item),true));
+        else controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Réinitialiser',()=>removeRemoteEnvironment(item)));
+      }else if(item.kind==='ssh'){
         controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Retirer',()=>removeRemoteEnvironment(item)));
       }else if(item.state==='running'){
         controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Arrêter',()=>changeEnvironment(item,'stop')));

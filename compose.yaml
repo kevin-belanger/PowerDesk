@@ -14,6 +14,8 @@ services:
       PORT: 8080
       DATA_DIR: /data
       POWERPILOT_DEPS_DIR: /data/dependencies
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${POWERPILOT_PORT:-8085}:8080"
     volumes:

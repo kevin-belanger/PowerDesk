@@ -69,6 +69,14 @@ Les conteneurs ne sont pas privilégiés et n'ont ni accès au socket Docker, ni
 
 Chaque clic sur **Terminal** ouvre une session indépendante dans un nouvel onglet. Le bouton **+** ouvre une autre session dans l’environnement de l’onglet actif. Jusqu’à dix sessions WebSocket simultanées sont autorisées par le serveur. Réduire la fenêtre conserve les sessions ; fermer un onglet ferme uniquement sa session et fermer la fenêtre ferme toutes ses sessions. **Ctrl+V** ou **Ctrl+Maj+V** colle dans le terminal ; **Ctrl+C** copie le texte sélectionné ou interrompt la commande en l’absence de sélection. **Ctrl+Maj+C** copie la sélection. Les mises à jour du bureau peuvent déconnecter les terminaux, mais pas arrêter les conteneurs. Les agents IA seront intégrés ultérieurement.
 
+## Machine hôte
+
+L’environnement **Machine hôte** est toujours présent en haut des environnements. Clique sur **Configurer** pour choisir le compte SSH qui servira à administrer le serveur où PowerPilot AI est installé. Le nom et l’adresse interne sont préconfigurés ; Compose associe `host.docker.internal` à la passerelle de l’hôte. Indique le port SSH, l’utilisateur et une clé du trousseau ou un mot de passe. Vérifie l’empreinte du serveur avant de confirmer, comme pour toute connexion SSH.
+
+Le serveur hôte doit déjà disposer d’un service SSH accessible depuis le réseau Docker. Si la connexion est refusée, vérifie le service SSH et ses règles réseau depuis une console de confiance. PowerPilot AI n’installe pas le service, ne modifie pas le pare-feu et n’accorde pas automatiquement les privilèges root. Le terminal utilise les permissions habituelles du compte SSH, y compris les éventuels droits sudo.
+
+Le bouton **Réinitialiser** retire seulement le profil et ferme ses terminaux ; l’entrée Machine hôte reste disponible pour être configurée de nouveau. Il est impossible de créer deux profils Machine hôte. Les conteneurs Linux et les autres connexions SSH restent indépendants.
+
 ## Connexions SSH distantes
 
 Un environnement distant est une connexion vers une machine existante, et non un conteneur géré par PowerPilot AI. Le serveur PowerPilot AI doit pouvoir joindre cette machine sur son port SSH (réseau local, VPN ou adresse publique avec règles de pare-feu adaptées). Aucun logiciel PowerPilot AI n'est installé sur la machine distante.
