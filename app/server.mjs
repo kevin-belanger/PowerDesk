@@ -28,6 +28,9 @@ async function getUpdate() {
     const online = now - Math.max(Number(heartbeat) || 0, Number(stamp) || 0) < 95;
     if (!online) return result;
     const pending = await readFile(requestPath, 'utf8').then(() => true, () => false);
+    if (state === 'current' && availableVersion && availableVersion !== version) {
+      return { state: 'manual', current, latest, availableVersion, version, online, pending, message: 'Le code local est à jour, mais le serveur utilise une ancienne version. Lance sh powerdesk restart.' };
+    }
     return { state, current, latest, availableVersion, message, version, online, pending };
   } catch { return result; }
 }
@@ -136,4 +139,20 @@ server.listen(port, '0.0.0.0', async () => {
     } catch (err) { console.error('Marqueur de démarrage : ' + err.message); }
   }
 });
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => server.close(() => process.exit(0)));
+let stopping = false;
+function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  console.log('Arrêt du serveur Web demandé');
+  const deadline = setTimeout(() => {
+    console.log('Fermeture forcée des connexions HTTP restantes');
+    server.closeAllConnections();
+    process.exit(0);
+  }, 2000);
+  deadline.unref();
+  server.close(() => {
+    clearTimeout(deadline);
+    process.exit(0);
+  });
+}
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, shutdown);

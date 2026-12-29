@@ -1,4 +1,4 @@
-# PowerDesk — 0.1.3
+# PowerDesk — 0.1.4
 
 Prototype de bureau Web pour valider l'installation et le cycle de mise à jour.
 
@@ -51,9 +51,9 @@ Le mode public temporaire est **sans authentification** : toute personne ayant a
 sh powerdesk update
 ```
 
-Le script récupère le code avec Git et recrée les services nécessaires. Il n'exécute aucune compilation, aucun npm install et aucun docker build.
+Le script récupère le code avec Git et recrée les services nécessaires. Les commandes d’installation et d’activation du mode public recréent également les conteneurs, pour que le code local et le processus exécuté correspondent. Il n'exécute aucune compilation, aucun npm install et aucun docker build.
 
-À partir de la version 0.1.1, l'application **Mises à jour** du bureau vérifie périodiquement GitHub. Une mise à jour applicative peut être déclenchée par un clic : le service updater effectue un fast-forward de Git, redémarre le processus Web et vérifie son démarrage. Si le nouveau serveur ne démarre pas, il tente de restaurer la révision précédente. Après installation, le bouton **Recharger le bureau** permet d'afficher le nouveau code sans effacer une note non enregistrée.
+À partir de la version 0.1.1, l'application **Mises à jour** du bureau vérifie périodiquement GitHub. Une mise à jour applicative peut être déclenchée par un clic : le service updater effectue un fast-forward de Git, redémarre le processus Web et vérifie son démarrage. Si le nouveau serveur ne démarre pas, il tente de restaurer la révision précédente. L’arrêt du processus Web est borné à quatre secondes afin qu’une connexion HTTP bloquée ne puisse pas empêcher son redémarrage. Après installation, le bouton **Recharger le bureau** permet d'afficher le nouveau code sans effacer une note non enregistrée.
 
 Les modifications de Compose, des scripts de déploiement ou du service updater exigent une mise à jour manuelle. Le service n'accepte que la branche main du dépôt HTTPS PowerDesk, sans modifications locales suivies ni historique divergent. La première activation nécessite une mise à jour manuelle. En cas d'installation initiale en root, préférer la commande curl d'installation pour récupérer le nouveau script avant de lancer Compose.
 

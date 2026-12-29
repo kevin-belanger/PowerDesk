@@ -65,6 +65,7 @@ apply() {
   if ! git_run merge --ff-only "$latest"; then status error 'La mise à jour Git a échoué. Vérifie le terminal.'; return 0; fi
   # La preuve de démarrage est invalidée avant de demander un redémarrage.
   rm -f "$state/active"
+  echo "Demande de redémarrage du serveur Web : $latest"
   atomic reload "$latest"
   if wait_for_app "$latest"; then
     current=$latest
@@ -74,6 +75,7 @@ apply() {
   status rollback 'Le serveur ne répond pas. Retour à la version précédente…'
   if [ "$(git_run rev-parse HEAD)" = "$latest" ] && [ -z "$(git_run status --porcelain --untracked-files=no)" ] && git_run reset --keep "$old"; then
     rm -f "$state/active"
+    echo "Demande de restauration du serveur Web : $old"
     atomic reload "$old"
     current=$old
     if wait_for_app "$old"; then status error 'La mise à jour a échoué. La version précédente est restaurée.'; return 0; fi

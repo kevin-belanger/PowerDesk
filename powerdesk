@@ -93,7 +93,7 @@ case "$action" in
   public)
     prepare_data
     configure_public enabled
-    docker_cmd compose --profile public up -d --no-build
+    docker_cmd compose --profile public up -d --no-build --force-recreate
     docker_cmd compose ps
     echo "PowerDesk (test public sans authentification) : http://$public_host"
     ;;
@@ -104,7 +104,7 @@ case "$action" in
     ;;
   install|start)
     prepare_data
-    docker_cmd compose up -d --no-build
+    docker_cmd compose up -d --no-build --force-recreate
     docker_cmd compose ps
     echo "PowerDesk : http://${POWERDESK_BIND:-127.0.0.1}:${POWERDESK_PORT:-8085}"
     ;;
