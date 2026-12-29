@@ -1,4 +1,4 @@
-# PowerDesk — 0.1.2
+# PowerDesk — 0.1.3
 
 Prototype de bureau Web pour valider l'installation et le cycle de mise à jour.
 
