@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { loadAdmin, verifyPassword, session, currentSession, cookie, sameOrigin, transport } from './auth.mjs';
 import { createEnvironments } from './environments.mjs';
+import { createSshManager } from './ssh.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dataDir = resolve(process.env.DATA_DIR || resolve(here, '../data'));
@@ -20,6 +21,7 @@ const require = createRequire(resolve(deps,'package.json'));
 const Docker = require('dockerode');
 const { WebSocketServer, WebSocket } = require('ws');
 const environments = createEnvironments(new Docker(process.env.POWERPILOT_TEST_DOCKER_PORT ? {host:'127.0.0.1',port:Number(process.env.POWERPILOT_TEST_DOCKER_PORT),protocol:'http'} : {socketPath:'/var/run/docker.sock'}));
+const ssh = await createSshManager(dataDir,require('ssh2'));
 const wss = new WebSocketServer({noServer:true,maxPayload:65536,perMessageDeflate:false});
 const revoked = new Map();
 const sessions = req => {
@@ -27,7 +29,7 @@ const sessions = req => {
   for(const [token,expires] of revoked) if(expires<=Date.now()/1000)revoked.delete(token);
   return own&&!revoked.has(own.token)?own:null;
 };
-let loginAttempts=[];
+let loginAttempts=[], keyExportAttempts=[];
 const notePath = resolve(dataDir, 'note.json');
 const updateDir = resolve(dataDir, 'update');
 await mkdir(updateDir, { recursive: true });
@@ -139,8 +141,8 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&path==='/assets/environments.js'){
-      res.writeHead(200,{...headers,'Content-Type':'application/javascript'});return res.end(await readFile(resolve(here,'public/environments.js')));
+    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js'].includes(path)){
+      res.writeHead(200,{...headers,'Content-Type':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
       const [file,type]=assets[path];
@@ -157,6 +159,31 @@ const server = http.createServer(async (req, res) => {
     if(req.method==='POST'&&actionPath){
       if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
       return json(res,200,await environments.action(actionPath[1],actionPath[2]));
+    }
+    if(path==='/api/ssh-keys'&&req.method==='GET')return json(res,200,ssh.listKeys());
+    if(path==='/api/remote-environments'&&req.method==='GET')return json(res,200,ssh.listRemotes());
+    const keyAction=/^\/api\/ssh-keys\/(key-[a-f0-9]{32})\/(delete|export|rename)$/.exec(path);
+    const remoteAction=/^\/api\/remote-environments\/(ssh-[a-f0-9]{32})\/delete$/.exec(path);
+    if(req.method==='POST'&&(path==='/api/ssh-keys'||keyAction||path==='/api/remote-environments'||path==='/api/remote-environments/probe'||remoteAction)){
+      if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
+      const body=await readJson(req);
+      if(path==='/api/ssh-keys')return json(res,201,await ssh.createKey(body));
+      if(keyAction?.[2]==='delete')return json(res,200,await ssh.deleteKey(keyAction[1]));
+      if(keyAction?.[2]==='rename')return json(res,200,await ssh.renameKey(keyAction[1],body));
+      if(keyAction?.[2]==='export'){
+        const now=Date.now();keyExportAttempts=keyExportAttempts.filter(t=>now-t<60000);
+        if(keyExportAttempts.length>=5)return json(res,429,{error:'Trop de tentatives. Réessaie dans une minute.'});
+        keyExportAttempts.push(now);
+        if(!verifyPassword(admin,body?.password))return json(res,403,{error:'Mot de passe administrateur incorrect'});
+        return json(res,200,ssh.exportKey(keyAction[1]));
+      }
+      if(path==='/api/remote-environments/probe')return json(res,200,await ssh.probe(body));
+      if(path==='/api/remote-environments')return json(res,201,await ssh.createRemote(body));
+      if(remoteAction){
+        const result=await ssh.deleteRemote(remoteAction[1]);
+        for(const ws of wss.clients)if(ws.environmentId===remoteAction[1])ws.terminate();
+        return json(res,200,result);
+      }
     }
     if (req.method === 'GET' && path === '/api/system') return json(res, 200, {
       version, runtime: process.version, platform: process.platform, arch: process.arch,
@@ -193,14 +220,14 @@ const server = http.createServer(async (req, res) => {
 });
 server.on('upgrade',(req,socket,head)=>{
   const own=sessions(req);
-  const match=/^\/api\/terminal\/([a-f0-9]{64})$/.exec(req.url);
+  const match=/^\/api\/terminal\/([a-f0-9]{64}|ssh-[a-f0-9]{32})$/.exec(req.url);
   if(!own||!sameOrigin(req,true)||!match){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
   if(wss.clients.size>=10){socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');return;}
   wss.handleUpgrade(req,socket,head,ws=>{
-    ws.sessionToken=own.token;
+    ws.sessionToken=own.token;ws.environmentId=match[1];
     let terminal,closed=false;
     const expire=setTimeout(()=>ws.close(1008,'Session expirée'),Math.max(0,own.expires*1000-Date.now()));
-    const cleanup=()=>{closed=true;clearTimeout(expire);terminal?.stream.destroy();};
+    const cleanup=()=>{closed=true;clearTimeout(expire);if(terminal?.close)terminal.close();else terminal?.stream.destroy();};
     ws.on('close',cleanup);ws.on('error',cleanup);
     const tell=msg=>{if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(msg));};
     ws.on('message',(raw,isBinary)=>{
@@ -216,19 +243,20 @@ server.on('upgrade',(req,socket,head)=>{
     });
     (async()=>{
       try {
-        terminal=await environments.terminal(match[1]);
+        terminal=await (match[1].startsWith('ssh-')?ssh:environments).terminal(match[1]);
         const {stream}=terminal;
         stream.on('error',()=>{tell({type:'error',message:'Connexion au terminal perdue'});ws.close();});
-        if(closed){stream.destroy();return;}
-        stream.on('data',data=>{
+        if(closed){if(terminal.close)terminal.close();else stream.destroy();return;}
+        const forward=data=>{
           if(ws.readyState!==WebSocket.OPEN)return;
           if(ws.bufferedAmount>1048576){stream.pause();ws.send(data,()=>{if(!closed)stream.resume();});}
           else ws.send(data);
-        });
+        };
+        stream.on('data',forward);stream.stderr?.on('data',forward);
         stream.on('end',()=>ws.close());
         stream.on('close',()=>ws.close());
-        tell({type:'ready'});
-      }catch(err){console.error(err.message);tell({type:'error',message:err.status?err.message:'Impossible d’ouvrir le terminal Docker'});ws.close();}
+        tell({type:'ready',username:terminal.username||'root'});
+      }catch(err){console.error(err.message);tell({type:'error',message:err.status?err.message:'Impossible d’ouvrir le terminal'});ws.close();}
     })();
   });
 });

@@ -18,7 +18,7 @@ test('onglets indépendants et raccourcis du terminal dans Chromium', {skip:!chr
   const second={id:'b'.repeat(64),name:'Debian test',state:'running',image:'debian:bookworm-slim'};
   const containers=[first,second],connections=[];
   const staticPaths={
-    '/':'app/public/index.html','/assets/environments.js':'app/public/environments.js',
+    '/':'app/public/index.html','/assets/environments.js':'app/public/environments.js','/assets/ssh.js':'app/public/ssh.js',
     '/assets/brand.png':'app/public/brand.png',
     '/assets/xterm.js':'app/node_modules/@xterm/xterm/lib/xterm.js',
     '/assets/xterm.css':'app/node_modules/@xterm/xterm/css/xterm.css',
@@ -33,6 +33,7 @@ test('onglets indépendants et raccourcis du terminal dans Chromium', {skip:!chr
     }
     let body={};
     if(path==='/api/environments')body=containers;
+    else if(path==='/api/remote-environments'||path==='/api/ssh-keys')body=[];
     else if(path==='/api/environments/'+first.id+'/stop'){first.state='exited';body={ok:true};}
     else if(path==='/api/system')body={version:'test',uptime:1,memoryMiB:1,runtime:'test',platform:'test',arch:'test',host:'test',startedAt:new Date().toISOString()};
     else if(path==='/api/update')body={state:'current',version:'test'};
@@ -56,7 +57,7 @@ test('onglets indépendants et raccourcis du terminal dans Chromium', {skip:!chr
     const page=await context.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto(origin);
-    await page.locator('.shortcut[data-open=environments]').click();
+    await page.locator('.shortcut[data-open=environments]:not(#sshKeysShortcut)').click();
     await page.locator('.env-row').filter({hasText:first.name}).getByRole('button',{name:'Terminal'}).click();
     await page.waitForFunction(()=>document.querySelector('#terminalStatus').textContent==='Connecté · root');
     await page.locator('#terminalNew').click();

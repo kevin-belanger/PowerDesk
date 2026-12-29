@@ -67,9 +67,30 @@ Ouvre l'application **Environnements** dans le bureau. Choisis un nom, une distr
 
 Les conteneurs ne sont pas privilégiés et n'ont ni accès au socket Docker, ni montage de dossiers de l'hôte, ni ports publiés. Le réseau bridge Docker permet les téléchargements et n'isole pas les environnements entre eux au niveau réseau. Ils partagent le noyau Linux de l'hôte. Ce prototype est conçu pour un administrateur unique et des environnements de confiance, pas pour des utilisateurs hostiles ni une isolation forte de type VM. Le processus Web dispose d'un accès Docker équivalent à des droits administrateur sur l'hôte : protège son accès et n'expose jamais directement le socket Docker.
 
-Chaque clic sur **Terminal** ouvre une session indépendante dans un nouvel onglet. Le bouton **+** ouvre une autre session dans l’environnement de l’onglet actif. Jusqu’à dix sessions WebSocket simultanées sont autorisées par le serveur. Réduire la fenêtre conserve les sessions ; fermer un onglet ferme uniquement sa session et fermer la fenêtre ferme toutes ses sessions. **Ctrl+V** ou **Ctrl+Maj+V** colle dans le terminal ; **Ctrl+C** copie le texte sélectionné ou interrompt la commande en l’absence de sélection. **Ctrl+Maj+C** copie la sélection. Les mises à jour du bureau peuvent déconnecter les terminaux, mais pas arrêter les conteneurs. Les comptes IA et les clés SSH seront intégrés ultérieurement.
+Chaque clic sur **Terminal** ouvre une session indépendante dans un nouvel onglet. Le bouton **+** ouvre une autre session dans l’environnement de l’onglet actif. Jusqu’à dix sessions WebSocket simultanées sont autorisées par le serveur. Réduire la fenêtre conserve les sessions ; fermer un onglet ferme uniquement sa session et fermer la fenêtre ferme toutes ses sessions. **Ctrl+V** ou **Ctrl+Maj+V** colle dans le terminal ; **Ctrl+C** copie le texte sélectionné ou interrompt la commande en l’absence de sélection. **Ctrl+Maj+C** copie la sélection. Les mises à jour du bureau peuvent déconnecter les terminaux, mais pas arrêter les conteneurs. Les agents IA seront intégrés ultérieurement.
+
+## Connexions SSH distantes
+
+Un environnement distant est une connexion vers une machine existante, et non un conteneur géré par PowerPilot AI. Le serveur PowerPilot AI doit pouvoir joindre cette machine sur son port SSH (réseau local, VPN ou adresse publique avec règles de pare-feu adaptées). Aucun logiciel PowerPilot AI n'est installé sur la machine distante.
+
+1. Ouvre **Clés SSH** depuis le bureau ou l’onglet des environnements. Génère une clé Ed25519 ou importe une clé privée OpenSSH/PEM compatible, protégée ou non par une phrase secrète.
+2. Copie ou exporte la clé publique et ajoute-la aux clés autorisées du compte SSH distant, par un canal de confiance. Sur OpenSSH, le fichier cible est généralement `~/.ssh/authorized_keys` (permissions du dossier `~/.ssh` : 700, du fichier : 600).
+3. Dans **Environnements → Connexion SSH**, indique le nom, l’hôte, le port, l’utilisateur et la clé centralisée (ou l’authentification par mot de passe).
+4. Clique sur **Lire l’empreinte du serveur**. Vérifie l’empreinte affichée depuis la console du serveur distant ou son administrateur. Pour une clé hôte Ed25519, sur le serveur lui-même, la commande est `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Utilise le fichier de clé hôte correspondant à l’algorithme affiché si différent. Ne valide pas une empreinte inconnue.
+5. Coche la confirmation et clique sur **Tester et enregistrer**. Le serveur vérifie l’empreinte avant toute authentification, et refuse une empreinte modifiée lors des connexions suivantes.
+6. Ouvre un **Terminal**. Le bouton **+** ouvre une session supplémentaire avec l’utilisateur SSH configuré, sans l’obliger à être root. **Retirer** supprime uniquement le profil et ses sessions PowerPilot AI, sans supprimer de fichiers ni arrêter la machine distante.
+
+### Trousseau SSH centralisé
+
+Les clés peuvent être générées, importées, renommées, exportées ou supprimées. Plusieurs profils SSH peuvent utiliser la même clé. La suppression d'une clé référencée par une connexion est refusée. La clé publique est exportable en `.pub` ; l’export de la clé privée exige le mot de passe administrateur. Une clé générée par PowerPilot AI est exportée sans phrase secrète ; une clé importée conserve son format et son éventuelle protection d’origine (la phrase secrète n’est pas exportée). Garde les exports privés dans un emplacement sécurisé.
+
+Les clés privées, phrases secrètes et mots de passe SSH sont chiffrés avec AES-256-GCM dans `data/ssh-vault.json`. La clé de chiffrement distincte est dans `data/ssh-master.key`, réservée à l’utilisateur du processus (0600). Sauvegarde ces deux fichiers ensemble et protège la sauvegarde : le chiffrement protège contre la divulgation du coffre seul, pas contre un attaquant ayant compromis le serveur ou obtenu les deux fichiers. Le mot de passe administrateur n’est pas utilisé comme clé de chiffrement, donc sa réinitialisation ne détruit pas le trousseau.
+
+Cette version prend en charge les connexions directes par clé et mot de passe SSH classique. Les agents SSH externes, les bastions SSH, l’authentification interactive/MFA et SFTP seront traités séparément. Les clés et les machines ne sont pas modifiées automatiquement.
 
 ## Mise à jour
+
+**Depuis 0.3.x :** la version 0.4.0 déclare explicitement la dépendance SSH déjà présente dans le verrou de dépendances. La mise à jour nécessite une commande depuis le serveur PowerPilot AI : `cd ~/PowerPilotAI && sh powerpilot update`. Les conteneurs et données existants sont conservés.
 
 Le service de mise à jour reconnaît le dépôt `PowerPilot-AI` ainsi que son ancienne adresse `PowerDesk` pendant la transition. Après le renommage GitHub, si nécessaire :
 

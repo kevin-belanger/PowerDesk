@@ -6,7 +6,7 @@ const envList=$('envList'), envStatus=$('envStatus');
 async function envApi(path,body){
   const r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   if(r.status===401){location.reload();throw Error('Session expirée')}
-  const data=await r.json();if(!r.ok)throw Error(data.error||'Erreur Docker');return data;
+  const data=await r.json();if(!r.ok)throw Error(data.error||'Erreur du serveur');return data;
 }
 function el(tag, cls, text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
 function commandButton(text,fn,primary=false){const b=el('button','button'+(primary?'':' secondary'),text);b.type='button';b.addEventListener('click',fn);return b}
@@ -14,22 +14,26 @@ async function loadEnvironments(){
   if(envBusy)return;
   envStatus.textContent='Chargement…';
   try{
-    const list=await envApi('/api/environments');
+    const [local,remote]=await Promise.allSettled([envApi('/api/environments'),envApi('/api/remote-environments')]);
+    const list=[...(local.status==='fulfilled'&&Array.isArray(local.value)?local.value:[]),...(remote.status==='fulfilled'&&Array.isArray(remote.value)?remote.value:[])];
+    const failures=[local.status==='rejected'?'Docker : '+local.reason.message:'',remote.status==='rejected'?'SSH : '+remote.reason.message:''].filter(Boolean);
     envList.replaceChildren();
     if(!list.length)envList.append(el('p','empty-env','Aucun environnement. Crée le premier ci-dessous.'));
     for(const item of list){
       const row=el('div','env-row'), left=el('div','env-info'), controls=el('div','env-actions');
-      const title=el('strong','',item.name), info=el('small','',item.image+' · '+(item.state==='running'?'En marche':item.state==='exited'?'Arrêté':item.state)), light=el('i','dot'+(item.state==='running'?' online':''));
+      const title=el('strong','',item.name), info=el('small','',item.kind==='ssh'?'SSH · '+item.username+'@'+item.host+':'+item.port:item.image+' · '+(item.state==='running'?'En marche':item.state==='exited'?'Arrêté':item.state)), light=el('i','dot'+(item.state==='running'?' online':''));
       left.append(light,title,info);
-      if(item.state==='running'){
+      if(item.kind==='ssh'){
+        controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Retirer',()=>removeRemoteEnvironment(item)));
+      }else if(item.state==='running'){
         controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Arrêter',()=>changeEnvironment(item,'stop')));
       }else{
         controls.append(commandButton('Démarrer',()=>changeEnvironment(item,'start'),true),commandButton('Supprimer',()=>changeEnvironment(item,'delete')));
       }
       row.append(left,controls);envList.append(row);
     }
-    envStatus.textContent=list.length+' environnement'+(list.length!==1?'s':'');
-  }catch(e){envStatus.textContent='Docker : '+e.message;}
+    envStatus.textContent=list.length+' environnement'+(list.length!==1?'s':'')+(failures.length?' · '+failures.join(' · '):'');
+  }catch(e){envStatus.textContent=e.message;}
 }
 function lockEnvironments(value){
   envBusy=value;
@@ -159,15 +163,15 @@ function openTerminal(item){
     if(typeof e.data!=='string'){term.write(new Uint8Array(e.data));return;}
     const msg=JSON.parse(e.data);
     if(msg.type==='ready'){
-      setSessionStatus(session,'Connecté · root',true);
+      setSessionStatus(session,'Connecté · '+(msg.username||item.username||'root'),true);
       if(activeTerminal===id&&!$('terminal').hidden){resizeTerminal();if(active==='terminal')term.focus();}
     }
-    if(msg.type==='error'){setSessionStatus(session,msg.message);term.writeln('\r\n'+msg.message);}
+    if(msg.type==='error'){session.error=msg.message;setSessionStatus(session,msg.message);term.writeln('\r\n'+msg.message);}
   });
   ws.addEventListener('error',()=>setSessionStatus(session,'Connexion impossible'));
   ws.addEventListener('close',()=>{
     if(!sessions.has(id))return;
-    setSessionStatus(session,'Déconnecté · Ouvre un nouveau terminal pour te reconnecter');
+    setSessionStatus(session,session.error||'Déconnecté · Ouvre un nouveau terminal pour te reconnecter');
     term.writeln('\r\n[Terminal déconnecté]');
   });
 }

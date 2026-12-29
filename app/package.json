@@ -1,6 +1,6 @@
 {
   "name": "powerpilot-ai",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Bureau Web autohébergé pour environnements Linux et agents IA",
   "scripts": {
     "test": "cd .. && node --test tests/*.test.mjs"
@@ -13,6 +13,7 @@
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
     "dockerode": "5.0.1",
+    "ssh2": "1.17.0",
     "ws": "8.23.4"
   },
   "private": true
