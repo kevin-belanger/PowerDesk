@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
+export POWERPILOT_HOST_DIR="$(pwd -P)"
 action="${1:-help}"
 case "$action" in
   install|start|update|restart|status|logs|stop|public|local|password) ;;
@@ -70,7 +71,7 @@ fi
 export POWERPILOT_DOCKER_GID="$(stat -c %g /var/run/docker.sock)"
 docker_cmd() {
   if [ "$docker_sudo" = 1 ]; then
-    sudo env "POWERPILOT_DOCKER_GID=$POWERPILOT_DOCKER_GID" "POWERPILOT_UID=$POWERPILOT_UID" "POWERPILOT_GID=$POWERPILOT_GID" "POWERPILOT_UPDATER_UID=$POWERPILOT_UPDATER_UID" "POWERPILOT_UPDATER_GID=$POWERPILOT_UPDATER_GID" \
+    sudo env "POWERPILOT_HOST_DIR=$POWERPILOT_HOST_DIR" "POWERPILOT_DOCKER_GID=$POWERPILOT_DOCKER_GID" "POWERPILOT_UID=$POWERPILOT_UID" "POWERPILOT_GID=$POWERPILOT_GID" "POWERPILOT_UPDATER_UID=$POWERPILOT_UPDATER_UID" "POWERPILOT_UPDATER_GID=$POWERPILOT_UPDATER_GID" \
       ${POWERPILOT_BIND+"POWERPILOT_BIND=$POWERPILOT_BIND"} ${POWERPILOT_PORT+"POWERPILOT_PORT=$POWERPILOT_PORT"} docker "$@"
   else
     docker "$@"

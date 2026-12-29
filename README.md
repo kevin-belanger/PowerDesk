@@ -90,13 +90,17 @@ Cette version prend en charge les connexions directes par clé et mot de passe S
 
 ## Mise à jour
 
-**Depuis 0.3.x :** la version 0.4.0 déclare explicitement la dépendance SSH déjà présente dans le verrou de dépendances. La mise à jour nécessite une commande depuis le serveur PowerPilot AI : `cd ~/PowerPilotAI && sh powerpilot update`. Les conteneurs et données existants sont conservés.
+### Depuis l’interface (0.5.0 et suivantes)
 
-Le service de mise à jour reconnaît le dépôt `PowerPilot-AI` ainsi que son ancienne adresse `PowerDesk` pendant la transition. Après le renommage GitHub, si nécessaire :
+Ouvre **Mises à jour**, vérifie la version disponible, puis clique sur **Installer**. Toutes les mises à jour du dépôt sont prises en charge : modifications applicatives, dépendances npm, images et configuration Compose, et scripts de déploiement. Un conteneur ponctuel de mise à jour récupère le code, arrête le service Web, exécute la préparation des dépendances et recrée les services PowerPilot AI. Il vérifie le démarrage de la nouvelle version. En cas d’échec, il restaure la révision Git précédente, ses dépendances et les services correspondants. Les sessions de terminal peuvent être interrompues, mais les conteneurs d’environnement et les données de PowerPilot AI restent en place.
 
-```sh
-git remote set-url origin https://github.com/kevin-belanger/PowerPilot-AI.git
-```
+Les dépendances sont réinstallées seulement quand le verrou npm change. Les images nécessaires sont téléchargées si absentes. Aucun conteneur d’environnement créé par PowerPilot AI n’est recréé par Compose. Les mises à jour n’incluent pas l’OS de l’hôte ni le moteur Docker lui-même. Une modification Git locale ou un historique divergent nécessite toujours une intervention volontaire.
+
+Le service updater dispose de Docker Compose et d’un accès au socket Docker, comme le serveur Web. Il ne reçoit pas de commandes arbitraires de l’interface : il utilise les scripts du dépôt configuré et les révisions Git confirmées dans Mises à jour. Le conteneur de mise à jour distinct lui permet de recréer également le service updater. La restauration concerne le code, les dépendances et les services ; elle ne remplace pas une sauvegarde préalable des données, notamment si une future version introduit une migration irréversible.
+
+### Dernière mise à jour manuelle depuis 0.4.x ou antérieure
+
+Le mécanisme complet de mise à jour nécessite un nouveau service updater. Installe-le **une seule fois** depuis le serveur :
 
 ```sh
 cd ~/PowerPilotAI
@@ -104,11 +108,15 @@ git pull --ff-only
 sh powerpilot install
 ```
 
-Cette commande récupère le code et recrée les services PowerPilot AI, sans reconstruire d'image. Les conteneurs d'environnement restent indépendants de Compose. Les dépendances Node et terminal sont installées dans `data/dependencies` uniquement lorsque le verrou npm change. Le fichier de connexion et les notes restent dans `data/`.
+Cette commande conserve les données et les environnements existants, puis recrée les services. Elle est aussi la procédure de secours en cas de mise à jour interrompue.
 
-L'application **Mises à jour** vérifie périodiquement GitHub. Les modifications applicatives sans changement de dépendances peuvent être installées depuis le bureau : l'updater effectue un fast-forward Git, redémarre le serveur et tente une restauration si le serveur ne démarre pas. Les changements de Compose, du runtime ou des dépendances nécessitent la commande manuelle ci-dessus. Le script `sh powerpilot update` est également disponible.
+Le service reconnaît le dépôt `PowerPilot-AI` et son ancienne adresse `PowerDesk`. Si nécessaire :
 
-Les images Node.js 24 Alpine, alpine/git et Caddy (si activé) sont téléchargées au besoin, pas reconstruites. Pour modifier le port local, ajoute `POWERPILOT_PORT=8086` à `.env`.
+```sh
+git remote set-url origin https://github.com/kevin-belanger/PowerPilot-AI.git
+```
+
+Une fois 0.5.0 installé, le script `sh powerpilot update` demeure disponible comme solution de secours. Les images Node.js, Docker CLI et Caddy (si activé) restent des images officielles téléchargées au besoin, sans reconstruction locale. Pour modifier le port local, ajoute `POWERPILOT_PORT=8086` à `.env`.
 
 ## Développement
 
@@ -128,6 +136,6 @@ Ouvre http://localhost:8080. Le serveur utilise un socket Docker local standard 
 node --test tests/*.test.mjs
 ```
 
-Tests de l'authentification, des API, du cycle de mise à jour avec restauration et du gestionnaire Docker simulé. Le test réel des conteneurs et du terminal nécessite Linux et Docker.
+Tests de l'authentification, des API, du cycle de mise à jour avec restauration et du gestionnaire Docker simulé. Le cycle de mise à jour complète est testé avec un CLI Docker simulé et un véritable dépôt Git, y compris le remplacement de l’updater et la restauration. Le test réel des conteneurs et du terminal nécessite Linux et Docker.
 
 Le test navigateur facultatif (onglets et presse-papiers réel) utilise Playwright et Chromium s’ils sont disponibles ; sinon il est ignoré. Pour l’exécuter avec Chromium installé séparément : `CHROMIUM_PATH=/chemin/vers/chromium node --test tests/terminal-ui.test.mjs`.

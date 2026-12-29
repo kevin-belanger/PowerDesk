@@ -59,12 +59,12 @@
         <button class="button" id="applyUpdate" disabled>Installer</button>
         <button class="button" id="refreshDesktop" hidden>Recharger le bureau</button>
       </div>
-      <p style="margin-top:15px;font-size:12px">Les données et les environnements restent en place. Le serveur Web redémarre après l’installation.</p>
+      <p style="margin-top:15px;font-size:12px">Les données et les conteneurs d’environnement restent en place. Les services PowerPilot AI peuvent redémarrer et les terminaux connectés seront interrompus.</p>
     </div>
   </section>
   <section class="window" id="about" hidden style="left:250px;top:105px;width:510px;height:375px" aria-label="À propos">
     <div class="titlebar"><div class="window-title"><span>i</span>À propos</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
-    <div class="content about-copy"><div class="brand"><img class="brand-mark" src="/assets/brand.png" alt="" width="26" height="26">PowerPilot AI <span id="aboutVersion" style="color:var(--muted);font-size:13px"></span></div><p>Bureau Web autohébergé avec environnements Linux indépendants.</p><h2>Mettre à jour depuis le VPS</h2><code>sh powerpilot update</code><p>Le code est monté depuis le disque de l'hôte. Aucune reconstruction Docker n'est nécessaire pour cette version.</p><p>Gestion SSH centralisée et environnements locaux ou distants. Les agents IA seront intégrés dans une prochaine version.</p></div>
+    <div class="content about-copy"><div class="brand"><img class="brand-mark" src="/assets/brand.png" alt="" width="26" height="26">PowerPilot AI <span id="aboutVersion" style="color:var(--muted);font-size:13px"></span></div><p>Bureau Web autohébergé avec environnements Linux indépendants.</p><h2>Mise à jour</h2><p>Utilise l’application Mises à jour pour installer les nouvelles versions. En cas de panne, la commande de secours reste disponible depuis le VPS.</p><code>sh powerpilot update</code><p>Gestion SSH centralisée et environnements locaux ou distants. Les agents IA seront intégrés dans une prochaine version.</p></div>
   </section>
   <section class="window" id="environments" hidden style="left:145px;top:76px;width:680px;height:580px" aria-label="Environnements">
     <div class="titlebar"><div class="window-title"><span>▣</span>Environnements</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
@@ -185,7 +185,7 @@ async function loadNote(){try{const r=await fetch('/api/note');if(!r.ok)throw Er
 $('noteBody').addEventListener('input',()=>{noteDirty=true;$('noteStatus').textContent='Modifications non enregistrées'});
 $('saveNote').addEventListener('click',async()=>{const value=$('noteBody').value;$('saveNote').disabled=true;$('noteStatus').textContent='Enregistrement…';try{const r=await fetch('/api/note',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:value})});if(!r.ok)throw Error();const d=await r.json();noteDirty=$('noteBody').value!==value;$('noteStatus').textContent=noteDirty?'Modifications non enregistrées':'Enregistrée à '+new Date(d.savedAt).toLocaleTimeString('fr-CA')}catch{$('noteStatus').textContent='Erreur d’enregistrement'}finally{$('saveNote').disabled=false}});
 let updateInfo=null, updatePending=false, initialVersion=null, updateChanged=false;
-const labels={offline:'Hors ligne',checking:'Vérification',current:'À jour',available:'Disponible',applying:'Installation',rollback:'Restauration',manual:'Terminal requis',error:'Erreur'};
+const labels={offline:'Hors ligne',checking:'Vérification',current:'À jour',available:'Disponible',applying:'Installation',rollback:'Restauration',manual:'Intervention requise',error:'Erreur'};
 async function refreshUpdate(){
   try {
     const r=await fetch('/api/update');

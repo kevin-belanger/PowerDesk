@@ -29,22 +29,39 @@ services:
       timeout: 3s
       retries: 5
   updater:
-    image: alpine/git:v2.52.0
+    image: docker:28-cli
     init: true
     restart: unless-stopped
     user: "${POWERPILOT_UPDATER_UID:-1000}:${POWERPILOT_UPDATER_GID:-1000}"
-    working_dir: /repo
-    entrypoint: ["sh", "-c", "cp /repo/runtime/updater.sh /tmp/powerpilot-updater.sh && exec sh /tmp/powerpilot-updater.sh"]
+    group_add:
+      - "${POWERPILOT_DOCKER_GID:-0}"
+    # Le chemin doit être identique dans le conteneur et sur l’hôte : Compose
+    # résout les bind mounts avant de les transmettre au moteur Docker.
+    working_dir: "${POWERPILOT_HOST_DIR:-${PWD}}"
+    entrypoint: ["sh", "-c", 'cp runtime/updater.sh /tmp/powerpilot-updater.sh && exec sh /tmp/powerpilot-updater.sh "$$@"', "powerpilot-updater"]
     environment:
       HOME: /tmp
-      POWERPILOT_REPO: /repo
+      POWERPILOT_REPO: "${POWERPILOT_HOST_DIR:-${PWD}}"
       POWERPILOT_STATE: /data/update
+      POWERPILOT_FULL_UPDATE: "1"
+      POWERPILOT_HOST_DIR: "${POWERPILOT_HOST_DIR:-${PWD}}"
+      POWERPILOT_UID: "${POWERPILOT_UID:-1000}"
+      POWERPILOT_GID: "${POWERPILOT_GID:-1000}"
+      POWERPILOT_UPDATER_UID: "${POWERPILOT_UPDATER_UID:-1000}"
+      POWERPILOT_UPDATER_GID: "${POWERPILOT_UPDATER_GID:-1000}"
+      POWERPILOT_DOCKER_GID: "${POWERPILOT_DOCKER_GID:-0}"
+      POWERPILOT_PORT: "${POWERPILOT_PORT:-8085}"
+      POWERPILOT_PUBLIC_HOST: "${POWERPILOT_PUBLIC_HOST:-localhost}"
+      COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"
     read_only: true
     tmpfs:
       - /tmp
     volumes:
-      - ./:/repo
+      - type: bind
+        source: .
+        target: "${POWERPILOT_HOST_DIR:-${PWD}}"
       - ./data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
   caddy:
     image: caddy:2-alpine
     profiles: ["public"]
