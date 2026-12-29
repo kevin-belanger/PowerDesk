@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
@@ -30,7 +30,9 @@ test('interface, API système et persistance après redémarrage', async () => {
     assert.match(await (await fetch(base)).text(), /PowerDesk/);
     assert.equal((await (await fetch(base+'/api/health')).json()).status,'ok');
     const sys = await (await fetch(base+'/api/system')).json();
-    assert.equal(sys.version,'0.1.0');
+    assert.equal(sys.version,(await readFile('app/VERSION','utf8')).trim());
+    assert.equal((await (await fetch(base+'/api/update')).json()).state,'offline');
+    assert.equal((await fetch(base+'/api/update',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'check'})})).status,503);
     assert.equal((await (await fetch(base+'/api/note')).json()).text,'');
     const put=await fetch(base+'/api/note',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({text:'Données persistantes'})});
     assert.equal(put.status,200);

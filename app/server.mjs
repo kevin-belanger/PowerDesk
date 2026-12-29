@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
+import { readFile, mkdir, writeFile, rename, link, unlink } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
@@ -12,6 +12,52 @@ const port = Number(process.env.PORT || 8080);
 const startTime = Date.now();
 await mkdir(dataDir, { recursive: true });
 const notePath = resolve(dataDir, 'note.json');
+const updateDir = resolve(dataDir, 'update');
+await mkdir(updateDir, { recursive: true });
+const requestPath = resolve(updateDir, 'request');
+const revision = process.env.POWERDESK_REVISION || 'standalone';
+const updateBusy = new Set(['checking', 'applying', 'rollback']);
+
+async function getUpdate() {
+  const result = { state: 'offline', version, current: '', latest: '', availableVersion: '', message: 'Service de mise à jour indisponible.', online: false, pending: false };
+  try {
+    const raw = await readFile(resolve(updateDir, 'status'), 'utf8');
+    const [state, current, latest, availableVersion, message, stamp] = raw.trimEnd().split('\n');
+    const heartbeat = await readFile(resolve(updateDir, 'heartbeat'), 'utf8').catch(() => '0');
+    const now = Date.now() / 1000;
+    const online = now - Math.max(Number(heartbeat) || 0, Number(stamp) || 0) < 95;
+    if (!online) return result;
+    const pending = await readFile(requestPath, 'utf8').then(() => true, () => false);
+    return { state, current, latest, availableVersion, message, version, online, pending };
+  } catch { return result; }
+}
+
+function sameOrigin(req) {
+  if (!req.headers.origin) return true;
+  try { return new URL(req.headers.origin).host === req.headers.host; } catch { return false; }
+}
+async function requestUpdate(req, res) {
+  if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'JSON requis' });
+  if (!sameOrigin(req)) return json(res, 403, { error: 'Origine non autorisée' });
+  const body = await readJson(req);
+  if (!['check', 'apply'].includes(body?.action)) return json(res, 400, { error: 'Action invalide' });
+  const status = await getUpdate();
+  if (!status.online) return json(res, 503, { error: 'Service de mise à jour indisponible' });
+  if (status.pending || updateBusy.has(status.state)) return json(res, 409, { error: 'Une opération est déjà en cours' });
+  if (body.action === 'apply' && (status.state !== 'available' || !/^[a-f0-9]{40}$/.test(body.commit || '') || body.commit !== status.latest)) {
+    return json(res, 409, { error: 'La version proposée a changé. Vérifie à nouveau.' });
+  }
+  const temp = resolve(updateDir, 'request.' + randomUUID() + '.tmp');
+  try {
+    await writeFile(temp, body.action + ' ' + (body.action === 'apply' ? body.commit : '') + '\n', { mode: 0o644 });
+    await link(temp, requestPath);
+  } catch (err) {
+    if (err.code === 'EEXIST') return json(res, 409, { error: 'Une opération est déjà en cours' });
+    throw err;
+  } finally { await unlink(temp).catch(() => {}); }
+  return json(res, 202, { accepted: true });
+}
+
 const headers = {
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
@@ -47,6 +93,8 @@ const server = http.createServer(async (req, res) => {
       memoryMiB: Math.round(process.memoryUsage().rss / 1048576),
       host: os.hostname(), startedAt: new Date(startTime).toISOString()
     });
+    if (req.method === 'GET' && path === '/api/update') return json(res, 200, await getUpdate());
+    if (req.method === 'POST' && path === '/api/update') return await requestUpdate(req, res);
     if (req.method === 'GET' && path === '/api/note') return json(res, 200, await getNote());
     if (req.method === 'PUT' && path === '/api/note') {
       // Seuls les clients JSON de même origine sont pris en charge.
@@ -77,5 +125,15 @@ const server = http.createServer(async (req, res) => {
     else res.end();
   }
 });
-server.listen(port, '0.0.0.0', () => console.log('PowerDesk ' + version + ' sur le port ' + port));
+server.listen(port, '0.0.0.0', async () => {
+  console.log('PowerDesk ' + version + ' sur le port ' + port);
+  // Le service updater vérifie ce marqueur après un véritable démarrage du serveur.
+  if (revision !== 'standalone') {
+    const tmp = resolve(updateDir, 'active.' + randomUUID());
+    try {
+      await writeFile(tmp, revision + '\n');
+      await rename(tmp, resolve(updateDir, 'active'));
+    } catch (err) { console.error('Marqueur de démarrage : ' + err.message); }
+  }
+});
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => server.close(() => process.exit(0)));

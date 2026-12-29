@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     user: "${POWERDESK_UID:-1000}:${POWERDESK_GID:-1000}"
     working_dir: /app
-    command: ["node", "server.mjs"]
+    command: ["sh", "/runtime/runner.sh"]
     environment:
       NODE_ENV: production
       PORT: 8080
@@ -15,9 +15,29 @@ services:
       - "${POWERDESK_BIND:-127.0.0.1}:${POWERDESK_PORT:-8085}:8080"
     volumes:
       - ./app:/app:ro
+      - ./runtime:/runtime:ro
       - ./data:/data
+    depends_on:
+      - updater
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 3s
       retries: 5
+  updater:
+    image: alpine/git:v2.52.0
+    init: true
+    restart: unless-stopped
+    user: "${POWERDESK_UPDATER_UID:-1000}:${POWERDESK_UPDATER_GID:-1000}"
+    working_dir: /repo
+    entrypoint: ["sh", "-c", "cp /repo/runtime/updater.sh /tmp/powerdesk-updater.sh && exec sh /tmp/powerdesk-updater.sh"]
+    environment:
+      HOME: /tmp
+      POWERDESK_REPO: /repo
+      POWERDESK_STATE: /data/update
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./:/repo
+      - ./data:/data

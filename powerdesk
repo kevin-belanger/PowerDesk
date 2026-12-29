@@ -45,6 +45,8 @@ else
   export POWERDESK_UID="${POWERDESK_UID:-$(id -u)}" POWERDESK_GID="${POWERDESK_GID:-$(id -g)}"
 fi
 
+export POWERDESK_UPDATER_UID="$(stat -c %u .)" POWERDESK_UPDATER_GID="$(stat -c %g .)"
+
 # Aucun changement automatique des groupes de l'utilisateur.
 # sudo est utilisé seulement si le moteur Docker est inaccessible sans lui.
 docker_sudo=0
@@ -59,7 +61,7 @@ if ! docker info >/dev/null 2>&1; then
 fi
 docker_cmd() {
   if [ "$docker_sudo" = 1 ]; then
-    sudo env "POWERDESK_UID=$POWERDESK_UID" "POWERDESK_GID=$POWERDESK_GID" \
+    sudo env "POWERDESK_UID=$POWERDESK_UID" "POWERDESK_GID=$POWERDESK_GID" "POWERDESK_UPDATER_UID=$POWERDESK_UPDATER_UID" "POWERDESK_UPDATER_GID=$POWERDESK_UPDATER_GID" \
       ${POWERDESK_BIND+"POWERDESK_BIND=$POWERDESK_BIND"} ${POWERDESK_PORT+"POWERDESK_PORT=$POWERDESK_PORT"} docker "$@"
   else
     docker "$@"
@@ -81,11 +83,11 @@ case "$action" in
     git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "La mise à jour nécessite un dépôt Git." >&2; exit 1; }
     git pull --ff-only
     prepare_data
-    docker_cmd compose up -d --no-build --force-recreate powerdesk
+    docker_cmd compose up -d --no-build --force-recreate
     docker_cmd compose ps
     ;;
   restart) docker_cmd compose restart powerdesk ;;
   status) docker_cmd compose ps ;;
-  logs) docker_cmd compose logs --tail=100 -f powerdesk ;;
-  stop) docker_cmd compose stop powerdesk ;;
+  logs) docker_cmd compose logs --tail=100 -f powerdesk updater ;;
+  stop) docker_cmd compose stop powerdesk updater ;;
 esac
