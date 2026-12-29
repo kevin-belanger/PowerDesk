@@ -19,7 +19,7 @@ async function listShared(){
   try{
     const data=await envApi(sharedUrl('/api/shared',{folder:sharedFolder}));
     $('sharedPath').textContent='/shared'+(sharedFolder?'/'+sharedFolder:'');
-    $('sharedHostPath').textContent='Machine hôte : '+data.hostPath;
+    $('sharedHostPath').textContent='Machine hôte : '+(data.hostAlias==='ready'?'/shared ('+data.hostPath+')':data.hostPath)+(data.hostAlias==='conflict'?' · /shared existe déjà, conservé.':data.hostAlias==='unavailable'?' · Lien /shared indisponible.':'');
     const list=$('sharedList');list.replaceChildren();
     if(!data.files.length)list.append(el('p','empty-env','Ce dossier est vide.'));
     for(const file of data.files){

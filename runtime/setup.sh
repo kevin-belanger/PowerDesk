@@ -10,4 +10,5 @@ if [ "$(cat "$deps/.lockhash" 2>/dev/null || true)" != "$hash" ] || [ ! -d "$dep
   printf '%s\n' "$hash" > "$deps/.lockhash"
 fi
 mkdir -p /data/shared /data/shared-control
+node /app/host-share.mjs
 node /app/admin.mjs init

@@ -154,7 +154,11 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200,{...headers,'Content-Type':type});return res.end(await readFile(resolve(deps,'node_modules',file)));
     }
     const query=new URL(req.url,'http://localhost').searchParams;
-    if(path==='/api/shared'&&req.method==='GET')return json(res,200,{...await shared.list(query.get('folder')||''),hostPath:shared.hostPath});
+    if(path==='/api/shared'&&req.method==='GET'){
+      const alias=await readFile(resolve(dataDir,'host-share.json'),'utf8').then(JSON.parse).catch(()=>null);
+      const hostAlias=alias?.target===shared.hostPath?alias.state:null;
+      return json(res,200,{...await shared.list(query.get('folder')||''),hostPath:shared.hostPath,hostAlias});
+    }
     if(path==='/api/shared/download'&&req.method==='GET'){
       const file=await shared.download(query.get('path'));
       res.writeHead(200,{...headers,'Content-Type':'application/octet-stream','Content-Length':file.size,'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(file.name).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16))});
