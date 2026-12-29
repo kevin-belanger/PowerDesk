@@ -4,14 +4,22 @@ Prototype de bureau Web pour valider l'installation et le cycle de mise à jour.
 
 ## Prérequis
 
-- Linux avec Docker et Docker Compose v2.
-- Git pour les mises à jour.
+- Linux (Ubuntu recommandé). Docker et Docker Compose v2 sont installés automatiquement si absents lors de la commande d’installation. Des droits sudo ou root sont nécessaires pour cette étape.
+- Git est installé automatiquement si absent lors du démarrage via le script curl.
 
 ## Installation
 
+Depuis ton dossier personnel :
+
 ```sh
-sh powerdesk install
+curl -fsSL https://raw.githubusercontent.com/kevin-belanger/PowerDesk/main/install.sh -o /tmp/powerdesk-install.sh && sh /tmp/powerdesk-install.sh
 ```
+
+Le script clone le dépôt public dans `~/PowerDesk` ou met à jour le dépôt existant. Git et Docker sont installés si nécessaire.
+
+Si le dépôt est déjà cloné, tu peux aussi lancer `sh powerdesk install` directement dans ce dossier.
+
+Si Docker exige des droits administrateur, le script utilise sudo pour ses commandes Docker, sans modifier les groupes de ton utilisateur. L’application continue de s’exécuter avec un utilisateur non-root dans le conteneur.
 
 PowerDesk est accessible localement sur http://127.0.0.1:8085. Pour un VPS, lancer depuis son propre poste :
 

@@ -1,39 +1,91 @@
 #!/usr/bin/env sh
 set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
-command -v docker >/dev/null 2>&1 || { echo "Docker est requis." >&2; exit 1; }
-docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 est requis." >&2; exit 1; }
+action="${1:-help}"
+case "$action" in
+  install|start|update|restart|status|logs|stop) ;;
+  *) echo "Usage : sh powerdesk {install|start|update|restart|status|logs|stop}"; exit 0 ;;
+esac
+
+admin() {
+  if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi
+}
+
+if ! command -v docker >/dev/null 2>&1; then
+  [ "$action" = install ] || { echo "Docker est absent. Lance sh powerdesk install." >&2; exit 1; }
+  echo "Installation de Docker et Docker Compose..."
+  if ! command -v curl >/dev/null 2>&1; then
+    admin apt-get update
+    admin apt-get install -y curl ca-certificates
+  fi
+  installer=$(mktemp)
+  trap 'rm -f "$installer"' 0
+  curl -fsSL https://get.docker.com -o "$installer"
+  admin sh "$installer"
+  rm -f "$installer"
+  trap - 0
+fi
+
+if ! docker compose version >/dev/null 2>&1; then
+  [ "$action" = install ] || { echo "Docker Compose v2 est requis. Lance sh powerdesk install." >&2; exit 1; }
+  command -v apt-get >/dev/null 2>&1 || { echo "Installe le plugin Docker Compose v2." >&2; exit 1; }
+  echo "Installation de Docker Compose v2..."
+  admin apt-get update
+  if apt-cache show docker-compose-plugin >/dev/null 2>&1; then
+    admin apt-get install -y docker-compose-plugin
+  else
+    admin apt-get install -y docker-compose-v2
+  fi
+  docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 demeure indisponible." >&2; exit 1; }
+fi
+
 if [ "$(id -u)" = 0 ]; then
   export POWERDESK_UID="${POWERDESK_UID:-1000}" POWERDESK_GID="${POWERDESK_GID:-1000}"
 else
   export POWERDESK_UID="${POWERDESK_UID:-$(id -u)}" POWERDESK_GID="${POWERDESK_GID:-$(id -g)}"
 fi
+
+# Aucun changement automatique des groupes de l'utilisateur.
+# sudo est utilisé seulement si le moteur Docker est inaccessible sans lui.
+docker_sudo=0
+if ! docker info >/dev/null 2>&1; then
+  if [ "$(id -u)" != 0 ] && command -v sudo >/dev/null 2>&1 && sudo docker info >/dev/null; then
+    echo "Accès à Docker via sudo (PowerDesk reste exécuté avec ton UID)."
+    docker_sudo=1
+  else
+    echo "Le moteur Docker est inaccessible. Vérifie que le service Docker est démarré." >&2
+    exit 1
+  fi
+fi
+docker_cmd() {
+  if [ "$docker_sudo" = 1 ]; then
+    sudo env "POWERDESK_UID=$POWERDESK_UID" "POWERDESK_GID=$POWERDESK_GID" \
+      ${POWERDESK_BIND+"POWERDESK_BIND=$POWERDESK_BIND"} ${POWERDESK_PORT+"POWERDESK_PORT=$POWERDESK_PORT"} docker "$@"
+  else
+    docker "$@"
+  fi
+}
+
 prepare_data() {
   mkdir -p data
   if [ "$(id -u)" = 0 ]; then chown "$POWERDESK_UID:$POWERDESK_GID" data; fi
 }
-case "${1:-help}" in
+case "$action" in
   install|start)
     prepare_data
-    docker compose up -d --no-build
-    docker compose ps
+    docker_cmd compose up -d --no-build
+    docker_cmd compose ps
     echo "PowerDesk : http://${POWERDESK_BIND:-127.0.0.1}:${POWERDESK_PORT:-8085}"
     ;;
   update)
     git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "La mise à jour nécessite un dépôt Git." >&2; exit 1; }
     git pull --ff-only
     prepare_data
-    docker compose up -d --no-build --force-recreate powerdesk
-    docker compose ps
+    docker_cmd compose up -d --no-build --force-recreate powerdesk
+    docker_cmd compose ps
     ;;
-  restart)
-    docker compose restart powerdesk ;;
-  status)
-    docker compose ps ;;
-  logs)
-    docker compose logs --tail=100 -f powerdesk ;;
-  stop)
-    docker compose stop powerdesk ;;
-  *)
-    echo "Usage : sh powerdesk {install|start|update|restart|status|logs|stop}" ;;
+  restart) docker_cmd compose restart powerdesk ;;
+  status) docker_cmd compose ps ;;
+  logs) docker_cmd compose logs --tail=100 -f powerdesk ;;
+  stop) docker_cmd compose stop powerdesk ;;
 esac
