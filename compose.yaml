@@ -1,0 +1,23 @@
+name: powerdesk
+services:
+  powerdesk:
+    image: node:24-alpine
+    init: true
+    restart: unless-stopped
+    user: "${POWERDESK_UID:-1000}:${POWERDESK_GID:-1000}"
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      DATA_DIR: /data
+    ports:
+      - "${POWERDESK_BIND:-127.0.0.1}:${POWERDESK_PORT:-8085}:8080"
+    volumes:
+      - ./app:/app:ro
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5

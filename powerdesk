@@ -1,0 +1,39 @@
+#!/usr/bin/env sh
+set -eu
+cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
+command -v docker >/dev/null 2>&1 || { echo "Docker est requis." >&2; exit 1; }
+docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 est requis." >&2; exit 1; }
+if [ "$(id -u)" = 0 ]; then
+  export POWERDESK_UID="${POWERDESK_UID:-1000}" POWERDESK_GID="${POWERDESK_GID:-1000}"
+else
+  export POWERDESK_UID="${POWERDESK_UID:-$(id -u)}" POWERDESK_GID="${POWERDESK_GID:-$(id -g)}"
+fi
+prepare_data() {
+  mkdir -p data
+  if [ "$(id -u)" = 0 ]; then chown "$POWERDESK_UID:$POWERDESK_GID" data; fi
+}
+case "${1:-help}" in
+  install|start)
+    prepare_data
+    docker compose up -d --no-build
+    docker compose ps
+    echo "PowerDesk : http://${POWERDESK_BIND:-127.0.0.1}:${POWERDESK_PORT:-8085}"
+    ;;
+  update)
+    git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "La mise à jour nécessite un dépôt Git." >&2; exit 1; }
+    git pull --ff-only
+    prepare_data
+    docker compose up -d --no-build --force-recreate powerdesk
+    docker compose ps
+    ;;
+  restart)
+    docker compose restart powerdesk ;;
+  status)
+    docker compose ps ;;
+  logs)
+    docker compose logs --tail=100 -f powerdesk ;;
+  stop)
+    docker compose stop powerdesk ;;
+  *)
+    echo "Usage : sh powerdesk {install|start|update|restart|status|logs|stop}" ;;
+esac
