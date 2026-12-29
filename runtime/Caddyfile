@@ -1,0 +1,10 @@
+{
+    # Phase de test : laisser l'accès HTTP disponible même sans certificat public.
+    auto_https disable_redirects
+}
+http://{$POWERDESK_PUBLIC_HOST:localhost} {
+    reverse_proxy powerdesk:8080
+}
+https://{$POWERDESK_PUBLIC_HOST:localhost} {
+    reverse_proxy powerdesk:8080
+}

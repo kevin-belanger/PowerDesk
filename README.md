@@ -1,4 +1,4 @@
-# PowerDesk — 0.1.1
+# PowerDesk — 0.1.2
 
 Prototype de bureau Web pour valider l'installation et le cycle de mise à jour.
 
@@ -27,7 +27,23 @@ PowerDesk est accessible localement sur http://127.0.0.1:8085. Pour un VPS, lanc
 ssh -N -L 8085:127.0.0.1:8085 utilisateur@IP_DU_VPS
 ```
 
-Puis ouvrir http://127.0.0.1:8085 dans le navigateur. Le prototype n'a pas encore de connexion utilisateur ; ne pas exposer directement sur Internet. Un reverse proxy avec authentification et HTTPS peut aussi être utilisé.
+Puis ouvrir http://127.0.0.1:8085 dans le navigateur.
+
+### Accès public facultatif — test seulement
+
+```sh
+sh powerdesk public IP_OU_DOMAINE
+```
+
+Le profil public démarre Caddy sur les ports TCP 80 et 443 et configure l'adresse dans le fichier `.env`. Le mode local ne démarre pas de reverse proxy. Pour désactiver l'accès public :
+
+```sh
+sh powerdesk local
+```
+
+Accéder à `http://IP_OU_DOMAINE`. HTTPS est également configuré ; pour une IP, le certificat Caddy est normalement émis par son autorité locale et non reconnu par le navigateur. Pour un domaine public, configurer le DNS vers le serveur ; Caddy peut alors obtenir un certificat public. Les certificats et la configuration Caddy sont conservés dans deux volumes Docker.
+
+Le mode public temporaire est **sans authentification** : toute personne ayant accès au serveur Web peut lire/modifier les notes et déclencher les mises à jour. Ne pas y mettre de secrets ni activer cette option sur un serveur de production. Il faudra activer une authentification et rediriger HTTP vers HTTPS avant utilisation réelle.
 
 ## Mise à jour
 

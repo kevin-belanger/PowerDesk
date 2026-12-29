@@ -41,3 +41,21 @@ services:
     volumes:
       - ./:/repo
       - ./data:/data
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["public"]
+    restart: unless-stopped
+    depends_on:
+      - powerdesk
+    environment:
+      POWERDESK_PUBLIC_HOST: "${POWERDESK_PUBLIC_HOST:-localhost}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./runtime/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:

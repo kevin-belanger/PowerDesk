@@ -3,9 +3,16 @@ set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 action="${1:-help}"
 case "$action" in
-  install|start|update|restart|status|logs|stop) ;;
-  *) echo "Usage : sh powerdesk {install|start|update|restart|status|logs|stop}"; exit 0 ;;
+  install|start|update|restart|status|logs|stop|public|local) ;;
+  *) echo "Usage : sh powerdesk {install|start|update|restart|status|logs|stop|public HOTE|local}"; exit 0 ;;
 esac
+
+if [ "$action" = public ]; then
+  public_host="${2:-}"
+  case "$public_host" in
+    ''|*[!a-zA-Z0-9.-]*) echo "Usage : sh powerdesk public IP_OU_DOMAINE" >&2; exit 1 ;;
+  esac
+fi
 
 admin() {
   if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi
@@ -72,7 +79,29 @@ prepare_data() {
   mkdir -p data
   if [ "$(id -u)" = 0 ]; then chown "$POWERDESK_UID:$POWERDESK_GID" data; fi
 }
+configure_public() {
+  tmp=$(mktemp .env.XXXXXX)
+  if [ -f .env ]; then
+    awk '!/^[[:space:]]*(COMPOSE_PROFILES|POWERDESK_PUBLIC_HOST)[[:space:]]*=/' .env > "$tmp"
+  fi
+  if [ "$1" = enabled ]; then
+    printf 'COMPOSE_PROFILES=public\nPOWERDESK_PUBLIC_HOST=%s\n' "$public_host" >> "$tmp"
+  fi
+  mv -f "$tmp" .env
+}
 case "$action" in
+  public)
+    prepare_data
+    configure_public enabled
+    docker_cmd compose --profile public up -d --no-build
+    docker_cmd compose ps
+    echo "PowerDesk (test public sans authentification) : http://$public_host"
+    ;;
+  local)
+    docker_cmd compose --profile public stop caddy
+    configure_public disabled
+    echo "Caddy arrêté. L'accès local reste disponible."
+    ;;
   install|start)
     prepare_data
     docker_cmd compose up -d --no-build
@@ -89,5 +118,5 @@ case "$action" in
   restart) docker_cmd compose restart powerdesk ;;
   status) docker_cmd compose ps ;;
   logs) docker_cmd compose logs --tail=100 -f powerdesk updater ;;
-  stop) docker_cmd compose stop powerdesk updater ;;
+  stop) docker_cmd compose stop ;;
 esac
