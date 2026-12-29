@@ -80,6 +80,13 @@
 .shortcuts{max-height:calc(100% - 86px);overflow-y:auto;flex-wrap:nowrap;align-content:flex-start}
 @media(max-width:700px){.explorer-sidebar{display:none}.explorer-nav,.explorer-actions{padding:6px;gap:4px}.explorer-actions .button{font-size:11px;padding:5px 6px}.explorer-search{flex:1 1 110px}.shortcuts{max-height:none;overflow:visible;flex-wrap:wrap}.shortcut{width:63px}}
 @media(max-width:1050px){.dock-button .dock-label{display:none}}
+  .ai-account{border:1px solid var(--border,#344751);border-radius:8px;padding:12px;margin:8px 0;display:grid;gap:8px}
+  .ai-account[hidden]{display:none}.ai-form input,.ai-form select,.ai-actions select{font:inherit;color:var(--fg);background:#0e1925;border:1px solid #324758;border-radius:7px;padding:9px;min-width:0}
+  .ai-account strong{overflow-wrap:anywhere}.ai-account p{font-size:12px;overflow-wrap:anywhere}
+  .ai-actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center}.ai-actions select{flex:1;min-width:130px}
+  .ai-form{display:grid;gap:10px;margin-top:12px}.ai-form label{display:grid;gap:6px;color:var(--muted);font-size:12px}
+  .ai-command{display:block;padding:10px;margin:8px 0;background:#0c1721;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;color:#bdcdd7;font-size:12px}
+  .ai-link{display:inline-block;color:#77d8ce;font-weight:600;padding:8px 0}.ai-status{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
 </style>
 </head>
 <body>
@@ -89,6 +96,7 @@
     <button class="shortcut" data-open="environments"><span class="app-icon">▣</span>Environnements</button>
     <button class="shortcut" id="sshKeysShortcut" data-open="environments"><span class="app-icon">⚿</span>Clés SSH</button>
     <button class="shortcut" data-open="shared"><span class="app-icon">▰</span>Fichiers partagés</button>
+    <button class="shortcut" data-open="aiAccounts"><span class="app-icon">✳</span>Comptes IA</button>
     <button class="shortcut" data-open="system"><span class="app-icon">▥</span>Système</button>
     <button class="shortcut" data-open="note"><span class="app-icon note">≡</span>Bloc-notes</button>
     <button class="shortcut" data-open="updates"><span class="app-icon update">↻</span>Mises à jour</button>
@@ -242,6 +250,33 @@
     </div>
     <div class="explorer-menu" id="sharedMenu" role="menu" hidden></div>
   </section>
+  <section class="window" id="aiAccounts" hidden style="left:150px;top:76px;width:680px;height:600px" aria-label="Comptes IA">
+    <div class="titlebar"><div class="window-title"><span>✳</span>Comptes IA</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
+    <div class="content">
+      <div class="hero"><div><h1>Comptes IA</h1><p>Connexions aux fournisseurs pour les futurs agents</p></div><button class="button secondary" id="aiRefresh">Actualiser</button></div>
+      <div class="env-modes" aria-label="Fournisseur"><button class="selected" data-ai-mode="openai" aria-pressed="true">ChatGPT</button><button data-ai-mode="claude" aria-pressed="false">Claude Code</button></div>
+      <div class="env-panel" id="aiOpenai">
+        <div id="aiList"></div>
+        <h2>Connecter un compte ChatGPT</h2>
+        <p style="font-size:12px;margin-top:7px">Utilise l’autorisation officielle OpenAI. Le quota sera celui de ton abonnement si le compte y est admissible. <a class="ai-link" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Gérer l’utilisation ChatGPT ↗</a></p>
+        <form class="ai-form" id="aiConnect">
+          <label>Nom du compte<input id="aiName" maxlength="80" required placeholder="Mon compte ChatGPT"></label>
+          <label>Port local de retour OAuth<input id="aiPort" type="number" min="1024" max="65535" value="1455" required></label>
+          <div id="aiTunnel"><p style="font-size:12px">Sur ton ordinateur (pas dans un terminal du VPS), ouvre ce tunnel SSH et laisse-le ouvert pendant la connexion. Remplace l’adresse et l’utilisateur.</p><code class="ai-command" id="aiTunnelCommand"></code></div>
+          <div class="ai-actions"><button type="submit" class="button" id="aiConnectButton">Préparer la connexion</button></div>
+        </form>
+        <div class="ai-account" id="aiAttempt" hidden><p id="aiAttemptStatus"></p><a class="ai-link" id="aiAuthLink" target="_blank" rel="noopener noreferrer">Continuer avec ChatGPT ↗</a><div class="ai-actions"><button type="button" class="button secondary" id="aiCancel">Annuler</button></div></div>
+        <p class="ai-status" id="aiStatus" role="status"></p>
+      </div>
+      <div class="env-panel" id="aiClaude" hidden>
+        <h2>Claude Code dans un environnement</h2><p style="font-size:12px;margin:8px 0">Claude Code conserve sa connexion dans le compte Linux choisi. PowerPilot AI ne copie pas ses identifiants entre les machines.</p>
+        <div class="ai-form"><label>Environnement<select id="claudeTarget"></select></label></div>
+        <div id="claudeAccount" class="ai-account"><p>Choisis un environnement.</p></div>
+        <p class="ai-status" id="claudeStatus" role="status"></p>
+        <p style="font-size:12px">La connexion se fait dans le terminal officiel Claude Code. Prévois suffisamment de mémoire (4 Gio recommandés).</p>
+      </div>
+    </div>
+  </section>
   <section class="window" id="terminal" hidden style="left:205px;top:95px;width:760px;height:480px" aria-label="Terminal">
     <div class="titlebar"><div class="window-title"><span>›_</span>Terminal<span id="terminalName" style="color:inherit;font-size:12px"></span></div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
     <div class="terminal-tabs-bar"><div id="terminalTabs" class="terminal-tabs" role="tablist" aria-label="Sessions de terminal"></div><button type="button" id="terminalNew" class="terminal-new" aria-label="Nouveau terminal" title="Nouveau terminal">+</button></div>
@@ -252,6 +287,7 @@
   <button class="dock-button" data-open="environments"><span class="glyph">▣</span><span class="dock-label">Environnements</span></button>
   <button class="dock-button" data-open="terminal"><span class="glyph">›_</span><span class="dock-label">Terminal</span></button>
   <button class="dock-button" data-open="shared"><span class="glyph">▰</span><span class="dock-label">Fichiers partagés</span></button>
+  <button class="dock-button" data-open="aiAccounts"><span class="glyph">✳</span><span class="dock-label">Comptes IA</span></button>
   <button class="dock-button" data-open="system"><span class="glyph">▥</span><span class="dock-label">Système</span></button>
   <button class="dock-button" data-open="note"><span class="glyph note">≡</span><span class="dock-label">Bloc-notes</span></button>
   <button class="dock-button" data-open="updates"><span class="glyph">↻</span><span class="dock-label">Mises à jour</span></button>
@@ -265,7 +301,7 @@ let z=10, active='system', noteLoaded=false, noteDirty=false;
 const updateDock=()=>document.querySelectorAll('.dock-button[data-open]').forEach(b=>{b.classList.toggle('active',active===b.dataset.open);b.classList.toggle('open',openApps.has(b.dataset.open))});
 function focus(w){wins.forEach(v=>v.classList.toggle('focused',v===w));w.style.zIndex=++z;active=w.id;updateDock()}
 function focusNext(){const remaining=wins.filter(w=>!w.hidden).sort((a,b)=>Number(b.style.zIndex||0)-Number(a.style.zIndex||0));if(remaining.length)focus(remaining[0]);else{active=null;updateDock()}}
-function openApp(id){const w=$(id);w.hidden=false;openApps.add(id);focus(w);if(id==='note'&&!noteLoaded)loadNote();if(id==='updates')refreshUpdate();if(id==='environments'){loadEnvironments();if(sshMode==='share')loadSharedMounts()}if(id==='shared')loadShared();if(id==='terminal')requestAnimationFrame(()=>{resizeTerminal();if(active==='terminal'&&!w.hidden)currentSession()?.term.focus()})}
+function openApp(id){const w=$(id);w.hidden=false;openApps.add(id);focus(w);if(id==='note'&&!noteLoaded)loadNote();if(id==='updates')refreshUpdate();if(id==='environments'){loadEnvironments();if(sshMode==='share')loadSharedMounts()}if(id==='shared')loadShared();if(id==='aiAccounts')loadAiAccounts();if(id==='terminal')requestAnimationFrame(()=>{resizeTerminal();if(active==='terminal'&&!w.hidden)currentSession()?.term.focus()})}
 document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openApp(b.dataset.open)));
 wins.forEach(w=>{
  w.addEventListener('pointerdown',()=>focus(w));
@@ -351,4 +387,5 @@ updateDock();
 <script src="/assets/ssh.js"></script>
 <script src="/assets/shared.js"></script>
 <script src="/assets/mounts.js"></script>
+<script src="/assets/ai.js"></script>
 </body></html>

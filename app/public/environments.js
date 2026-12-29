@@ -152,7 +152,7 @@ function terminalKeys(term,event){
   // Sans sélection, Ctrl+C conserve son rôle d'interruption du shell.
   return true;
 }
-function openTerminal(item){
+function openTerminal(item,initialCommand){
   if(sessions.size>=MAX_TERMINALS){openApp('terminal');$('terminalStatus').textContent='Maximum de 10 terminaux. Ferme un onglet pour en ouvrir un autre.';return;}
   const number=++nextTerminal,id='terminal-session-'+number;
   const pane=el('div','terminal-pane');pane.id=id;pane.setAttribute('role','tabpanel');
@@ -173,6 +173,7 @@ function openTerminal(item){
     const msg=JSON.parse(e.data);
     if(msg.type==='ready'){
       setSessionStatus(session,'Connecté · '+(msg.username||item.username||'root'),true);
+      if(initialCommand){ws.send(JSON.stringify({type:'input',data:initialCommand+'\r'}));initialCommand=null;}
       if(activeTerminal===id&&!$('terminal').hidden){resizeTerminal();if(active==='terminal')term.focus();}
     }
     if(msg.type==='error'){session.error=msg.message;setSessionStatus(session,msg.message);term.writeln('\r\n'+msg.message);}

@@ -9,6 +9,8 @@ import { loadAdmin, verifyPassword, session, currentSession, cookie, sameOrigin,
 import { createEnvironments } from './environments.mjs';
 import { createSshManager } from './ssh.mjs';
 import { createSharedFiles, createSharedMounts } from './shared.mjs';
+import { createAiAccounts } from './ai-accounts.mjs';
+import { createClaudeAccounts } from './claude-accounts.mjs';
 import { pipeline } from 'node:stream/promises';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -26,6 +28,8 @@ const shared = await createSharedFiles(dataDir,process.env.POWERPILOT_HOST_DIR);
 const environments = createEnvironments(new Docker(process.env.POWERPILOT_TEST_DOCKER_PORT ? {host:'127.0.0.1',port:Number(process.env.POWERPILOT_TEST_DOCKER_PORT),protocol:'http'} : {socketPath:'/var/run/docker.sock'}),{sharedPath:shared.hostPath});
 const ssh = await createSshManager(dataDir,require('ssh2'),{hostAddress:process.env.POWERPILOT_HOST_SSH_HOST||'host.docker.internal'});
 const sharedMounts=await createSharedMounts(dataDir,ssh,{port:Number(process.env.POWERPILOT_SHARE_PORT||2222),scriptsDir:here});
+const ai=await createAiAccounts(dataDir);
+const claude=createClaudeAccounts(environments,ssh);
 const wss = new WebSocketServer({noServer:true,maxPayload:65536,perMessageDeflate:false});
 const revoked = new Map();
 const sessions = req => {
@@ -125,6 +129,12 @@ const server = http.createServer(async (req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname;
     if (req.method === 'GET' && path === '/api/health') return json(res, 200, { status: 'ok', version });
     if (!transport(req)) return json(res,403,{error:'HTTPS ou tunnel SSH requis'});
+    if(req.method==='GET'&&path==='/auth/callback'){
+      if(req.headers['x-forwarded-proto']||!/^127\.0\.0\.1:\d+$/.test(req.headers.host||''))return json(res,403,{error:'Retour OAuth local uniquement'});
+      const ok=await ai.callback(new URL(req.url,'http://localhost').searchParams,req.headers.host);
+      res.writeHead(200,{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"});
+      return res.end('<!doctype html><html lang="fr"><meta charset="utf-8"><title>PowerPilot AI</title><h1>'+ (ok?'Connexion terminée':'Connexion non terminée')+'</h1><p>Ferme cet onglet et retourne dans PowerPilot AI.</p></html>');
+    }
     if(req.method==='GET'&&path==='/assets/brand.png'){
       res.writeHead(200,{...headers,'Content-Type':'image/png'});return res.end(await readFile(resolve(here,'public/brand.png')));
     }
@@ -146,11 +156,12 @@ const server = http.createServer(async (req, res) => {
     if(!['GET','HEAD'].includes(req.method)&&!sameOrigin(req))return json(res,403,{error:'Origine non autorisée'});
     if(req.method==='POST'&&path==='/api/logout') {
       revoked.set(own.token,own.expires);
+      ai.cancelOwner(own.token);
       for(const ws of wss.clients)if(ws.sessionToken===own.token)ws.terminate();
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js'].includes(path)){
+    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js'].includes(path)){
       res.writeHead(200,{...headers,'Content-Type':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
@@ -158,6 +169,26 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200,{...headers,'Content-Type':type});return res.end(await readFile(resolve(deps,'node_modules',file)));
     }
     const query=new URL(req.url,'http://localhost').searchParams;
+    if(path.startsWith('/api/ai/')){
+      if(req.method==='POST'&&!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
+      if(path==='/api/ai/accounts'&&req.method==='GET')return json(res,200,{accounts:ai.list(),sshPort:Number(process.env.POWERPILOT_PORT||8085)});
+      if(path==='/api/ai/login'&&req.method==='POST')return json(res,200,ai.begin(await readJson(req),own.token));
+      const login=/^\/api\/ai\/login\/([a-f0-9-]{36})(\/cancel)?$/.exec(path);
+      if(login&&req.method==='GET'&&!login[2])return json(res,200,ai.status(login[1],own.token));
+      if(login&&req.method==='POST'&&login[2])return json(res,200,ai.cancel(login[1],own.token));
+      const account=/^\/api\/ai\/accounts\/([a-f0-9-]{36})\/(models|rename|logout|remove|test)$/.exec(path);
+      if(account){
+        const [_,id,action]=account;
+        if(action==='models'&&req.method==='GET')return json(res,200,await ai.models(id));
+        if(action!=='models'&&req.method==='POST'){
+          const body=await readJson(req);
+          return json(res,200,await ai[action](id,action==='test'?body.model:body));
+        }
+      }
+      const target=/^\/api\/ai\/claude\/([a-f0-9]{64}|ssh-[a-f0-9]{32})\/(status|test|logout)$/.exec(path);
+      if(target&&((target[2]==='status'&&req.method==='GET')||(target[2]!=='status'&&req.method==='POST')))return json(res,200,await claude[target[2]](target[1]));
+      return json(res,404,{error:'Action IA introuvable'});
+    }
     if(path==='/api/shared'&&req.method==='GET')return json(res,200,{...await shared.list(query.get('folder')||''),...await sharedHostInfo()});
     if(path==='/api/shared/download'&&req.method==='GET'){
       const file=await shared.download(query.get('path'));

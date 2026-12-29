@@ -12,6 +12,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 8080
+      POWERPILOT_PORT: "${POWERPILOT_PORT:-8085}"
       DATA_DIR: /data
       POWERPILOT_HOST_DIR: "${POWERPILOT_HOST_DIR:-${PWD}}"
       POWERPILOT_SHARE_PORT: "${POWERPILOT_SHARE_PORT:-2222}"

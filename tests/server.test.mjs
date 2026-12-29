@@ -41,6 +41,8 @@ test('interface, API système et persistance après redémarrage', async () => {
     assert.equal(icon.headers.get('content-type'),'image/png');
     assert.equal(Buffer.from(await icon.arrayBuffer()).subarray(0,8).toString('hex'),'89504e470d0a1a0a');
     assert.equal((await fetch(base+'/api/system')).status,401);
+    assert.equal((await fetch(base+'/api/ai/accounts')).status,401);
+    assert.equal((await fetch(base+'/auth/callback?state=invalid')).status,400);
     assert.equal((await fetch(base+'/api/environments')).status,401);
     assert.equal((await fetch(base+'/assets/xterm.js')).status,401);
     const login=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password})});
@@ -59,6 +61,17 @@ test('interface, API système et persistance après redémarrage', async () => {
     const environments=desktop.split('<section class="window" id="environments"')[1].split('</section>')[0];
     assert.match(environments,/id="envPanelShare"/);
     assert.match(environments,/id="sharedAddress"/);
+    assert.match(desktop,/id="aiAccounts"/);
+    assert.equal((await request(base+'/assets/ai.js')).status,200);
+    assert.deepEqual((await (await request(base+'/api/ai/accounts')).json()).accounts,[]);
+    const aiLogin=await (await request(base+'/api/ai/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({label:'Test',port})})).json();
+    assert.match(aiLogin.url,/^https:\/\/auth\.openai\.com\//);
+    const aiState=new URL(aiLogin.url).searchParams.get('state');
+    const callback=base+'/auth/callback?error=access_denied&state='+aiState;
+    assert.equal((await fetch(callback,{headers:{'x-forwarded-proto':'https'}})).status,403);
+    assert.equal((await fetch(callback)).status,200);
+    assert.equal((await (await request(base+'/api/ai/login/'+aiLogin.attemptId)).json()).status,'error');
+    assert.equal((await request(base+'/api/ai/login/'+aiLogin.attemptId+'/cancel',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,200);
     assert.equal((await request(base+'/assets/shared.js')).status,200);
     assert.equal((await request(base+'/assets/mounts.js')).status,200);
     assert.equal((await request(base+'/assets/xterm.js')).status,200);

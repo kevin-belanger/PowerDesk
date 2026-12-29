@@ -1,3 +1,4 @@
+import { PassThrough } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 export const LABEL = 'io.powerpilot.environment';
 const NAME = 'io.powerpilot.name';
@@ -57,6 +58,27 @@ export function createEnvironments(docker,{sharedPath}={}) {
       else if(action==='delete') {if(info.State.Running)throw fail(409,'Arrête cet environnement avant de le supprimer');await container.remove({v:true});}
       else throw fail(400,'Action invalide');
       return {ok:true};
+    },
+    async command(id,command,{timeout=30000}={}) {
+      const {container,info}=await owned(id);
+      if(!info.State.Running)throw fail(409,'Environnement arrêté');
+      const exec=await container.exec({AttachStdout:true,AttachStderr:true,Tty:false,User:'0:0',Cmd:['/bin/sh','-c',command]});
+      const stream=await exec.start({hijack:true,stdin:false,Tty:false});
+      const output=new PassThrough(),errors=new PassThrough();
+      let stdout='';
+      output.on('data',chunk=>{stdout=(stdout+chunk).slice(-16000);});
+      errors.resume();
+      await new Promise((resolve,reject)=>{
+        let done=false;
+        const finish=err=>{if(done)return;done=true;clearTimeout(timer);err?reject(err):resolve();};
+        const timer=setTimeout(()=>{finish(fail(504,'Délai de commande dépassé'));stream.destroy();},timeout);
+        stream.once('error',()=>finish(fail(502,'Commande interrompue')));
+        stream.once('end',()=>finish());
+        stream.once('close',()=>finish());
+        docker.modem.demuxStream(stream,output,errors);
+      });
+      if((await exec.inspect()).ExitCode!==0)throw fail(422,'Échec de la commande dans cet environnement');
+      return stdout;
     },
     async terminal(id) {
       const {container,info}=await owned(id);

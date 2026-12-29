@@ -129,6 +129,38 @@ Utilise idéalement l’adresse privée ou VPN du serveur. Vérifie les règles 
 
 Le service SFTP, les données et les montages distants sont indépendants du serveur Web. Sauvegarde `data/shared`, `data/shared-control` et le volume de clé hôte. Le client SSHFS se reconnecte en cas de coupure temporaire ; un accès peut attendre ou échouer si le réseau est indisponible.
 
+## Comptes IA (0.7.0)
+
+L’application **Comptes IA** prépare les fournisseurs pour les futurs agents. Cette version permet de connecter et de tester un compte ; elle ne lance pas encore d’agents autonomes.
+
+### ChatGPT
+
+PowerPilot AI utilise le flux officiel [Sign in with ChatGPT pour outils open source et autohébergés](https://developers.openai.com/siwc/token-sharing-open-source). Les modèles admissibles utilisent le quota ou les crédits ChatGPT de l’utilisateur, selon son autorisation et les limites de son compte. Aucun accès aux conversations ChatGPT existantes n’est donné. Cette intégration ne constitue pas une clé API OpenAI classique. Pour une offre commerciale ou hébergée pour des tiers, consulte les conditions et le formulaire d’intérêt OpenAI.
+
+1. Si PowerPilot AI est déjà ouvert à l’adresse HTTP 127.0.0.1 via SSH, le port local actuel est proposé. Sinon, depuis ton ordinateur, laisse ouvert un tunnel de retour OAuth (remplace le port serveur si personnalisé) :
+
+   ```sh
+   ssh -N -L 1455:127.0.0.1:8085 utilisateur@IP_DU_VPS
+   ```
+
+2. Dans **Comptes IA → ChatGPT**, choisis un nom, vérifie le port local et prépare la connexion.
+3. Clique sur **Continuer avec ChatGPT**. Termine la connexion sur le site officiel. Le navigateur revient à l’adresse locale via le tunnel ; retourne dans PowerPilot AI.
+4. Charge les modèles, choisis-en un et clique sur **Tester (quota)**. La requête est envoyée seulement à ta demande. Tu peux gérer l’utilisation sur [ChatGPT](https://chatgpt.com/settings/usage).
+5. Tu peux renommer, reconnecter, déconnecter ou retirer les comptes. Si la révocation distante échoue, les jetons locaux sont quand même effacés ; vérifie les autorisations dans ChatGPT.
+
+Les jetons sont conservés dans `data/ai/accounts.enc`, chiffrés avec AES-256-GCM, et la clé dans `data/ai/master.key` (permissions 0600). Ces fichiers ne sont jamais copiés dans `/shared`. Sauvegarde-les ensemble et protège-les ; l’accès aux deux permet de déchiffrer le coffre. L’autorisation n’est pas partagée avec les autres environnements.
+
+### Claude Code
+
+Dans **Comptes IA → Claude Code**, choisis un environnement démarré ou une connexion SSH configurée. PowerPilot AI vérifie l’état d’authentification de la [CLI officielle Claude Code](https://code.claude.com/docs/en/cli-reference).
+
+- **Installer dans le terminal** lance l’installateur officiel dans l’environnement choisi. Bash, curl, accès Internet et suffisamment de mémoire sont nécessaires.
+- **Connexion Claude Code** lance `claude auth login` dans son terminal. Suis la procédure proposée par Claude Code ; tous ses modes d’authentification restent accessibles.
+- Reviens dans Comptes IA et actualise l’état. **Tester (quota)** est disponible si la CLI indique une connexion à claude.ai. Le test utilise le mode de diagnostic natif, sans outils intégrés, et refuse les identifiants API externes connus. Les limites et éventuelles options de consommation supplémentaire restent celles de ton compte Claude.
+- La session appartient à l’utilisateur Linux de cet environnement. Elle persiste tant que son dossier personnel est conservé. Il faut connecter séparément chaque environnement qui utilisera Claude Code.
+
+PowerPilot AI n’extrait pas et ne réutilise pas les jetons privés de Claude Code. Les fournisseurs API à facturation distincte et l’affectation des comptes aux agents seront intégrés séparément.
+
 ## Mise à jour
 
 ### Depuis l’interface (0.5.0 et suivantes)
