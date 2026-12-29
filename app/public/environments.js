@@ -33,7 +33,7 @@ async function loadEnvironments(){
         if(item.state==='unconfigured')controls.append(commandButton('Configurer',()=>configureHostEnvironment(item),true));
         else controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Réinitialiser',()=>removeRemoteEnvironment(item)));
       }else if(item.kind==='ssh'){
-        controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Retirer',()=>removeRemoteEnvironment(item)));
+        controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Partage',()=>{setSshMode('share');$('envPanelShare').scrollIntoView({block:'nearest'});}),commandButton('Retirer',()=>removeRemoteEnvironment(item)));
       }else if(item.state==='running'){
         controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Arrêter',()=>changeEnvironment(item,'stop')));
       }else{

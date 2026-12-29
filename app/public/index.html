@@ -20,8 +20,65 @@
 .env-modes{display:flex;gap:5px;flex-wrap:wrap;margin:12px 0 16px;padding:4px;background:#0e1925;border:1px solid #2a3c4b;border-radius:8px}.env-modes button{background:transparent;border:0;border-radius:5px;padding:9px 11px;color:var(--muted);font-size:12px;font-weight:600}.env-modes button.selected{color:#c5f0e7;background:#234b4a}.env-panel[hidden],.ssh-field[hidden],.ssh-trust[hidden],.ssh-export[hidden]{display:none}.ssh-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.ssh-form label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}.ssh-form input,.ssh-form select,.ssh-form textarea,.ssh-export input{font:inherit;color:var(--fg);background:#0e1925;border:1px solid #324758;border-radius:7px;padding:9px;min-width:0;width:100%}.ssh-form textarea{min-height:95px;resize:vertical;font-family:ui-monospace,monospace}.ssh-form .wide{grid-column:1/-1}.ssh-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.ssh-trust{border:1px solid #385064;border-radius:8px;padding:12px;background:#152230;display:grid;gap:8px}.ssh-trust code,.key-fingerprint{overflow-wrap:anywhere;font-family:ui-monospace,monospace;font-size:11px}.ssh-trust .ssh-check{flex-direction:row;align-items:flex-start;gap:8px;color:var(--fg)}.ssh-check input[type=checkbox]{width:auto;margin:3px 0}.ssh-key-card{display:grid;gap:8px;border:1px solid #2a3c4b;border-radius:8px;background:#192735;padding:12px;margin-bottom:9px}.ssh-key-card .key-fingerprint{color:var(--muted)}.ssh-key-card .ssh-actions{justify-content:flex-start}.ssh-export{border:1px solid #896338;background:#30271c;border-radius:8px;padding:12px;margin:10px 0;display:grid;gap:9px}.ssh-status{font-size:12px;color:var(--muted);margin:9px 0}.ssh-status.error{color:#ffb6a8}.ssh-status.success{color:#85e3b5}.ssh-key-card strong{overflow-wrap:anywhere}@media(max-width:520px){.ssh-form{grid-template-columns:1fr}.ssh-form .wide{grid-column:auto}}
 .host-environment{border-color:#376b65;background:#192e37}.host-environment .env-info strong{color:#c5f0e7}
 
-.shared-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:12px 0}.shared-path{flex:1;min-width:120px;overflow-wrap:anywhere;background:#0e1925;border:1px solid #324758;border-radius:7px;padding:8px;font-family:monospace;color:#c5f0e7}.shared-files{border:1px solid #324758;border-radius:8px;overflow:hidden}.shared-row{display:flex;align-items:center;gap:10px;padding:10px 12px;min-width:0;border-bottom:1px solid #2a3c4b}.shared-row:last-child{border:0}.shared-row:hover{background:#1c2e3c}.shared-name{flex:1;min-width:0;overflow-wrap:anywhere;background:none;border:0;text-align:left;color:inherit;font:inherit}.shared-name:enabled:hover{color:#a0e7d5}.shared-size{font-size:11px;color:var(--muted);white-space:nowrap}.shared-row .button{padding:5px 8px}.shared-mounts{margin-top:21px}.shared-host-path{font-size:11px;overflow-wrap:anywhere;margin:5px 0 12px}.shared-form{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:10px 0}.shared-form label{display:grid;gap:5px;font-size:12px;color:var(--muted)}.shared-form input{font:inherit;background:#0e1925;color:var(--fg);border:1px solid #324758;border-radius:7px;padding:8px;min-width:0}.shared-form label:first-child{flex:1}.shared-form input[type=number]{width:85px}.shared-mounts .env-row{padding:10px}.shortcut[data-open=shared] .app-icon{background:linear-gradient(145deg,#77613c,#49391f);color:#ffe1a3}.shortcuts{max-height:calc(100% - 86px);overflow-y:auto;flex-wrap:nowrap;align-content:flex-start}
-@media(max-width:700px){.shared-row{flex-wrap:wrap}.shared-name{min-width:55%}.shared-row .button{font-size:11px}.shortcuts{max-height:none;overflow:visible;flex-wrap:wrap}.shortcut{width:63px}}
+/* Explorateur de fichiers */
+.shared-window-content{display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden}
+.explorer-nav,.explorer-actions{display:flex;align-items:center;gap:5px;padding:9px 12px;background:#162432;border-bottom:1px solid #2a3c4b;flex-wrap:wrap}
+.explorer-actions{padding:7px 12px;background:#131e2b}
+.explorer-nav .button,.explorer-actions .button{padding:6px 9px;white-space:nowrap}
+.explorer-nav .nav-icon{font-size:17px;line-height:1;min-width:32px}
+.explorer-path{display:flex;align-items:center;flex:1;min-width:115px;overflow:auto;white-space:nowrap;background:#0e1925;border:1px solid #324758;border-radius:6px;padding:3px 7px;gap:4px}
+.explorer-path button{border:0;background:none;flex:none;color:#b9cece;padding:4px 5px;font-size:12px;border-radius:4px}
+.explorer-path button:hover{background:#234b4a;color:#fff}
+.explorer-path span{color:var(--muted)}
+.explorer-search{margin-left:auto;flex:0 1 170px;min-width:100px;display:flex}
+.explorer-search input{width:100%;min-width:0;padding:7px 9px;background:#0e1925;color:var(--fg);border:1px solid #324758;border-radius:6px;font-size:12px}
+.explorer-body{display:flex;min-height:0;flex:1;overflow:hidden}
+.explorer-sidebar{width:188px;flex:0 0 188px;min-height:0;overflow:auto;border-right:1px solid #2a3c4b;background:#111c28;padding:12px 7px}
+.explorer-sidebar .tree-label{display:block;font-weight:600;font-size:11px;color:#8fa6bb;margin:2px 9px 10px}
+.tree-row{display:flex;align-items:center;gap:2px;border-radius:5px;min-width:max-content;padding:3px 3px}
+.tree-row.current{background:#234b4a;color:#d4f6ec}
+.tree-row:hover:not(.current){background:#1c2e3c}
+.tree-toggle,.tree-open{border:0;background:none;color:inherit;padding:3px 4px;font-size:12px;white-space:nowrap}
+.tree-toggle{width:17px;color:#90a7ba;flex:none}
+.tree-open{display:flex;align-items:center;gap:7px;max-width:260px}
+.tree-open span:last-child{overflow:hidden;text-overflow:ellipsis}
+.explorer-main{flex:1;min-width:0;min-height:0;overflow:auto;position:relative;background:#131e2b}
+.explorer-main.drag-target{outline:2px dashed var(--accent);outline-offset:-4px;background:#153533}
+.explorer-table{border-collapse:collapse;width:100%;table-layout:fixed;min-width:460px;font-size:12px}
+.explorer-table th{position:sticky;top:0;background:#1a2938;z-index:1;text-align:left;color:#9fb4c6;font-size:11px;font-weight:600;border-bottom:1px solid #35495b;padding:0}
+.explorer-table th button{border:0;background:none;color:inherit;padding:10px;display:block;width:100%;text-align:left;font-size:inherit}
+.explorer-table td{padding:8px 10px;border-bottom:1px solid #253645;color:#b3c6d6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.explorer-table td:first-child{color:var(--fg)}
+.explorer-table tr.file-row{cursor:default;outline:none}
+.explorer-table tr.file-row:hover{background:#1b2d3a}
+.explorer-table tr.file-row.selected{background:#234b4a;box-shadow:inset 3px 0 var(--accent)}
+.explorer-table tr.file-row.cut{opacity:.55}
+.explorer-table tr.file-row:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
+.file-label{display:flex;align-items:center;gap:9px;min-width:0}
+.file-label span:last-child{overflow:hidden;text-overflow:ellipsis}
+.file-glyph{display:inline-block;flex:none;width:15px;height:19px;background:#acc1d3;border:1px solid #d1dfeb;border-radius:2px;position:relative}
+.file-glyph:not(.folder):not(.other)::after{content:"";position:absolute;right:-1px;top:-1px;width:6px;height:6px;background:#5a7890;border-radius:0 0 0 2px}
+.file-glyph.folder{width:19px;height:13px;background:#d6ac64;border:1px solid #e2bf83;border-radius:2px;margin-top:3px}
+.file-glyph.folder::before{content:"";position:absolute;left:0;top:-5px;width:8px;height:4px;background:#bd914c;border-radius:2px 2px 0 0}
+.file-glyph.other{background:#586f82;border-color:#718b9e}
+.explorer-empty{padding:52px 16px;text-align:center;display:grid;gap:9px;justify-items:center}
+.explorer-empty .file-glyph.folder{transform:scale(2.1);margin:6px 0 12px;opacity:.75}
+.explorer-status{padding:8px 12px;border-top:1px solid #2a3c4b;background:#152230;display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);min-height:32px}
+.explorer-status .ssh-status{margin:0;font-size:11px;flex:1;overflow-wrap:anywhere}
+.explorer-menu{position:absolute;z-index:5;background:#1a2938;border:1px solid #385064;border-radius:8px;box-shadow:0 10px 28px #0008;min-width:160px;padding:5px}
+.explorer-menu[hidden],.explorer-empty[hidden]{display:none}
+.explorer-menu button{display:block;width:100%;text-align:left;color:var(--fg);background:none;border:0;border-radius:4px;padding:7px 10px;font-size:12px}
+.explorer-menu button:hover:not(:disabled){background:#234b4a}
+.shared-host-path{font-size:12px;overflow-wrap:anywhere;margin:5px 0 12px}
+.shared-form{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:12px 0}
+.shared-form label{display:grid;gap:5px;font-size:12px;color:var(--muted)}
+.shared-form input{font:inherit;background:#0e1925;color:var(--fg);border:1px solid #324758;border-radius:7px;padding:8px;min-width:0}
+.shared-form label:first-child{flex:1}
+.shared-form input[type=number]{width:85px}
+.shared-mounts .env-row{padding:10px}
+.shortcut[data-open=shared] .app-icon{background:linear-gradient(145deg,#77613c,#49391f);color:#ffe1a3}
+.shortcuts{max-height:calc(100% - 86px);overflow-y:auto;flex-wrap:nowrap;align-content:flex-start}
+@media(max-width:700px){.explorer-sidebar{display:none}.explorer-nav,.explorer-actions{padding:6px;gap:4px}.explorer-actions .button{font-size:11px;padding:5px 6px}.explorer-search{flex:1 1 110px}.shortcuts{max-height:none;overflow:visible;flex-wrap:wrap}.shortcut{width:63px}}
 @media(max-width:1050px){.dock-button .dock-label{display:none}}
 </style>
 </head>
@@ -81,6 +138,7 @@
         <button type="button" class="selected" data-env-mode="local" aria-pressed="true">Conteneur local</button>
         <button type="button" data-env-mode="remote" aria-pressed="false">Connexion SSH</button>
         <button type="button" data-env-mode="keys" aria-pressed="false">Clés SSH</button>
+        <button type="button" data-env-mode="share" aria-pressed="false">Dossier partagé</button>
       </div>
       <div class="env-panel" id="envPanelLocal"><h2>Nouveau conteneur</h2>
       <form class="env-form" id="envCreate">
@@ -137,27 +195,52 @@
         </form>
         <p class="ssh-status" id="sshKeyStatus" role="status"></p>
       </div>
-    </div>
-  </section>
-  <section class="window" id="shared" hidden style="left:140px;top:76px;width:760px;height:580px" aria-label="Fichiers partagés">
-    <div class="titlebar"><div class="window-title"><span>▰</span>Fichiers partagés</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
-    <div class="content">
-      <div class="hero"><div><h1>Fichiers partagés</h1><p>Un dossier commun à tous tes environnements.</p></div><button class="button secondary" id="sharedRefresh">Actualiser</button></div>
-      <div class="shared-toolbar">
-        <button class="button secondary" id="sharedUp">↑ Parent</button><span class="shared-path" id="sharedPath">/shared</span>
-        <button class="button secondary" id="sharedMkdir">Nouveau dossier</button>
-        <button class="button" id="sharedUpload">Téléverser</button><input id="sharedInput" type="file" multiple hidden>
-      </div>
-      <p id="sharedHostPath" class="shared-host-path"></p>
-      <div class="shared-files" id="sharedList"></div>
-      <p class="ssh-status" id="sharedStatus" role="status"></p>
-      <div class="shared-mounts">
+      <div class="env-panel shared-mounts" id="envPanelShare" hidden>
+        <div class="section"><h2>Partage local · /shared</h2><button class="button secondary" id="sharedOpenExplorer">Ouvrir les fichiers</button></div>
+        <p id="sharedHostPath" class="shared-host-path">Machine hôte : chargement…</p>
+        <p style="font-size:12px;margin-bottom:22px">Le dossier partagé est monté automatiquement dans les nouveaux conteneurs Docker.</p>
         <div class="section"><h2>Montages distants (SSHFS)</h2><small id="sharedSftpStatus"></small></div>
-        <p>Les machines distantes doivent joindre ce serveur sur son port SFTP. Installation et montage via root ou sudo sans mot de passe, sur Linux avec systemd.</p>
+        <p style="font-size:12px">Les machines distantes doivent joindre le serveur SFTP. Linux avec systemd et root ou sudo sans mot de passe requis.</p>
         <div class="shared-form"><label>Adresse joignable du serveur PowerPilot AI<input id="sharedAddress" placeholder="IP ou nom DNS"></label><label>Port<input id="sharedPort" type="number" min="1" max="65535" value="2222"></label></div>
         <div id="sharedRemotes"></div><p id="sharedMountStatus" class="ssh-status" role="status"></p>
       </div>
     </div>
+  </section>
+  <section class="window" id="shared" hidden style="left:140px;top:76px;width:min(calc(100% - 158px),960px);height:590px" aria-label="Fichiers partagés">
+    <div class="titlebar"><div class="window-title"><span>▰</span>Fichiers partagés</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
+    <div class="shared-window-content">
+      <div class="explorer-nav">
+        <button class="button secondary nav-icon" id="sharedBack" title="Précédent" aria-label="Précédent">←</button>
+        <button class="button secondary nav-icon" id="sharedForward" title="Suivant" aria-label="Suivant">→</button>
+        <button class="button secondary nav-icon" id="sharedUp" title="Dossier parent" aria-label="Dossier parent">↑</button>
+        <button class="button secondary nav-icon" id="sharedRefresh" title="Actualiser" aria-label="Actualiser">↻</button>
+        <nav class="explorer-path" id="sharedPath" aria-label="Emplacement"></nav>
+        <label class="explorer-search"><input id="sharedSearch" type="search" aria-label="Rechercher dans ce dossier" placeholder="Rechercher…"></label>
+      </div>
+      <div class="explorer-actions" aria-label="Actions sur les fichiers">
+        <button class="button" id="sharedMkdir">+ Dossier</button>
+        <button class="button" id="sharedUpload">↑ Téléverser</button><input id="sharedInput" type="file" multiple hidden>
+        <button class="button secondary" id="sharedDownload">↓ Télécharger</button>
+        <button class="button secondary" id="sharedCopy">Copier</button>
+        <button class="button secondary" id="sharedCut">Couper</button>
+        <button class="button secondary" id="sharedPaste">Coller</button>
+        <button class="button secondary" id="sharedRename">Renommer</button>
+        <button class="button secondary" id="sharedDelete">Supprimer</button>
+      </div>
+      <div class="explorer-body">
+        <aside class="explorer-sidebar" aria-label="Arborescence"><span class="tree-label">DOSSIERS</span><div id="sharedTree"></div></aside>
+        <div class="explorer-main" id="sharedSurface">
+          <table class="explorer-table" aria-label="Contenu du dossier">
+            <colgroup><col style="width:46%"><col style="width:15%"><col style="width:14%"><col style="width:25%"></colgroup>
+            <thead><tr><th><button data-file-sort="name">Nom</button></th><th><button data-file-sort="type">Type</button></th><th><button data-file-sort="size">Taille</button></th><th><button data-file-sort="modified">Date de modification</button></th></tr></thead>
+            <tbody id="sharedList"></tbody>
+          </table>
+          <div class="explorer-empty" id="sharedEmpty" hidden><span class="file-glyph folder"></span><strong id="sharedEmptyTitle">Ce dossier est vide</strong><p id="sharedEmptyDescription">Dépose des fichiers ici ou téléverse-les.</p></div>
+        </div>
+      </div>
+      <div class="explorer-status"><p class="ssh-status" id="sharedStatus" role="status"></p><span id="sharedClipboard"></span></div>
+    </div>
+    <div class="explorer-menu" id="sharedMenu" role="menu" hidden></div>
   </section>
   <section class="window" id="terminal" hidden style="left:205px;top:95px;width:760px;height:480px" aria-label="Terminal">
     <div class="titlebar"><div class="window-title"><span>›_</span>Terminal<span id="terminalName" style="color:inherit;font-size:12px"></span></div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
@@ -182,7 +265,7 @@ let z=10, active='system', noteLoaded=false, noteDirty=false;
 const updateDock=()=>document.querySelectorAll('.dock-button[data-open]').forEach(b=>{b.classList.toggle('active',active===b.dataset.open);b.classList.toggle('open',openApps.has(b.dataset.open))});
 function focus(w){wins.forEach(v=>v.classList.toggle('focused',v===w));w.style.zIndex=++z;active=w.id;updateDock()}
 function focusNext(){const remaining=wins.filter(w=>!w.hidden).sort((a,b)=>Number(b.style.zIndex||0)-Number(a.style.zIndex||0));if(remaining.length)focus(remaining[0]);else{active=null;updateDock()}}
-function openApp(id){const w=$(id);w.hidden=false;openApps.add(id);focus(w);if(id==='note'&&!noteLoaded)loadNote();if(id==='updates')refreshUpdate();if(id==='environments')loadEnvironments();if(id==='shared')loadShared();if(id==='terminal')requestAnimationFrame(()=>{resizeTerminal();if(active==='terminal'&&!w.hidden)currentSession()?.term.focus()})}
+function openApp(id){const w=$(id);w.hidden=false;openApps.add(id);focus(w);if(id==='note'&&!noteLoaded)loadNote();if(id==='updates')refreshUpdate();if(id==='environments'){loadEnvironments();if(sshMode==='share')loadSharedMounts()}if(id==='shared')loadShared();if(id==='terminal')requestAnimationFrame(()=>{resizeTerminal();if(active==='terminal'&&!w.hidden)currentSession()?.term.focus()})}
 document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openApp(b.dataset.open)));
 wins.forEach(w=>{
  w.addEventListener('pointerdown',()=>focus(w));
@@ -267,4 +350,5 @@ updateDock();
 <script src="/assets/environments.js"></script>
 <script src="/assets/ssh.js"></script>
 <script src="/assets/shared.js"></script>
+<script src="/assets/mounts.js"></script>
 </body></html>

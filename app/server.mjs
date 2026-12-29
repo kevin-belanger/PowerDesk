@@ -116,6 +116,10 @@ async function html(res,file) {
   res.writeHead(200,{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});
   res.end(content);
 }
+async function sharedHostInfo(){
+  const alias=await readFile(resolve(dataDir,'host-share.json'),'utf8').then(JSON.parse).catch(()=>null);
+  return {hostPath:shared.hostPath,hostAlias:alias?.target===shared.hostPath?alias.state:null};
+}
 const server = http.createServer(async (req, res) => {
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
@@ -146,7 +150,7 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js'].includes(path)){
+    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js'].includes(path)){
       res.writeHead(200,{...headers,'Content-Type':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
@@ -154,11 +158,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200,{...headers,'Content-Type':type});return res.end(await readFile(resolve(deps,'node_modules',file)));
     }
     const query=new URL(req.url,'http://localhost').searchParams;
-    if(path==='/api/shared'&&req.method==='GET'){
-      const alias=await readFile(resolve(dataDir,'host-share.json'),'utf8').then(JSON.parse).catch(()=>null);
-      const hostAlias=alias?.target===shared.hostPath?alias.state:null;
-      return json(res,200,{...await shared.list(query.get('folder')||''),hostPath:shared.hostPath,hostAlias});
-    }
+    if(path==='/api/shared'&&req.method==='GET')return json(res,200,{...await shared.list(query.get('folder')||''),...await sharedHostInfo()});
     if(path==='/api/shared/download'&&req.method==='GET'){
       const file=await shared.download(query.get('path'));
       res.writeHead(200,{...headers,'Content-Type':'application/octet-stream','Content-Length':file.size,'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(file.name).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16))});
@@ -175,9 +175,10 @@ const server = http.createServer(async (req, res) => {
       if(body.action==='mkdir')return json(res,201,await shared.mkdir(body.folder,body.name));
       if(body.action==='rename')return json(res,200,await shared.rename(body.path,body.name));
       if(body.action==='delete')return json(res,200,await shared.delete(body.path));
+      if(['copy','move'].includes(body.action))return json(res,200,await shared.transfer(body.path,body.folder,body.action));
       return json(res,400,{error:'Action invalide'});
     }
-    if(path==='/api/shared/mounts'&&req.method==='GET')return json(res,200,await sharedMounts.status());
+    if(path==='/api/shared/mounts'&&req.method==='GET')return json(res,200,{...await sharedMounts.status(),...await sharedHostInfo()});
     const mountAction=/^\/api\/shared\/mounts\/(ssh-[a-f0-9]{32})\/(mount|unmount|check)$/.exec(path);
     if(mountAction&&req.method==='POST'){
       if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
@@ -216,7 +217,7 @@ const server = http.createServer(async (req, res) => {
       if(path==='/api/remote-environments/probe')return json(res,200,await ssh.probe(body));
       if(path==='/api/remote-environments')return json(res,201,await ssh.createRemote(body));
       if(remoteAction){
-        if(sharedMounts.has(remoteAction[1]))return json(res,409,{error:'Désactive d’abord le montage partagé dans Fichiers partagés.'});
+        if(sharedMounts.has(remoteAction[1]))return json(res,409,{error:'Désactive d’abord le montage dans Environnements → Dossier partagé.'});
         const result=await ssh.deleteRemote(remoteAction[1]);
         for(const ws of wss.clients)if(ws.environmentId===remoteAction[1])ws.terminate();
         return json(res,200,result);

@@ -19,7 +19,7 @@ test('onglets indépendants et raccourcis du terminal dans Chromium', {skip:!chr
   const containers=[first,second],connections=[];
   const staticPaths={
     '/':'app/public/index.html','/assets/environments.js':'app/public/environments.js','/assets/ssh.js':'app/public/ssh.js',
-    '/assets/brand.png':'app/public/brand.png','/assets/shared.js':'app/public/shared.js',
+    '/assets/brand.png':'app/public/brand.png','/assets/shared.js':'app/public/shared.js','/assets/mounts.js':'app/public/mounts.js',
     '/assets/xterm.js':'app/node_modules/@xterm/xterm/lib/xterm.js',
     '/assets/xterm.css':'app/node_modules/@xterm/xterm/css/xterm.css',
     '/assets/addon-fit.js':'app/node_modules/@xterm/addon-fit/lib/addon-fit.js'

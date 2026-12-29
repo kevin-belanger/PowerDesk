@@ -7,15 +7,17 @@ function setSshMode(mode,target='remote'){
   }
   if(mode==='remote')applyRemoteTarget();
   sshMode=mode;
-  for(const [key,panel] of [['local','envPanelLocal'],['remote','envPanelRemote'],['keys','envPanelKeys']])$(panel).hidden=key!==mode;
+  for(const [key,panel] of [['local','envPanelLocal'],['remote','envPanelRemote'],['keys','envPanelKeys'],['share','envPanelShare']])$(panel).hidden=key!==mode;
   document.querySelectorAll('[data-env-mode]').forEach(b=>{const on=b.dataset.envMode===mode;b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on))});
-  if(mode!=='local')loadSshKeys();
+  $('envList').hidden=mode==='share';$('envStatus').hidden=mode==='share';
+  if(mode==='share')loadSharedMounts();
+  else if(mode!=='local')loadSshKeys();
 }
 document.querySelectorAll('[data-env-mode]').forEach(b=>b.addEventListener('click',()=>setSshMode(b.dataset.envMode)));
 $('sshGoKeys').addEventListener('click',()=>setSshMode('keys'));
 $('sshKeysShortcut').addEventListener('click',()=>setSshMode('keys'));
 $('desktop').querySelector('.shortcut[data-open=environments]:not(#sshKeysShortcut)').addEventListener('click',()=>setSshMode('local'));
-$('envRefresh').addEventListener('click',()=>{if(sshMode!=='local')loadSshKeys()});
+$('envRefresh').addEventListener('click',()=>{if(sshMode==='share')loadSharedMounts();else if(sshMode!=='local')loadSshKeys()});
 function filename(name,suffix){return (name.replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-+|-+$/g,'')||'powerpilot-ssh')+suffix}
 function downloadKey(name,content){
   const url=URL.createObjectURL(new Blob([content],{type:'application/octet-stream'}));

@@ -98,7 +98,7 @@ Cette version prend en charge les connexions directes par clé et mot de passe S
 
 ## Fichiers partagés (0.6.0)
 
-L’application **Fichiers partagés** permet de créer des dossiers, naviguer, téléverser plusieurs fichiers (1 Gio par fichier), télécharger, renommer et supprimer. Toutes les opérations concernent **le même dossier** `data/shared/` dans le répertoire d’installation. Les fichiers ne sont pas synchronisés ni copiés entre les environnements. Ne supprime pas le dossier partagé pour effacer un environnement : il est indépendant de celui-ci.
+L’application **Fichiers partagés** est un explorateur : arborescence, navigation par chemin, précédent/suivant, tri, recherche dans le dossier actif et sélection multiple. Crée des dossiers, téléverse plusieurs fichiers (1 Gio par fichier) par bouton ou glisser-déposer, télécharge, renomme, supprime, copie ou déplace des fichiers et dossiers. Double-clique sur un dossier pour l’ouvrir ; les raccourcis Ctrl+C, Ctrl+X et Ctrl+V agissent dans l’explorateur. Les opérations de copie et déplacement ne remplacent pas automatiquement les fichiers existants. Toutes les opérations concernent **le même dossier** `data/shared/` dans le répertoire d’installation. Les fichiers ne sont pas synchronisés ni copiés entre les environnements. Ne supprime pas le dossier partagé pour effacer un environnement : il est indépendant de celui-ci.
 
 - **Docker :** chaque nouvel environnement reçoit un bind mount en lecture-écriture à `/shared`. Le moteur reçoit le chemin absolu de l’hôte, indiqué dans l’application.
 - **Machine hôte :** à partir de 0.6.1, utilise aussi `/shared`, un lien symbolique vers le dossier partagé (habituellement `~/PowerPilotAI/data/shared`). L’installation et les mises à jour créent ce lien automatiquement via un conteneur Docker éphémère. Si `/shared` existe déjà et pointe ailleurs ou contient des données, il n’est jamais remplacé : l’application indique le chemin réel à utiliser.
@@ -107,6 +107,8 @@ L’application **Fichiers partagés** permet de créer des dossiers, naviguer, 
 Les nouveaux conteneurs utilisent le partage automatiquement. Aucun ancien conteneur n’est recréé ou migré. Les droits POSIX du dossier sont configurés pour permettre aux utilisateurs habituels du partage de travailler ensemble ; des permissions explicitement restrictives (par exemple 0600) peuvent toujours bloquer un accès. Les liens symboliques ne sont pas suivis dans l’explorateur Web. Les fichiers partagés sont communs à tous les environnements autorisés : évite d’y mettre des secrets privés.
 
 ### SSHFS
+
+La configuration du partage, le chemin de la machine hôte, le service SFTP et les actions de montage sont regroupés dans **Environnements → Dossier partagé** (depuis 0.6.2). L’application Fichiers partagés est réservée à la navigation dans les fichiers.
 
 Le service Compose `shared-sftp` fournit un serveur OpenSSH indépendant, limité à un compte SFTP `powerpilot-share` et au dossier partagé. Il ne modifie pas le SSH système de l’hôte. Seules les clés publiques des machines autorisées sont présentes dans `data/shared-control/` ; la clé hôte est conservée dans un volume Docker distinct, `shared_host_keys`. La clé privée de chaque montage est générée sur sa machine distante, jamais dans le trousseau de connexion administrateur.
 
@@ -120,7 +122,7 @@ POWERPILOT_SHARE_BIND=0.0.0.0
 Utilise idéalement l’adresse privée ou VPN du serveur. Vérifie les règles du routeur/pare-feu si les machines sont hors du réseau ; PowerPilot ne les modifie pas. Le service installe OpenSSH depuis les dépôts Alpine au premier démarrage de son conteneur.
 
 1. Ajoute une connexion SSH distante dans **Environnements**.
-2. Ouvre **Fichiers partagés**. Indique l'adresse IP ou DNS de PowerPilot joignable depuis la machine distante, ainsi que le port SFTP (2222 par défaut).
+2. Ouvre **Environnements → Dossier partagé**. Indique l'adresse IP ou DNS de PowerPilot joignable depuis la machine distante, ainsi que le port SFTP (2222 par défaut).
 3. Clique sur **Monter /shared**. Le compte distant doit être root ou disposer de sudo non interactif (`sudo -n`). Un Linux avec systemd, FUSE et un accès aux dépôts de logiciels est requis. SSHFS est installé si nécessaire sur Debian/Ubuntu, ou sur une distribution avec dnf proposant fuse-sshfs.
 4. Le montage utilise la clé hôte vérifiée à partir du service local, la clé dédiée du client, un montage systemd et un automount persistant. Le bouton **Tester** vérifie l'état du montage. Si `/shared` contient déjà des données ou un autre montage, PowerPilot refuse de l'écraser.
 5. **Désactiver** révoque la clé pour les nouvelles connexions et retire le montage. Si la machine distante est inaccessible, la clé reste révoquée, mais il faut réessayer le nettoyage lorsqu'elle revient en ligne ; une session SFTP déjà active peut subsister jusqu'à sa fermeture.

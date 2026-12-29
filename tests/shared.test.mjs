@@ -74,3 +74,30 @@ test('bind mount : chaque nouvel environnement reçoit le même dossier hôte',a
   await env.create({name:'test',image:'ubuntu:24.04'});
   assert.deepEqual(created.HostConfig.Mounts,[{Type:'bind',Source:sharedPath,Target:'/shared'}]);
 });
+
+test('explorateur : copie et déplacement de fichiers et dossiers sans écrasement', {timeout:10000},async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'pp-transfer-'));
+  try{
+    const share=await createSharedFiles(dir);
+    await share.mkdir('','source');
+    await share.mkdir('source','sous-dossier');
+    await share.mkdir('','destination');
+    await share.upload('source/sous-dossier','test.bin',Readable.from([Buffer.from([0,50,255])]));
+    await share.transfer('source','destination','copy');
+    assert.deepEqual(await readFile(join(share.root,'destination/source/sous-dossier/test.bin')),Buffer.from([0,50,255]));
+    assert.deepEqual(await readFile(join(share.root,'source/sous-dossier/test.bin')),Buffer.from([0,50,255]));
+    await assert.rejects(share.transfer('source','destination','copy'),/déjà/);
+    await assert.rejects(share.transfer('source','source/sous-dossier','copy'),/lui-même/);
+    await assert.rejects(share.transfer('source','source/sous-dossier','move'),/lui-même/);
+    await share.transfer('source/sous-dossier/test.bin','destination','move');
+    assert.deepEqual(await readFile(join(share.root,'destination/test.bin')),Buffer.from([0,50,255]));
+    assert.equal((await share.list('source/sous-dossier')).files.length,0);
+    await symlink(dir,join(share.root,'source/lien'));
+    await assert.rejects(share.transfer('source','source/sous-dossier','copy'),/lui-même/);
+    await share.mkdir('','autre');
+    await assert.rejects(share.transfer('source','autre','copy'),/lien symbolique/);
+    assert.deepEqual((await share.list('autre')).files,[]);
+    await assert.rejects(share.transfer('source/lien','autre','move'),/spécial/);
+    await assert.rejects(share.transfer('source','../','move'),/Chemin invalide/);
+  }finally{await rm(dir,{recursive:true,force:true});}
+});

@@ -68,6 +68,27 @@ export async function createSharedFiles(dataDir,hostDir){
     finally{await handle.close();}
     await rmdir(path);
   }
+  async function copyEntry(source,dest){
+    const s=await statSafe(source);
+    if(s.isDirectory()){
+      const handle=await directory(source);
+      try{
+        await mkdir(dest);
+        const output=await directory(dest);
+        try{
+          for(const name of await readdir(fdPath(handle)))await copyEntry(join(fdPath(handle),name),join(fdPath(output),name));
+        }finally{await output.close();}
+      }finally{await handle.close();}
+    }else if(s.isFile()){
+      const input=await open(source,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+      try{
+        if(!(await input.stat()).isFile())throw fail(400,'Fichier spécial non pris en charge');
+        const output=await open(dest,'wx',0o664|(s.mode&0o111));
+        try{await pipeline(input.createReadStream(),output.createWriteStream());}
+        finally{await output.close();}
+      }finally{await input.close();}
+    }else throw fail(400,'Impossible de copier un lien symbolique ou un fichier spécial');
+  }
   return {
     root,hostPath:hostDir?resolve(hostDir,'data/shared'):root,
     async list(folder=''){
@@ -93,6 +114,32 @@ export async function createSharedFiles(dataDir,hostDir){
       });
     },
     async delete(path){return onEntry(path,async source=>{await removeEntry(source);return {ok:true};});},
+    async transfer(path,folder,action){
+      if(!['copy','move'].includes(action))throw fail(400,'Action invalide');
+      if(typeof path!=='string'||typeof folder!=='string')throw fail(400,'Chemin invalide');
+      const parts=segments(path),target=segments(folder);
+      if(!parts.length)throw fail(400,'Impossible de déplacer la racine');
+      if(target.join('/')===parts.join('/')||target.join('/').startsWith(parts.join('/')+'/'))throw fail(400,'Impossible de copier ou déplacer un dossier dans lui-même');
+      return onEntry(path,(source,parent,name)=>inFolder(folder,async destDir=>{
+        const dest=join(destDir,name);
+        const s=await statSafe(source);
+        if(parts.slice(0,-1).join('/')===folder&&action==='move')return {ok:true};
+        if(!s.isDirectory()&&!s.isFile())throw fail(400,'Fichier spécial non pris en charge');
+        await absent(dest);
+        if(action==='move')await rename(source,dest);
+        else{
+          // Prépare la copie hors du nom final et ne publie que la copie complète.
+          const tmp=join(destDir,'.powerpilot-copy-'+randomUUID());
+          try{
+            await copyEntry(source,tmp);
+            await absent(dest);
+            if(s.isFile())await link(tmp,dest);
+            else await rename(tmp,dest);
+          }finally{await removeEntry(tmp).catch(()=>{});}
+        }
+        return {ok:true};
+      }));
+    },
     async upload(folder,name,stream){
       return inFolder(folder,async path=>{
         const dest=join(path,oneName(name));await absent(dest);
