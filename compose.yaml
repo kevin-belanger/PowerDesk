@@ -13,6 +13,8 @@ services:
       NODE_ENV: production
       PORT: 8080
       DATA_DIR: /data
+      POWERPILOT_HOST_DIR: "${POWERPILOT_HOST_DIR:-${PWD}}"
+      POWERPILOT_SHARE_PORT: "${POWERPILOT_SHARE_PORT:-2222}"
       POWERPILOT_DEPS_DIR: /data/dependencies
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -31,6 +33,20 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+  shared-sftp:
+    image: alpine:3.23
+    restart: unless-stopped
+    command: ["sh", "/runtime/shared-sftp.sh"]
+    environment:
+      POWERPILOT_UID: "${POWERPILOT_UID:-1000}"
+      POWERPILOT_GID: "${POWERPILOT_GID:-1000}"
+    ports:
+      - "${POWERPILOT_SHARE_BIND:-0.0.0.0}:${POWERPILOT_SHARE_PORT:-2222}:22"
+    volumes:
+      - ./runtime:/runtime:ro
+      - ./data/shared:/srv/shared
+      - ./data/shared-control:/control
+      - shared_host_keys:/keys
   updater:
     image: docker:28-cli
     init: true
@@ -81,5 +97,6 @@ services:
       - caddy_data:/data
       - caddy_config:/config
 volumes:
+  shared_host_keys:
   caddy_data:
   caddy_config:

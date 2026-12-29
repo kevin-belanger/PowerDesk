@@ -10,7 +10,7 @@ export function options(body) {
   if(![0,256,512,1024,2048,4096,8192,16384].includes(memory)||![0,0.5,1,2,4,8].includes(cpus)) throw fail(400,'Limites de ressources invalides');
   return {name:name.trim(),image,memory,cpus};
 }
-export function createEnvironments(docker) {
+export function createEnvironments(docker,{sharedPath}={}) {
   const pulls = new Map();
   async function pull(image) {
     if (pulls.has(image)) return pulls.get(image);
@@ -37,7 +37,7 @@ export function createEnvironments(docker) {
   return {
     async list() {
       const rows=await docker.listContainers({all:true,filters:{label:[LABEL+'=true']}});
-      return rows.filter(row=>row.Labels?.[LABEL]==='true').map(row=>({id:row.Id,name:row.Labels[NAME]||row.Names[0],image:row.Image,state:row.State,status:row.Status}));
+      return rows.filter(row=>row.Labels?.[LABEL]==='true').map(row=>({id:row.Id,name:row.Labels[NAME]||row.Names[0],image:row.Image,state:row.State,status:row.Status,shared:row.Mounts?.some(m=>m.Type==='bind'&&m.Destination==='/shared'&&m.Source===sharedPath)||false}));
     },
     async create(body) {
       const {name,image,memory,cpus}=options(body);
@@ -45,7 +45,7 @@ export function createEnvironments(docker) {
       const c=await docker.createContainer({
         name:'powerpilot-env-'+randomUUID(),Image:image,Labels:{[LABEL]:'true',[NAME]:name},
         User:'0:0',WorkingDir:'/root',Env:['TERM=xterm-256color'],Cmd:['/bin/sh','-c','while :; do sleep 3600; done'],
-        HostConfig:{Init:true,NetworkMode:'bridge',RestartPolicy:{Name:'unless-stopped'},Memory:memory*1048576,NanoCpus:Math.round(cpus*1e9), PidsLimit:1024}
+        HostConfig:{Init:true,NetworkMode:'bridge',RestartPolicy:{Name:'unless-stopped'},Memory:memory*1048576,NanoCpus:Math.round(cpus*1e9), PidsLimit:1024,...(sharedPath?{Mounts:[{Type:'bind',Source:sharedPath,Target:'/shared'}]}:{})}
       });
       try { await c.start(); } catch(e) {await c.remove().catch(()=>{});throw e;}
       return {id:c.id,name,image,state:'running'};

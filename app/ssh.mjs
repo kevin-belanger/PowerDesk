@@ -202,6 +202,23 @@ export async function createSshManager(dataDir,{Client,utils},{hostAddress='host
         next.remotes=next.remotes.filter(r=>r.id!==id);return {ok:true};
       });
     },
+    async command(id,command,input,{timeout=300000}={}){
+      const record=findRemote(id),client=await connect(record,credentialsFor(record));
+      return new Promise((resolve,reject)=>{
+        let output='',errors='',finished=false;
+        const done=(err,result)=>{if(finished)return;finished=true;clearTimeout(timer);client.destroy();err?reject(err):resolve(result);};
+        const timer=setTimeout(()=>done(fail(504,'Délai de configuration SSHFS dépassé')),timeout);
+        client.once('close',()=>done(fail(502,'Connexion SSH interrompue')));
+        client.exec(command,(err,stream)=>{
+          if(err)return done(fail(502,'Impossible d’exécuter la commande SSH'));
+          stream.on('data',data=>{output=(output+data).slice(-16000);});
+          stream.stderr.on('data',data=>{errors=(errors+data).slice(-4000);});
+          stream.on('error',()=>done(fail(502,'Commande SSH interrompue')));
+          stream.on('close',code=>code===0?done(null,output):done(fail(422,errors.trim()||'Échec SSHFS : root ou sudo sans mot de passe requis')));
+          stream.end(input);
+        });
+      });
+    },
     async terminal(id){
       const record=findRemote(id),client=await connect(record,credentialsFor(record));
       return new Promise((resolve,reject)=>{

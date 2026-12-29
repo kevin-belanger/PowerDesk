@@ -65,7 +65,7 @@ sh powerpilot local
 
 Ouvre l'application **Environnements** dans le bureau. Choisis un nom, une distribution (Ubuntu, Debian ou Alpine), et des limites de mémoire/CPU (ou illimitées). L'image est téléchargée une fois, seulement si absente. Le bouton Terminal ouvre un shell interactif root dans le conteneur. Tu peux installer des logiciels et conserver tes fichiers : arrêter/redémarrer le conteneur ne supprime rien. Supprimer un environnement détruit son système de fichiers.
 
-Les conteneurs ne sont pas privilégiés et n'ont ni accès au socket Docker, ni montage de dossiers de l'hôte, ni ports publiés. Le réseau bridge Docker permet les téléchargements et n'isole pas les environnements entre eux au niveau réseau. Ils partagent le noyau Linux de l'hôte. Ce prototype est conçu pour un administrateur unique et des environnements de confiance, pas pour des utilisateurs hostiles ni une isolation forte de type VM. Le processus Web dispose d'un accès Docker équivalent à des droits administrateur sur l'hôte : protège son accès et n'expose jamais directement le socket Docker.
+Les conteneurs ne sont pas privilégiés et n'ont ni accès au socket Docker, ni montage de dossiers de l’hôte autre que le dossier partagé, ni ports publiés. Le réseau bridge Docker permet les téléchargements et n'isole pas les environnements entre eux au niveau réseau. Ils partagent le noyau Linux de l'hôte. Ce prototype est conçu pour un administrateur unique et des environnements de confiance, pas pour des utilisateurs hostiles ni une isolation forte de type VM. Le processus Web dispose d'un accès Docker équivalent à des droits administrateur sur l'hôte : protège son accès et n'expose jamais directement le socket Docker.
 
 Chaque clic sur **Terminal** ouvre une session indépendante dans un nouvel onglet. Le bouton **+** ouvre une autre session dans l’environnement de l’onglet actif. Jusqu’à dix sessions WebSocket simultanées sont autorisées par le serveur. Réduire la fenêtre conserve les sessions ; fermer un onglet ferme uniquement sa session et fermer la fenêtre ferme toutes ses sessions. **Ctrl+V** ou **Ctrl+Maj+V** colle dans le terminal ; **Ctrl+C** copie le texte sélectionné ou interrompt la commande en l’absence de sélection. **Ctrl+Maj+C** copie la sélection. Les mises à jour du bureau peuvent déconnecter les terminaux, mais pas arrêter les conteneurs. Les agents IA seront intégrés ultérieurement.
 
@@ -79,7 +79,7 @@ Le bouton **Réinitialiser** retire seulement le profil et ferme ses terminaux ;
 
 ## Connexions SSH distantes
 
-Un environnement distant est une connexion vers une machine existante, et non un conteneur géré par PowerPilot AI. Le serveur PowerPilot AI doit pouvoir joindre cette machine sur son port SSH (réseau local, VPN ou adresse publique avec règles de pare-feu adaptées). Aucun logiciel PowerPilot AI n'est installé sur la machine distante.
+Un environnement distant est une connexion vers une machine existante, et non un conteneur géré par PowerPilot AI. Le serveur PowerPilot AI doit pouvoir joindre cette machine sur son port SSH (réseau local, VPN ou adresse publique avec règles de pare-feu adaptées). Aucun logiciel PowerPilot AI n’est installé sur la machine distante, sauf l’installation facultative de SSHFS pour le partage.
 
 1. Ouvre **Clés SSH** depuis le bureau ou l’onglet des environnements. Génère une clé Ed25519 ou importe une clé privée OpenSSH/PEM compatible, protégée ou non par une phrase secrète.
 2. Copie ou exporte la clé publique et ajoute-la aux clés autorisées du compte SSH distant, par un canal de confiance. Sur OpenSSH, le fichier cible est généralement `~/.ssh/authorized_keys` (permissions du dossier `~/.ssh` : 700, du fichier : 600).
@@ -94,7 +94,38 @@ Les clés peuvent être générées, importées, renommées, exportées ou suppr
 
 Les clés privées, phrases secrètes et mots de passe SSH sont chiffrés avec AES-256-GCM dans `data/ssh-vault.json`. La clé de chiffrement distincte est dans `data/ssh-master.key`, réservée à l’utilisateur du processus (0600). Sauvegarde ces deux fichiers ensemble et protège la sauvegarde : le chiffrement protège contre la divulgation du coffre seul, pas contre un attaquant ayant compromis le serveur ou obtenu les deux fichiers. Le mot de passe administrateur n’est pas utilisé comme clé de chiffrement, donc sa réinitialisation ne détruit pas le trousseau.
 
-Cette version prend en charge les connexions directes par clé et mot de passe SSH classique. Les agents SSH externes, les bastions SSH, l’authentification interactive/MFA et SFTP seront traités séparément. Les clés et les machines ne sont pas modifiées automatiquement.
+Cette version prend en charge les connexions directes par clé et mot de passe SSH classique. Les agents SSH externes, les bastions SSH, l’authentification interactive/MFA et la navigation SFTP dans l’ensemble du système de fichiers distant seront traités séparément. La configuration SSHFS facultative est décrite ci-dessous.
+
+## Fichiers partagés (0.6.0)
+
+L’application **Fichiers partagés** permet de créer des dossiers, naviguer, téléverser plusieurs fichiers (1 Gio par fichier), télécharger, renommer et supprimer. Toutes les opérations concernent **le même dossier** `data/shared/` dans le répertoire d’installation. Les fichiers ne sont pas synchronisés ni copiés entre les environnements. Ne supprime pas le dossier partagé pour effacer un environnement : il est indépendant de celui-ci.
+
+- **Docker :** chaque nouvel environnement reçoit un bind mount en lecture-écriture à `/shared`. Le moteur reçoit le chemin absolu de l’hôte, indiqué dans l’application.
+- **Machine hôte :** ouvre directement le chemin affiché sous la barre d’adresse de Fichiers partagés (habituellement `~/PowerPilotAI/data/shared`).
+- **Machines distantes :** montage SSHFS facultatif à `/shared`.
+
+Les nouveaux conteneurs utilisent le partage automatiquement. Aucun ancien conteneur n’est recréé ou migré. Les droits POSIX du dossier sont configurés pour permettre aux utilisateurs habituels du partage de travailler ensemble ; des permissions explicitement restrictives (par exemple 0600) peuvent toujours bloquer un accès. Les liens symboliques ne sont pas suivis dans l’explorateur Web. Les fichiers partagés sont communs à tous les environnements autorisés : évite d’y mettre des secrets privés.
+
+### SSHFS
+
+Le service Compose `shared-sftp` fournit un serveur OpenSSH indépendant, limité à un compte SFTP `powerpilot-share` et au dossier partagé. Il ne modifie pas le SSH système de l’hôte. Seules les clés publiques des machines autorisées sont présentes dans `data/shared-control/` ; la clé hôte est conservée dans un volume Docker distinct, `shared_host_keys`. La clé privée de chaque montage est générée sur sa machine distante, jamais dans le trousseau de connexion administrateur.
+
+Le service écoute par défaut sur **TCP 2222** sur l’hôte. Aucun port HTTP supplémentaire n’est nécessaire. Pour choisir une autre adresse d’écoute ou un autre port, configure dans `.env` :
+
+```dotenv
+POWERPILOT_SHARE_PORT=2222
+POWERPILOT_SHARE_BIND=0.0.0.0
+```
+
+Utilise idéalement l’adresse privée ou VPN du serveur. Vérifie les règles du routeur/pare-feu si les machines sont hors du réseau ; PowerPilot ne les modifie pas. Le service installe OpenSSH depuis les dépôts Alpine au premier démarrage de son conteneur.
+
+1. Ajoute une connexion SSH distante dans **Environnements**.
+2. Ouvre **Fichiers partagés**. Indique l'adresse IP ou DNS de PowerPilot joignable depuis la machine distante, ainsi que le port SFTP (2222 par défaut).
+3. Clique sur **Monter /shared**. Le compte distant doit être root ou disposer de sudo non interactif (`sudo -n`). Un Linux avec systemd, FUSE et un accès aux dépôts de logiciels est requis. SSHFS est installé si nécessaire sur Debian/Ubuntu, ou sur une distribution avec dnf proposant fuse-sshfs.
+4. Le montage utilise la clé hôte vérifiée à partir du service local, la clé dédiée du client, un montage systemd et un automount persistant. Le bouton **Tester** vérifie l'état du montage. Si `/shared` contient déjà des données ou un autre montage, PowerPilot refuse de l'écraser.
+5. **Désactiver** révoque la clé pour les nouvelles connexions et retire le montage. Si la machine distante est inaccessible, la clé reste révoquée, mais il faut réessayer le nettoyage lorsqu'elle revient en ligne ; une session SFTP déjà active peut subsister jusqu'à sa fermeture.
+
+Le service SFTP, les données et les montages distants sont indépendants du serveur Web. Sauvegarde `data/shared`, `data/shared-control` et le volume de clé hôte. Le client SSHFS se reconnecte en cas de coupure temporaire ; un accès peut attendre ou échouer si le réseau est indisponible.
 
 ## Mise à jour
 
@@ -124,7 +155,7 @@ Le service reconnaît le dépôt `PowerPilot-AI` et son ancienne adresse `PowerD
 git remote set-url origin https://github.com/kevin-belanger/PowerPilot-AI.git
 ```
 
-Une fois 0.5.0 installé, le script `sh powerpilot update` demeure disponible comme solution de secours. Les images Node.js, Docker CLI et Caddy (si activé) restent des images officielles téléchargées au besoin, sans reconstruction locale. Pour modifier le port local, ajoute `POWERPILOT_PORT=8086` à `.env`.
+Une fois 0.5.0 installé, le script `sh powerpilot update` demeure disponible comme solution de secours. Les images Node.js, Docker CLI, Alpine et Caddy (si activé) restent des images officielles téléchargées au besoin, sans reconstruction locale. Pour modifier le port local, ajoute `POWERPILOT_PORT=8086` à `.env`.
 
 ## Développement
 

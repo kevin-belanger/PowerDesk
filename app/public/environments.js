@@ -25,7 +25,7 @@ async function loadEnvironments(){
       const description=item.kind==='host'
         ?(item.state==='unconfigured'?'Serveur PowerPilot AI · À configurer':'Serveur PowerPilot AI · SSH · '+item.username)
         :item.kind==='ssh'?'SSH · '+item.username+'@'+item.host+':'+item.port
-        :item.image+' · '+(item.state==='running'?'En marche':item.state==='exited'?'Arrêté':item.state);
+        :item.image+' · '+(item.shared?' /shared · ':' Sans partage · ')+(item.state==='running'?'En marche':item.state==='exited'?'Arrêté':item.state);
       const title=el('strong','',item.name), info=el('small','',description), light=el('i','dot'+(item.state==='running'?' online':''));
       if(item.kind==='host')row.classList.add('host-environment');
       left.append(light,title,info);
@@ -52,7 +52,7 @@ function lockEnvironments(value){
 }
 async function changeEnvironment(item,action){
   if(envBusy)return;
-  if(action==='delete'&&!confirm('Supprimer définitivement « '+item.name+' » et tous ses fichiers ?'))return;
+  if(action==='delete'&&!confirm('Supprimer définitivement « '+item.name+' » et tous ses fichiers locaux ? Le dossier partagé sera conservé.'))return;
   lockEnvironments(true);envStatus.textContent='Opération en cours…';
   try{
     await envApi('/api/environments/'+item.id+'/'+action,{});

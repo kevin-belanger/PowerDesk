@@ -72,9 +72,18 @@ test('interface, API système et persistance après redémarrage', async () => {
     assert.equal(put.status,200);
     const invalid=await request(base+'/api/note',{method:'PUT',headers:{'content-type':'application/json'},body:'{}'});
     assert.equal(invalid.status,400);
+    const share=await request(base+'/api/shared/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'mkdir',folder:'',name:'test'})});
+    assert.equal(share.status,201);
+    const upload=await request(base+'/api/shared/upload?folder=test&name=bonjour.txt',{method:'POST',headers:{'content-type':'application/octet-stream'},body:'Partage persistant'});
+    assert.equal(upload.status,201);
+    const download=await request(base+'/api/shared/download?path=test%2Fbonjour.txt');
+    assert.equal(download.status,200);
+    assert.equal(await download.text(),'Partage persistant');
+    assert.equal((await request(base+'/api/shared?folder=..')).status,400);
     assert.equal((await request(base+'/unknown')).status,404);
     await stop();await launch();
     assert.equal((await (await request(base+'/api/note')).json()).text,'Données persistantes');
+    assert.equal((await (await request(base+'/api/shared?folder=test')).json()).files[0].name,'bonjour.txt');
     assert.equal((await request(base+'/api/logout',{method:'POST'})).status,200);
     assert.equal((await request(base+'/api/system')).status,401);
   } finally { await stop();await rm(data,{recursive:true,force:true}); }

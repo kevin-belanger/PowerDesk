@@ -8,6 +8,8 @@ import { createRequire } from 'node:module';
 import { loadAdmin, verifyPassword, session, currentSession, cookie, sameOrigin, transport } from './auth.mjs';
 import { createEnvironments } from './environments.mjs';
 import { createSshManager } from './ssh.mjs';
+import { createSharedFiles, createSharedMounts } from './shared.mjs';
+import { pipeline } from 'node:stream/promises';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dataDir = resolve(process.env.DATA_DIR || resolve(here, '../data'));
@@ -20,8 +22,10 @@ const deps = resolve(process.env.POWERPILOT_DEPS_DIR || here);
 const require = createRequire(resolve(deps,'package.json'));
 const Docker = require('dockerode');
 const { WebSocketServer, WebSocket } = require('ws');
-const environments = createEnvironments(new Docker(process.env.POWERPILOT_TEST_DOCKER_PORT ? {host:'127.0.0.1',port:Number(process.env.POWERPILOT_TEST_DOCKER_PORT),protocol:'http'} : {socketPath:'/var/run/docker.sock'}));
+const shared = await createSharedFiles(dataDir,process.env.POWERPILOT_HOST_DIR);
+const environments = createEnvironments(new Docker(process.env.POWERPILOT_TEST_DOCKER_PORT ? {host:'127.0.0.1',port:Number(process.env.POWERPILOT_TEST_DOCKER_PORT),protocol:'http'} : {socketPath:'/var/run/docker.sock'}),{sharedPath:shared.hostPath});
 const ssh = await createSshManager(dataDir,require('ssh2'),{hostAddress:process.env.POWERPILOT_HOST_SSH_HOST||'host.docker.internal'});
+const sharedMounts=await createSharedMounts(dataDir,ssh,{port:Number(process.env.POWERPILOT_SHARE_PORT||2222),scriptsDir:here});
 const wss = new WebSocketServer({noServer:true,maxPayload:65536,perMessageDeflate:false});
 const revoked = new Map();
 const sessions = req => {
@@ -142,12 +146,39 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js'].includes(path)){
+    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js'].includes(path)){
       res.writeHead(200,{...headers,'Content-Type':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
       const [file,type]=assets[path];
       res.writeHead(200,{...headers,'Content-Type':type});return res.end(await readFile(resolve(deps,'node_modules',file)));
+    }
+    const query=new URL(req.url,'http://localhost').searchParams;
+    if(path==='/api/shared'&&req.method==='GET')return json(res,200,{...await shared.list(query.get('folder')||''),hostPath:shared.hostPath});
+    if(path==='/api/shared/download'&&req.method==='GET'){
+      const file=await shared.download(query.get('path'));
+      res.writeHead(200,{...headers,'Content-Type':'application/octet-stream','Content-Length':file.size,'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(file.name).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16))});
+      await pipeline(file.stream,res);return;
+    }
+    if(path==='/api/shared/upload'&&req.method==='POST'){
+      if(req.headers['content-type']!=='application/octet-stream')return json(res,415,{error:'Fichier binaire requis'});
+      if(Number(req.headers['content-length'])>1024**3)return json(res,413,{error:'Maximum 1 Gio par fichier'});
+      return json(res,201,await shared.upload(query.get('folder')||'',query.get('name'),req));
+    }
+    if(path==='/api/shared/action'&&req.method==='POST'){
+      if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
+      const body=await readJson(req);
+      if(body.action==='mkdir')return json(res,201,await shared.mkdir(body.folder,body.name));
+      if(body.action==='rename')return json(res,200,await shared.rename(body.path,body.name));
+      if(body.action==='delete')return json(res,200,await shared.delete(body.path));
+      return json(res,400,{error:'Action invalide'});
+    }
+    if(path==='/api/shared/mounts'&&req.method==='GET')return json(res,200,await sharedMounts.status());
+    const mountAction=/^\/api\/shared\/mounts\/(ssh-[a-f0-9]{32})\/(mount|unmount|check)$/.exec(path);
+    if(mountAction&&req.method==='POST'){
+      if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
+      const body=await readJson(req);
+      return json(res,200,await sharedMounts[mountAction[2]](mountAction[1],body));
     }
     if(path==='/api/environments'){
       if(req.method==='GET') return json(res,200,await environments.list());
@@ -181,6 +212,7 @@ const server = http.createServer(async (req, res) => {
       if(path==='/api/remote-environments/probe')return json(res,200,await ssh.probe(body));
       if(path==='/api/remote-environments')return json(res,201,await ssh.createRemote(body));
       if(remoteAction){
+        if(sharedMounts.has(remoteAction[1]))return json(res,409,{error:'Désactive d’abord le montage partagé dans Fichiers partagés.'});
         const result=await ssh.deleteRemote(remoteAction[1]);
         for(const ws of wss.clients)if(ws.environmentId===remoteAction[1])ws.terminate();
         return json(res,200,result);

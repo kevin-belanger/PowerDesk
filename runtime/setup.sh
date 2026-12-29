@@ -9,4 +9,5 @@ if [ "$(cat "$deps/.lockhash" 2>/dev/null || true)" != "$hash" ] || [ ! -d "$dep
   npm ci --prefix "$deps" --cache /data/npm-cache --omit=dev --ignore-scripts --no-audit --no-fund
   printf '%s\n' "$hash" > "$deps/.lockhash"
 fi
+mkdir -p /data/shared /data/shared-control
 node /app/admin.mjs init
