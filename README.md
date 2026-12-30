@@ -26,11 +26,11 @@ Dans **Comptes IA → Ajouter un compte**, choisis le fournisseur et le nom du c
 
 Dans le terminal, sélectionne du texte puis appuie sur **Entrée** pour le copier sans envoyer de retour à la ligne au shell. Sans sélection, Entrée conserve son comportement habituel.
 
-## Panneau Moteur et images (0.13.6)
+## Panneau Moteur et images (0.13.6–0.13.7)
 
 - Les actions des messages utilisateur apparaissent sous la bulle, sans en agrandir le fond. Les miniatures d’images conservent leurs proportions ; clique pour ouvrir une visionneuse modale et télécharger l’original.
 - Le panneau Moteur distingue le compte actif, le choix du modèle, l’effort de raisonnement et les quotas. Le catalogue Codex et ses efforts supportés sont chargés automatiquement ; Claude Code propose les alias Sonnet, Opus et Haiku. Un identifiant personnalisé reste possible. Le catalogue n’est pas une garantie d’accès à un modèle avec l’abonnement.
-- Les quotas Codex affichent la période, le pourcentage utilisé/restant, la réinitialisation et la dernière mesure. Actualisation à l’ouverture, environ toutes les 30 secondes lorsque le panneau est visible et à la fin d’un tour, avec bouton d’actualisation. Aucune requête de génération n’est lancée pour mesurer les quotas. Le quota d’abonnement Claude n’est pas interrogé par cette intégration.
+- Les quotas Codex affichent la période, le pourcentage utilisé/restant, la réinitialisation et la dernière mesure. La barre représente le quota restant et diminue à mesure qu’il est consommé. Actualisation à l’ouverture, environ toutes les 30 secondes lorsque le panneau est visible et à la fin d’un tour, avec bouton d’actualisation. Aucune requête de génération n’est lancée pour mesurer les quotas. Le quota d’abonnement Claude n’est pas interrogé par cette intégration.
 
 ## Interface de conversation (0.13.4)
 

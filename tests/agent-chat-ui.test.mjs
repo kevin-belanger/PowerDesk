@@ -227,7 +227,7 @@ test('Panneau Moteur : catalogue natif, efforts compatibles, saisie manuelle, qu
   const model=label('Modèle'),effort=label('Effort de raisonnement'),manual=label('Identifiant du modèle');
   assert.equal(model.tag,'select');assert.ok(model.children.some(n=>n.value==='gpt-native'));assert.equal(manual.parentElement.hidden,true);
   assert.equal(quotaCalls,1);assert.ok(all().some(n=>n.textContent==='75 % restant'));assert.ok(all().some(n=>n.textContent==='8 % restant'));
-  assert.equal(all().filter(n=>n.tag==='progress').length,2);assert.equal(all().some(n=>n.tag==='pre'),false);
+  const meters=all().filter(n=>n.tag==='progress');assert.equal(meters.length,2);assert.deepEqual(meters.map(n=>n.value),[75,8]);assert.deepEqual(meters.map(n=>n['aria-valuetext']),['75 % restant','8 % restant']);assert.equal(all().some(n=>n.tag==='pre'),false);
   model.value='gpt-native';model.listeners.change();assert.deepEqual(effort.children.map(n=>n.value),['','low','high']);effort.value='high';effort.listeners.change();
   const apply=all().find(n=>n.textContent==='Appliquer les réglages');assert.equal(apply.disabled,false);await apply.click();assert.deepEqual(JSON.parse(JSON.stringify(recorded[0])),{model:'gpt-native',effort:'high'});
   model.value='gpt-alt';model.listeners.change();assert.equal(effort.value,'');assert.deepEqual(effort.children.map(n=>n.value),['','medium']);

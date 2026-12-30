@@ -290,7 +290,7 @@ function renderEngineQuota(root,data){
     const used=Math.max(0,Math.min(100,q.usedPercent)),remaining=100-used,card=chatNode('div','engine-quota-card'),line=chatNode('div','engine-quota-top');
     const format=n=>n.toLocaleString('fr-CA',{maximumFractionDigits:1})+' %';
     line.append(chatNode('strong','',engineQuotaPeriod(q.windowDurationMins,fallback)),chatNode('strong','engine-quota-remaining',format(remaining)+' restant'));
-    const meter=chatNode('progress','engine-quota-meter');meter.max=100;meter.value=used;meter.dataset.level=used>=95?'critical':used>=75?'warning':'normal';meter.setAttribute('aria-label',fallback+' utilisé');meter.setAttribute('aria-valuetext',format(used)+' utilisé');
+    const meter=chatNode('progress','engine-quota-meter');meter.max=100;meter.value=remaining;meter.dataset.level=used>=95?'critical':used>=75?'warning':'normal';meter.setAttribute('aria-label',fallback+' restant');meter.setAttribute('aria-valuetext',format(remaining)+' restant');
     card.append(line,meter,chatNode('small','',format(used)+' utilisé'));
     if(Number.isFinite(q.resetsAt)&&q.resetsAt>0)card.append(chatNode('small','engine-quota-reset','Réinitialisation : '+new Date(q.resetsAt*1000).toLocaleString('fr-CA',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})));
     root.append(card);
