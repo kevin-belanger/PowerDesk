@@ -1,5 +1,22 @@
 // Unified AI workspace. Floating system tools still use the desktop window manager.
-const wb={projects:[],tasks:[],runs:[],accounts:[],conversations:[],view:{type:'home'},projectTab:'Conversations',filePath:'',fileGeneration:0,generation:0,searchGeneration:0,searchIds:null,historyFilter:'all',signature:'',sidebarSignature:'',contextSignature:'',tabsSignature:''};
+const wb={projects:[],tasks:[],runs:[],accounts:[],conversations:[],view:{type:'home'},projectTab:'Conversations',filePath:'',fileGeneration:0,generation:0,searchGeneration:0,searchIds:null,historyFilter:'all',signature:'',sidebarSignature:'',contextSignature:'',collapsed:new Set(),seen:{},readReady:false};
+try{
+  wb.collapsed=new Set(JSON.parse(localStorage.getItem('powerpilot.collapsedProjects')||'[]'));
+  wb.seen=JSON.parse(localStorage.getItem('powerpilot.readMessages')||'{}')||{};
+}catch{}
+const wbCount=c=>c.assistantMessageCount??(Array.isArray(c.messages)?c.messages.filter(m=>m.role==='assistant').length:c.messageCount||0);
+const wbVisible=()=>typeof document.visibilityState==='undefined'||document.visibilityState==='visible';
+const wbUnread=c=>wbCount(c)>(wb.seen[c.id]??0);
+function wbSaveSeen(){try{localStorage.setItem('powerpilot.readMessages',JSON.stringify(wb.seen));}catch{}}
+function wbMarkRead(c){if(c&&wbVisible()){const count=wbCount(c);if(count>(wb.seen[c.id]??-1)){wb.seen[c.id]=count;wbSaveSeen();}}}
+function wbTrackRead(rows,initial=false){
+  let changed=false;
+  for(const c of rows){
+    if(initial&&!Object.hasOwn(wb.seen,c.id)){wb.seen[c.id]=wbCount(c);changed=true;}
+    if(wb.view.type==='chat'&&wb.view.id===c.id)wbMarkRead(c);
+  }
+  if(changed)wbSaveSeen();
+}
 const wbStatus=text=>{$('wbStatus').textContent=text||'';};
 const wbNode=(tag,cls,text)=>chatNode(tag,cls,text);
 const wbButton=(label,fn,primary=false)=>chatButton(label,async()=>{try{await fn();}catch(e){wbStatus(e.message||String(e));}},primary?'button':'chat-button');
@@ -40,7 +57,7 @@ async function refreshWorkbench({render=true}={}){
     if(generation!==wb.generation)return;
     const data=[wbList(projects),wbList(tasks),wbList(runs),wbList(accounts)],signature=JSON.stringify(data);
     for(const previous of wb.runs){const current=data[2].find(r=>r.id===previous.id);if(current?.approvalCount&&!previous.approvalCount&&!chatWindows.has(current.id))chatToast(current.name+' — Autorisation requise',true);else if(previous.status==='running'&&current&&current.status!=='running')chatToast(current.name+' — '+wbRunState(current),true);}
-    [wb.projects,wb.tasks,wb.runs,wb.accounts]=data;
+    [wb.projects,wb.tasks,wb.runs,wb.accounts]=data;wbTrackRead(wb.runs,!wb.runsReady);wb.runsReady=true;
     renderWorkbenchSidebar();renderWorkbenchContext();
     if(render&&signature!==wb.signature){
       if(['project','tasks','runs','history'].includes(wb.view.type)&&!(wb.view.type==='project'&&wb.projectTab==='Fichiers'))renderWorkbenchView();
@@ -50,7 +67,7 @@ async function refreshWorkbench({render=true}={}){
   }catch(e){wbStatus(e.message);}
 }
 function updateWorkbenchConversations(list){
-  wb.conversations=list;renderWorkbenchSidebar();renderWorkbenchTabs();renderWorkbenchContext();
+  wbTrackRead(list,!wb.readReady);wb.readReady=true;wb.conversations=list;renderWorkbenchSidebar();renderWorkbenchContext();
   if(wb.view.type==='history'||wb.view.type==='project'&&wb.projectTab==='Conversations')renderWorkbenchView();
 }
 function wbNavigate(view){
@@ -59,51 +76,58 @@ function wbNavigate(view){
   for(const chat of chatWindows.values())if(chat.w.classList.contains('wb-embedded'))chat.w.hidden=true;
   $('wbChatHost').hidden=true;$('wbPane').hidden=false;
   if(view.type==='chat'){openChat(view.id).catch(e=>wbStatus(e.message));return;}
-  renderWorkbenchView();renderWorkbenchSidebar();renderWorkbenchTabs();renderWorkbenchContext();
+  renderWorkbenchView();renderWorkbenchSidebar();renderWorkbenchContext();
 }
 function showWorkbenchHome(){wbNavigate({type:'home'});refreshWorkbench();}
 function wbProjectNav(id,tab='Conversations'){wb.projectTab=tab;wb.filePath='';wbNavigate({type:'project',id});}
 function wbFormNav(type,extra={}){const back={...wb.view};wbNavigate({type,back,...extra});}
+function wbConversationLink(c){
+  const b=wbButton('',()=>openChat(c.id)),selected=wb.view.type==='chat'&&wb.view.id===c.id,unread=wbUnread(c),running=c.status==='running'||c.status==='queued';
+  b.className='wb-navitem wb-conversation-link';b.classList.toggle('selected',selected);b.classList.toggle('unread',unread);
+  const icon=wbNode('span','wb-conversation-icon',c.approvalCount?'!':running?'●':c.pinned?'◆':'·');
+  icon.dataset.state=c.approvalCount?'approval':running?'running':'idle';
+  b.append(icon,wbNode('span','wb-conversation-name',c.name));
+  if(unread){const dot=wbNode('span','wb-unread-dot');dot.setAttribute('aria-label','Nouveau message');b.append(dot);}
+  b.title=c.name+(unread?' · Nouveau message':'')+(c.approvalCount?' · Autorisation requise':running?' · En cours':'');
+  b.setAttribute('aria-current',selected?'page':'false');return b;
+}
 function renderWorkbenchSidebar(){
   const q=$('wbSearch').value.trim().toLowerCase(),match=(...v)=>v.join(' ').toLowerCase().includes(q);
-  const projects=wb.projects.filter(p=>!p.archived&&match(p.name,p.description)),rows=wb.conversations.filter(c=>!c.archived&&(!c.projectId||q)&&(match(c.name,c.project,c.accountName)||wb.searchIds?.has(c.id))).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.updatedAt-a.updatedAt);
-  const signature=JSON.stringify([projects,rows,wb.view,wbOpenRuns().length,q]);
+  const rows=wb.conversations.filter(c=>!c.archived).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.updatedAt-a.updatedAt);
+  const conversationMatches=c=>match(c.name,c.project,c.accountName)||wb.searchIds?.has(c.id);
+  const projects=wb.projects.filter(p=>!p.archived&&(match(p.name,p.description)||rows.some(c=>c.projectId===p.id&&conversationMatches(c))));
+  const signature=JSON.stringify([projects,rows,wb.view,wbOpenRuns().length,q,[...wb.collapsed],rows.map(c=>wbUnread(c)),[...(wb.searchIds||[])]]);
   if(signature===wb.sidebarSignature)return;wb.sidebarSignature=signature;
   $('wbActiveCount').textContent=wbOpenRuns().length?String(wbOpenRuns().length):'';
   const pList=$('wbProjects'),cList=$('wbConversations');pList.replaceChildren();cList.replaceChildren();
-  for(const p of projects){const b=wbButton('▱  '+p.name,()=>wbProjectNav(p.id));b.className='wb-navitem';b.classList.toggle('selected',wbSelectedProject()===p.id);b.title=p.name;pList.append(b);}
+  for(const p of projects){
+    const children=rows.filter(c=>c.projectId===p.id&&(!q||match(p.name,p.description)||conversationMatches(c)));
+    const expanded=!!q||!wb.collapsed.has(p.id),group=wbNode('div','wb-project-group'),head=wbNode('div','wb-project-head');
+    const toggle=wbButton(expanded?'⌄':'›',()=>{if(wb.collapsed.has(p.id))wb.collapsed.delete(p.id);else wb.collapsed.add(p.id);try{localStorage.setItem('powerpilot.collapsedProjects',JSON.stringify([...wb.collapsed]));}catch{}renderWorkbenchSidebar();});
+    toggle.className='wb-project-toggle';toggle.setAttribute('aria-expanded',String(expanded));toggle.setAttribute('aria-label',(expanded?'Replier ':'Déplier ')+p.name);
+    const link=wbButton('',()=>wbProjectNav(p.id));link.className='wb-navitem wb-project-link';link.append(wbNode('span','wb-conversation-name','▱ '+p.name));link.title=p.name;link.classList.toggle('selected',wb.view.type==='project'&&wb.view.id===p.id);
+    if(children.some(wbUnread)){const dot=wbNode('span','wb-unread-dot');dot.setAttribute('aria-label','Conversation non lue');link.append(dot);}
+    const add=wbButton('+',()=>wbFormNav('newChat',{projectId:p.id}));add.className='wb-project-toggle';add.title='Nouvelle conversation dans '+p.name;add.setAttribute('aria-label',add.title);
+    head.append(toggle,link,add);group.append(head);
+    if(expanded){const nested=wbNode('div','wb-project-children');for(const c of children)nested.append(wbConversationLink(c));if(!children.length)nested.append(wbNode('small','wb-muted','Aucune conversation'));group.append(nested);}
+    pList.append(group);
+  }
   if(!projects.length)pList.append(wbNode('small','wb-muted',q?'Aucun résultat':'Aucun projet'));
-  for(const c of rows){const b=wbButton((c.pinned?'◆ ':c.approvalCount?'! ':c.status==='running'?'● ':'· ')+c.name,()=>openChat(c.id));b.className='wb-navitem wb-conversation-link';b.title=c.name;b.classList.toggle('selected',wb.view.type==='chat'&&wb.view.id===c.id);cList.append(b);}
-  if(!rows.length)cList.append(wbNode('small','wb-muted',q?'Aucun résultat':'Aucune conversation indépendante'));
+  const independent=rows.filter(c=>!c.projectId&&conversationMatches(c));
+  for(const c of independent)cList.append(wbConversationLink(c));
+  if(!independent.length)cList.append(wbNode('small','wb-muted',q?'Aucun résultat':'Aucune conversation indépendante'));
   for(const [id,type] of [['wbHome','home'],['wbAllTasks','tasks'],['wbAllRuns','runs']])$(id).classList.toggle('selected',wb.view.type===type);
-}
-function renderWorkbenchTabs(){
-  const tabs=[...chatWindows.values()].filter(c=>c.w.classList.contains('wb-embedded'));
-  const signature=JSON.stringify(tabs.map(c=>[c.id,c.record.name,c.record.status,wb.view.type==='chat'&&wb.view.id===c.id]));
-  if(signature===wb.tabsSignature)return;wb.tabsSignature=signature;
-  const root=$('wbTabs');root.hidden=!tabs.length;root.replaceChildren();
-  for(const c of tabs){const item=wbNode('div','wb-tab'+(wb.view.type==='chat'&&wb.view.id===c.id?' selected':'')),open=wbButton((c.record.kind==='agent'?'◎ ':'')+c.record.name,()=>openChat(c.id)),close=wbButton('×',()=>closeWorkbenchChat(c.w));open.title=c.record.name;close.setAttribute('aria-label','Fermer '+c.record.name);item.append(open,close);root.append(item);}
 }
 function openWorkbenchChat(chat){
   if(typeof matchMedia==='function'&&matchMedia('(max-width: 760px)').matches)$('workbench').classList.add('wb-sidebar-hidden');
-  // A detached conversation stays a floating window until explicitly docked.
-  if(chat.detached){openApp(chat.w.id);return;}
   wb.view={type:'chat',id:chat.id};wbStatus('');
   for(const c of chatWindows.values())if(c.w.classList.contains('wb-embedded'))c.w.hidden=c!==chat;
   if(!chat.w.classList.contains('wb-embedded')){chat.w.classList.add('wb-embedded');$('wbChatHost').append(chat.w);}
   chat.w.hidden=false;$('wbPane').hidden=true;$('wbChatHost').hidden=false;
-  chat.r('detach').textContent='↗ Détacher';$('wbBreadcrumb').textContent=chat.record.name;
-  refreshChat(chat);renderWorkbenchTabs();renderWorkbenchSidebar();renderWorkbenchContext();
-}
-function toggleWorkbenchDetach(chat){
-  if(chat.detached){
-    chat.detached=false;chat.w.hidden=true;openApps.delete(chat.w.id);chat.w.classList.remove('max');setMaxButton(chat.w,false);
-    if(active===chat.w.id)focusNext();updateDock();openWorkbenchChat(chat);
-  }else{
-    chat.detached=true;chat.w.classList.remove('wb-embedded');desktop.append(chat.w);chat.w.hidden=true;
-    chat.r('detach').textContent='↙ Ancrer';wbNavigate({type:'home'});openApp(chat.w.id);
-  }
-  renderWorkbenchTabs();
+  $('wbBreadcrumb').textContent=chat.record.name;
+  wbMarkRead(chat.record);
+  if(chat.record.projectId&&wb.collapsed.delete(chat.record.projectId)){try{localStorage.setItem('powerpilot.collapsedProjects',JSON.stringify([...wb.collapsed]));}catch{}}
+  refreshChat(chat);renderWorkbenchSidebar();renderWorkbenchContext();
 }
 function closeWorkbenchChat(w,{completed=false}={}){
   const index=wins.indexOf(w);if(index>=0)wins.splice(index,1);
@@ -111,11 +135,11 @@ function closeWorkbenchChat(w,{completed=false}={}){
 }
 function workbenchChatClosed(id){
   if(wb.view.type==='chat'&&wb.view.id===id){const next=[...chatWindows.values()].find(c=>c.id!==id&&c.w.classList.contains('wb-embedded'));if(next)openWorkbenchChat(next);else wbNavigate({type:'home'});}
-  renderWorkbenchTabs();renderWorkbenchContext();
+  renderWorkbenchSidebar();renderWorkbenchContext();
 }
 function updateWorkbenchChat(chat){
-  if(wb.view.type==='chat'&&wb.view.id===chat.id){$('wbBreadcrumb').textContent=chat.record.name;renderWorkbenchContext();}
-  renderWorkbenchTabs();
+  if(wb.view.type==='chat'&&wb.view.id===chat.id){$('wbBreadcrumb').textContent=chat.record.name;wbMarkRead(chat.record);renderWorkbenchContext();}
+  renderWorkbenchSidebar();
 }
 function renderWorkbenchContext(){
   const view=wb.view,record=view.type==='chat'?wbRecord(view.id):null,p=wbProject(wbSelectedProject()),tasks=wb.tasks.filter(t=>p?t.projectId===p.id:record?t.sourceConversationId===record.id||t.id===record.taskId:!t.projectId),runs=wb.runs.filter(r=>p?r.projectId===p.id:record?r.parentConversationId===record.id||r.id===record.id:wbOpenRuns().some(a=>a.id===r.id));
@@ -304,5 +328,6 @@ $('wbSidebarToggle').addEventListener('click',()=>$('workbench').classList.toggl
 $('wbSidebarClose').addEventListener('click',()=>$('workbench').classList.add('wb-sidebar-hidden'));
 $('wbContextToggle').addEventListener('click',()=>$('workbench').classList.toggle('wb-context-hidden'));
 if(typeof matchMedia==='function'&&matchMedia('(max-width: 1000px)').matches)$('workbench').classList.add('wb-context-hidden');
-if(typeof matchMedia==='function'&&matchMedia('(max-width: 660px)').matches)$('workbench').classList.add('wb-sidebar-hidden');
+if(typeof matchMedia==='function'&&matchMedia('(max-width: 760px)').matches)$('workbench').classList.add('wb-sidebar-hidden');
+document.addEventListener?.('visibilitychange',()=>{if(wb.view.type==='chat'){wbMarkRead(wbRecord(wb.view.id));renderWorkbenchSidebar();}});
 showWorkbenchHome();loadAgentConversations();setInterval(refreshWorkbench,4000);

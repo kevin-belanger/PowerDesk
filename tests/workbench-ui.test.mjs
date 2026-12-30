@@ -20,7 +20,7 @@ class Element{
 }
 const code=await readFile('app/public/workbench.js','utf8'),html=await readFile('app/public/index.html','utf8');
 const tick=()=>new Promise(r=>setImmediate(r));
-test('Interface unifiée : création rapide, projet, tâche, lancement, onglets et fenêtre flottante',async()=>{
+test('Interface unifiée : création rapide, projets repliables, messages non lus, tâche et lancement',async()=>{
   const nodes=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(([,id])=>[id,new Element()]));
   const $=id=>{assert.ok(nodes.has(id),id);return nodes.get(id);};
   const account={id:'engine1',name:'Codex',provider:'codex',state:'sleeping'},projects=[],tasks=[],runs=[],conversations=[],requests=[];
@@ -42,8 +42,8 @@ test('Interface unifiée : création rapide, projet, tâche, lancement, onglets 
   async function openChat(id){
     let c=chatWindows.get(id);
     if(!c){
-      const record=conversations.concat(runs).find(r=>r.id===id),w=new Element('section','window chat-window'),role={detach:new Element('button')};w.id='chat-'+id;w.hidden=true;w.onClose=()=>{chatWindows.delete(id);ctx.workbenchChatClosed(id);};
-      c={id,record,w,r:key=>role[key]};chatWindows.set(id,c);wins.push(w);desktop.append(w);
+      const record=conversations.concat(runs).find(r=>r.id===id),w=new Element('section','window chat-window');w.id='chat-'+id;w.hidden=true;w.onClose=()=>{chatWindows.delete(id);ctx.workbenchChatClosed(id);};
+      c={id,record,w,r:()=>null};chatWindows.set(id,c);wins.push(w);desktop.append(w);
     }
     ctx.openWorkbenchChat(c);return c;
   }
@@ -59,19 +59,25 @@ test('Interface unifiée : création rapide, projet, tâche, lancement, onglets 
   const pane=$('wbPane'),form=()=>pane.querySelector('form'),field=(title)=>form().children.find(x=>x.textContent===title)?.children[0],clickText=(root,text)=>root.children.find(x=>x.textContent===text)?.click(),submit=()=>form().listeners.submit({preventDefault(){}});
   assert.ok(form());assert.equal(field('Moteur IA').value,'engine1');
   await submit();assert.equal(conversations.length,1);assert.equal(requests.find(r=>r.path==='/conversations'&&r.body).body.projectId,null);
-  assert.equal(storage.get('powerpilot.engine'),'engine1');assert.equal($('wbChatHost').hidden,false);assert.equal($('wbTabs').children.length,1);
+  assert.equal(storage.get('powerpilot.engine'),'engine1');assert.equal($('wbChatHost').hidden,false);assert.equal(nodes.has('wbTabs'),false);assert.equal($('wbConversations').children.length,1);
   await $('wbNewProject').click();field('Nom').value='Mon projet';field('Instructions communes').value='Consignes';await submit();assert.equal(projects.length,1);assert.equal($('wbBreadcrumb').textContent,'Mon projet');
   run("wbFormNav('newChat',{projectId:wb.projects[0].id})");field('Nom (facultatif)').value='Projet chat';await submit();
-  assert.equal(conversations[1].projectId,projects[0].id);assert.equal($('wbTabs').children.length,2);
-  const second=chatWindows.get(conversations[1].id);ctx.second=second;
-  run('toggleWorkbenchDetach(second)');assert.equal(second.detached,true);assert.equal(openApps.has(second.w.id),true);assert.equal($('wbTabs').children.length,1);
-  run('toggleWorkbenchDetach(second)');assert.equal(second.detached,false);assert.equal(openApps.has(second.w.id),false);assert.equal($('wbTabs').children.length,2);
+  assert.equal(conversations[1].projectId,projects[0].id);assert.equal($('wbConversations').children.length,1);
+  const projectGroup=()=>$('wbProjects').children[0],nested=()=>projectGroup().children[1];
+  assert.equal(nested().children[0].children[1].textContent,'Projet chat');
+  assert.ok(nested().children[0].classList.contains('selected'));
+  await projectGroup().children[0].children[0].click();assert.equal(nested(),undefined);
+  await projectGroup().children[0].children[0].click();assert.equal(nested().children.length,1);
+  conversations[0].messageCount=2;conversations[0].assistantMessageCount=1;ctx.updateWorkbenchConversations(conversations.slice());
+  assert.ok($('wbConversations').children[0].classList.contains('unread'));
+  await $('wbConversations').children[0].click();assert.ok(!$('wbConversations').children[0].classList.contains('unread'));
+  assert.equal(chatWindows.size,2);await nested().children[0].click();
   run("wbFormNav('taskForm',{projectId:wb.projects[0].id,sourceConversationId:wb.conversations[1].id})");
   field('Titre').value='Développer';field('Objectif / description').value='Créer un module';await submit();
   assert.equal(tasks[0].title,'Développer');assert.equal(tasks[0].sourceConversationId,conversations[1].id);
   run("wbFormNav('runForm',{taskId:wb.tasks[0].id})");await tick();
   assert.equal(field('Moteur IA').value,'engine1');await submit();
-  assert.equal(runs.length,1);assert.equal(requests.find(r=>r.path==='/runs'&&r.body).body.inheritFrom,conversations[1].id);assert.equal($('wbTabs').children.length,3);
+  assert.equal(runs.length,1);assert.equal(requests.find(r=>r.path==='/runs'&&r.body).body.inheritFrom,conversations[1].id);assert.equal(chatWindows.size,3);
   await $('wbAllRuns').click();assert.match(pane.children[0].children[0].textContent,/Agents autonomes/);
   assert.ok(pane.children.some(row=>row.classList.contains('wb-row')));
   await $('wbContextToggle').click();assert.equal($('workbench').classList.contains('wb-context-hidden'),true);
