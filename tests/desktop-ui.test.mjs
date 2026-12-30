@@ -101,9 +101,9 @@ test('Bureau 2.0 : lancement, fenêtres centrées, réduction, restauration, par
 test('Intégrations avancées : retour vers le CLI choisi avec le nouvel environnement et création dédiée indépendante',async()=>{
   const {nodes,$}=nodesFromHtml();
   const local=[{id:'a'.repeat(64),name:'Ubuntu',image:'ubuntu:24.04',state:'running'}],remote=[];
-  let seq=0;
+  let seq=0,confirmDelete=false,confirmation='';
   const requests=[],opened=[],closed=[],accounts=[];
-  for(const id of ['environments','aiAccounts','environmentCreate','advancedIntegrations','accountCreate','agentSetup'])$(id).hidden=true;
+  for(const id of ['environments','aiAccounts','environmentCreate','advancedIntegrations','accountCreate','agentSetup','agents'])$(id).hidden=true;
   const document=new Element();document.createElement=()=>new Element();
   const modes=['codex','claude','openai'].map(mode=>{const b=new Element();b.dataset.aiMode=mode;return b;});
   document.selectors={'[data-ai-mode]':modes};
@@ -119,6 +119,10 @@ test('Intégrations avancées : retour vers le CLI choisi avec le nouvel environ
       if(options?.method==='POST'){body={id:'account1',...JSON.parse(options.body),state:'preparing'};accounts.push(body);}
       else body=accounts;
     }
+    else if(path==='/api/agents/accounts/account1/remove'){
+      accounts.splice(0);body={ok:true,deletedConversations:2};
+    }
+    else if(path==='/api/agents/conversations')body=[];
     else if(path.includes('/status'))body={installed:false,connected:false};
     return {ok:true,status:200,json:async()=>body};
   };
@@ -126,7 +130,7 @@ test('Intégrations avancées : retour vers le CLI choisi avec le nouvel environ
     window:new Element(),ResizeObserver:class{observe(){}},requestAnimationFrame:fn=>fn(),
     openApp:id=>{opened.push(id);$(id).hidden=false;},closeApp:id=>{closed.push(id);$(id).hidden=true;},
     sshBusy:false,setSshMode(){},navigator:{clipboard:{writeText:async()=>{}}},
-    prompt(){},confirm:()=>true,setTimeout:()=>0,clearTimeout(){},WebSocket:class{static OPEN=1;}
+    prompt(){},confirm:message=>{confirmation=message;return confirmDelete;},setTimeout:()=>0,clearTimeout(){},WebSocket:class{static OPEN=1;}
   });
   for(const name of ['environments','ai','codex','agents'])vm.runInContext(scripts[name],ctx);
   await vm.runInContext("setAdvancedMode('codex')",ctx);
@@ -161,6 +165,17 @@ test('Intégrations avancées : retour vers le CLI choisi avec le nouvel environ
   assert.equal(vm.runInContext('advancedMode',ctx),'claude');
   assert.deepEqual(accounts,[{id:'account1',name:'Compte Claude',provider:'claude',state:'preparing'}]);
   assert.equal(requests.filter(([path,method])=>path==='/api/agents/accounts'&&method==='POST').length,1);
+  accounts[0].state='sleeping';accounts[0].conversationCount=2;
+  await vm.runInContext('loadManagedAccounts()',ctx);
+  const card=$('managedAccounts').children[0],button=card.children.at(-1).children.find(b=>b.textContent==='Supprimer');
+  assert.ok(button);assert.ok(card.children.some(n=>n.textContent==='2 conversations'));
+  await button.listeners.get('click')();
+  assert.match(confirmation,/Toutes les conversations de ce compte \(2\)/);
+  assert.equal(accounts.length,1);
+  confirmDelete=true;await button.listeners.get('click')();
+  assert.equal(accounts.length,0);
+  assert.equal(requests.filter(([path])=>path==='/api/agents/accounts/account1/remove').length,1);
+  assert.match($('managedStatus').textContent,/2 conversation/);
 });
 test('HTML : identifiants uniques, formulaires séparés et ressources du bureau',async()=>{
   const unique=new Set();

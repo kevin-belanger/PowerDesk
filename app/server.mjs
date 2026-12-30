@@ -190,10 +190,11 @@ const server = http.createServer(async (req, res) => {
       const login=/^\/api\/agents\/login\/([a-f0-9-]{36})(\/cancel)?$/.exec(path);
       if(login&&req.method==='GET'&&!login[2])return json(res,200,agents.poll(login[1],own.token));
       if(login&&req.method==='POST'&&login[2])return json(res,200,await agents.cancelLogin(login[1],own.token));
-      const accountAction=/^\/api\/agents\/accounts\/([a-f0-9]{64})\/(prepare|status|login|logout)$/.exec(path);
+      const accountAction=/^\/api\/agents\/accounts\/([a-f0-9]{64})\/(prepare|status|login|logout|remove)$/.exec(path);
       if(accountAction){
         const [,id,action]=accountAction;
         if(action==='status'&&req.method==='GET')return json(res,200,await agents.status(id,own.token));
+        if(action==='remove'&&req.method==='POST')return json(res,200,await agents.removeAccount(id));
         if(action!=='status'&&req.method==='POST')return json(res,200,await agents[action](id,own.token));
       }
       const conversation=/^\/api\/agents\/conversations\/([a-f0-9-]{36})(?:\/(send|stop))?$/.exec(path);

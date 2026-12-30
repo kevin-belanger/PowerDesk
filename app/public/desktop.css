@@ -196,3 +196,6 @@ input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline
   .agent-chat{padding:14px;gap:8px}.agent-chat .hero{display:none}.agent-chat textarea{min-height:58px}
   .terminal-tabs-bar{gap:4px}.terminal-tool{font-size:10px;padding:5px 6px}
 }
+
+/* Action destructive explicite dans les gestionnaires. */
+.button.danger{color:#ffb8b9;border-color:#743c49;background:#38242d}.button.danger:hover:not(:disabled){background:#61313d;border-color:#b05a63}

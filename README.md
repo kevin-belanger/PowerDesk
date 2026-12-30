@@ -15,7 +15,7 @@ Le bureau conserve quatre raccourcis de travail : Agents, Terminal, Fichiers par
 | Environnements | Recherche et liste des environnements, création Docker ou connexion SSH dans une fenêtre distincte, consultation de l'état, démarrage, arrêt, redémarrage, renommage, suppression ou retrait, terminal, configuration de la machine hôte. |
 | Montages partagés | Chemin partagé local, statut du bind mount et du lien hôte, configuration SFTP, installation SSHFS, montage et démontage distants ; accessible depuis Environnements et Fichiers partagés. |
 | Clés SSH | Trousseau indépendant : génération, importation, renommage, copie et export public, export privé et suppression ; accessible également depuis les formulaires SSH. |
-| Comptes IA | Comptes exclusivement dédiés aux agents : création du conteneur dédié, installation, authentification, vérification et accès au terminal. |
+| Comptes IA | Comptes exclusivement dédiés aux agents : création du conteneur dédié, installation, authentification, vérification, accès au terminal et suppression définitive. |
 | Intégrations avancées | Installation et connexion des clients Codex et Claude Code dans les environnements Linux, OAuth direct expérimental (modèles et tests). |
 | Paramètres | État du système, ressources, informations sur PowerPilot AI, version et gestion des mises à jour ; raccourci de mise à jour dans Démarrer. |
 
@@ -164,6 +164,8 @@ Le service SFTP, les données et les montages distants sont indépendants du ser
 
 Un conteneur Docker interne et un volume nommé sont créés par compte. Le CLI s’exécute sous l’utilisateur non-root `node`. Le volume `powerpilot-ai-account-<id>-home` conserve les identifiants natifs, les sessions et les fichiers de travail, indépendamment des mises à jour Compose. Les comptes ne figurent pas dans les environnements ordinaires et ne reçoivent pas le socket Docker ni le coffre SSH. Les fichiers de `/shared` restent accessibles selon les permissions Linux (UID 1000 pour le compte dédié). Les autres modes de connexion restent disponibles dans Intégrations avancées, mais ils ne sont pas utilisés par les nouvelles conversations.
 
+**Supprimer** un compte dédié dans Comptes IA efface définitivement ses conversations, historiques et fichiers de travail ainsi que son conteneur et son volume de données. L’application affiche le nombre de conversations et le bouton Supprimer demande confirmation. Termine ou interromps les conversations, ferme les terminaux et annule les connexions avant la suppression. Les autres comptes, les environnements, le dossier /shared et l’abonnement auprès du fournisseur ne sont pas supprimés.
+
 ### Conversations
 
 Dans **Agents → Nouvelle conversation**, choisis le compte, donne un nom, indique les instructions de l’agent et coche uniquement les environnements auxquels il doit accéder. Envoie un message. Chaque conversation reçoit un dossier distinct `/home/node/conversations/<id>` avec les fichiers d’instructions `AGENTS.md` et `CLAUDE.md` gérés par PowerPilot, et son propre identifiant natif de session. Le journal visible et la configuration sont dans `data/agents/state.json`. Sauvegarde aussi les volumes de comptes si tu veux conserver les fichiers de travail et les sessions natives.
@@ -175,7 +177,7 @@ Le serveur MCP commun est relié aux deux CLI via un pont stdio. Il expose `list
 - Deux conversations peuvent travailler simultanément. Un tour est limité à 30 minutes. Un compte inactif est arrêté après 15 minutes, sans effacer ses données ; il redémarre au prochain message ou accès au terminal.
 - Un terminal ou une authentification active empêche la mise en veille. Après un redémarrage du serveur, un tour interrompu n’est pas relancé automatiquement.
 
-Cette première version fournit les conversations interactives, sans planification autonome, profils d’agents réutilisables ni gestion complète de suppression des comptes et des sessions. Les historiques ChatGPT et Claude Web ne sont pas importés.
+Cette première version fournit les conversations interactives, sans planification autonome ni profils d’agents réutilisables. Les conversations peuvent être supprimées avec leur compte dédié ; la suppression individuelle des conversations n’est pas encore disponible. Les historiques ChatGPT et Claude Web ne sont pas importés.
 
 ### Intégrations avancées
 

@@ -12,7 +12,7 @@ const localId='a'.repeat(64),remoteId='ssh-'+'b'.repeat(32),nativeId='01234567-8
 const waitFor=async fn=>{for(let i=0;i<200;i++){const value=await fn();if(value)return value;await delay(10);}throw Error('Timed out');};
 
 test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum, interruption et persistance',async()=>{
-  const dir=await mkdtemp(join(tmpdir(),'powerpilot-agents-'));const runs=[],commands=[],leases=new Set();let agents;
+  const dir=await mkdtemp(join(tmpdir(),'powerpilot-agents-'));const runs=[],commands=[],leases=new Set(),removed=[];let agents,removeError=false;
   const engines={
     environments:{list:async()=>[{id:localId,name:'Docker',state:'running'}],command:async(id,cmd)=>{commands.push([id,cmd]);return 'local output';}},
     ssh:{listRemotes:()=>[{id:remoteId,name:'SSH',kind:'remote',state:'running'}],command:async(id,cmd)=>{commands.push([id,cmd]);return 'remote output';}}
@@ -22,6 +22,7 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     status:async()=>({state:'sleeping'}),
     lease:id=>{const key=Symbol(id);leases.add(key);return ()=>leases.delete(key);},
     sweep:async()=>{},
+    remove:async id=>{account(id);if(removeError)throw Error("Volume indisponible");removed.push(id);},
     command:async(id,script)=>{if(script.includes('claude auth status'))return JSON.stringify({loggedIn:true,authMethod:'claude.ai'});if(script.includes('printf installed'))return 'installed';return '';},
     stdio:async()=>{
       const stdin=new PassThrough(),stdout=new PassThrough();
@@ -51,6 +52,8 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     await agents.send(d.id,{text:'Bonjour'},'owner');
     await assert.rejects(()=>agents.send(third.id,{text:'Troisième'},'owner'),{status:409});
     await waitFor(()=>runs.length===2);
+    await assert.rejects(()=>agents.removeAccount(codex.id),{status:409});
+    assert.deepEqual(removed,[]);
     const first=runs.find(r=>r.cid===c.id),second=runs.find(r=>r.cid===d.id);
     assert.equal(first.argv[0],'codex');assert.equal(second.argv[0],'claude');assert.notEqual(first.token,second.token);
     await assert.rejects(()=>agents.mcp('Bearer bad',{id:1,method:'tools/list'}),{status:403});
@@ -80,20 +83,36 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     agents.close();agents=await createAgents(dir,options);
     assert.equal(agents.getConversation(c.id).messages.at(-1).text,'Réponse 2');
     assert.equal((await agents.listAccounts()).length,2);
+    assert.equal((await agents.listAccounts()).find(a=>a.id===codex.id).conversationCount,2);
+    removeError=true;
+    await assert.rejects(()=>agents.removeAccount(codex.id),/Volume indisponible/);
+    assert.equal(agents.listConversations().length,3);
+    assert.equal((await agents.listAccounts()).length,2);
+    removeError=false;
+    assert.deepEqual(await agents.removeAccount(codex.id),{ok:true,deletedConversations:2});
+    assert.deepEqual(removed,[codex.id]);
+    assert.throws(()=>agents.getConversation(c.id),{status:404});
+    assert.throws(()=>agents.getConversation(third.id),{status:404});
+    assert.equal(agents.getConversation(d.id).accountId,claude.id);
+    await assert.rejects(()=>agents.createConversation({accountId:codex.id,name:'Impossible'}),{status:404});
+    agents.close();agents=await createAgents(dir,options);
+    assert.deepEqual((await agents.listAccounts()).map(a=>a.id),[claude.id]);
+    assert.deepEqual(agents.listConversations().map(c=>c.id),[d.id]);
     assert.doesNotMatch(await readFile(join(dir,'agents/state.json'),'utf8'),new RegExp(first.token));
   }finally{agents?.close();await rm(dir,{recursive:true,force:true});}
 });
 
 test('Conteneur IA : volume persistant, réseau privé, non-root, veille et réveil',async()=>{
-  let clock=0,config,started=0,stopped=0,exists=false,running=false;
+  let clock=0,config,started=0,stopped=0,exists=false,running=false,volumeExists=false,foreign=false;const removedVolumes=[];
   const id='c'.repeat(64);
   const container={
-    async inspect(){if(!exists)throw Object.assign(Error('missing'),{statusCode:404});return {Config:{Labels:{'io.powerpilot.ai-account':id}},State:{Running:running}};},
+    async inspect(){if(!exists)throw Object.assign(Error('missing'),{statusCode:404});return {Config:{Labels:{'io.powerpilot.ai-account':foreign?'autre':id}},State:{Running:running}};},
     async start(){started++;running=true;},
     async stop(){stopped++;running=false;},
+    async remove(options){assert.equal(options.force,true);exists=false;running=false;},
     async exec(options){return {async start(){const stream=new PassThrough();setImmediate(()=>{stream.write('ok');stream.end();});return stream;},async inspect(){return {ExitCode:0};}};}
   };
-  const docker={getContainer:()=>container,getImage:()=>({inspect:async()=>{}}),createContainer:async options=>{config=options;exists=true;return container;},modem:{demuxStream:(stream,stdout)=>stream.pipe(stdout,{end:false})}};
+  const docker={getContainer:()=>container,getVolume:name=>({async remove(){if(!volumeExists)throw Object.assign(Error("missing"),{statusCode:404});removedVolumes.push(name);volumeExists=false;}}),getImage:()=>({inspect:async()=>{}}),createContainer:async options=>{config=options;exists=true;volumeExists=true;return container;},modem:{demuxStream:(stream,stdout)=>stream.pipe(stdout,{end:false})}};
   const runtime=createAgentRuntimes(docker,{account:x=>{assert.equal(x,id);return {id,provider:'codex'};},hostDir:'/srv/powerpilot',sharedPath:'/srv/powerpilot/data/shared',now:()=>clock,idleMs:100});
   await runtime.ensure(id);
   assert.equal(started,1);assert.equal(config.User,'node');
@@ -102,8 +121,13 @@ test('Conteneur IA : volume persistant, réseau privé, non-root, veille et rév
   assert.ok(config.HostConfig.Mounts.some(m=>m.Type==='volume'&&m.Target==='/home/node'));
   assert.ok(config.HostConfig.Mounts.some(m=>m.Target==='/powerpilot/mcp-bridge.mjs'&&m.ReadOnly));
   assert.ok(config.HostConfig.Mounts.some(m=>m.Target==='/shared'));
-  const release=runtime.lease(id);clock=200;await runtime.sweep([id]);assert.equal(stopped,0);
+  const release=runtime.lease(id);await assert.rejects(()=>runtime.remove(id),{status:409});assert.equal(exists,true);clock=200;await runtime.sweep([id]);assert.equal(stopped,0);
   release();clock=301;await runtime.sweep([id]);assert.equal(stopped,1);assert.equal((await runtime.status(id)).state,'sleeping');
   await runtime.ensure(id);assert.equal(started,2);assert.equal((await runtime.status(id)).state,'running');
+  foreign=true;await assert.rejects(()=>runtime.remove(id),{status:409});assert.equal(volumeExists,true);assert.equal(exists,true);
+  foreign=false;
+  await runtime.remove(id);assert.equal(exists,false);assert.equal(volumeExists,false);
+  assert.deepEqual(removedVolumes,['powerpilot-ai-account-'+id+'-home']);
+  await runtime.remove(id);assert.equal(removedVolumes.length,1);
   assert.equal(quote("a'b"),"'a'\\''b'");
 });

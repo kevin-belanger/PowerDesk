@@ -80,6 +80,9 @@ test('interface, API système et persistance après redémarrage', async () => {
     assert.match(desktop,/id="advancedIntegrations"/);
     assert.doesNotMatch(desktop,/id="managedPlacement"/);
     assert.equal((await request(base+'/assets/ai.js')).status,200);
+    const removeAgent=base+'/api/agents/accounts/'+'a'.repeat(64)+'/remove';
+    assert.equal((await fetch(removeAgent,{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,401);
+    assert.equal((await request(removeAgent,{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,404);
     assert.equal((await request(base+'/assets/codex.js')).status,200);
     assert.match(desktop,/id="aiCodex"/);
     assert.equal((await fetch(base+'/api/ai/codex/'+'a'.repeat(64)+'/status')).status,401);

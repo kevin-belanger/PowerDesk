@@ -28,13 +28,18 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
   const conversation=id=>{const row=state.conversations.find(c=>c.id===id);if(!row)throw fail(404,'Conversation introuvable');return row;};
   const runtime=runtimeFactory(docker,{account,sharedPath,hostDir,idleMs});
   const codex=createCodexAccounts(runtime,ssh,{version}),claude=createClaudeAccounts(runtime,ssh);
-  const jobs=new Map(),tokens=new Map(),authChecks=new Map();
+  const jobs=new Map(),tokens=new Map(),authChecks=new Map(),deleting=new Set();
+  function availableAccount(id){
+    const row=account(id);
+    if(deleting.has(id))throw fail(409,'Suppression du compte IA en cours.');
+    return row;
+  }
   // Les tâches en cours au moment d'une mise à jour ne sont pas relancées automatiquement.
   const interrupted=state.conversations.filter(c=>c.status==='running');
   if(interrupted.length)await mutate(s=>{for(const c of s.conversations)if(c.status==='running'){c.status='interrupted';c.error='Le serveur a redémarré. La session peut être reprise.';}});
   // Annule un éventuel processus orphelin sans réveiller un compte arrêté.
   for(const c of interrupted)await runtime.stopTurn?.(c.accountId,c.id).catch(e=>console.error('Reprise IA : '+e.message));
-  const timer=setInterval(()=>runtime.sweep(state.accounts.map(a=>a.id)).catch(e=>console.error('Veille IA : '+e.message)),30000);timer.unref();
+  const timer=setInterval(()=>runtime.sweep(state.accounts.filter(a=>!deleting.has(a.id)).map(a=>a.id)).catch(e=>console.error('Veille IA : '+e.message)),30000);timer.unref();
   async function allowedEnvironments(ids){
     const local=await environments.list().catch(()=>[]);
     return [...local,...ssh.listRemotes()].filter(e=>ids.includes(e.id)&&e.state!=='unconfigured');
@@ -42,7 +47,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
   const view=c=>({...c,status:jobs.has(c.id)?'running':c.status,partial:jobs.get(c.id)?.partial||''});
   const updateConversation=(id,fn)=>mutate(s=>fn(s.conversations.find(c=>c.id===id)));
   async function authStatus(id,owner){
-    const provider=account(id).provider;
+    const provider=availableAccount(id).provider;
     const prior=authChecks.get(id)||Promise.resolve();
     const check=prior.catch(()=>{}).then(()=>provider==='codex'?codex.status(id,owner):claude.status(id));
     authChecks.set(id,check);
@@ -108,33 +113,54 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
   }
   return {
     async listAccounts(){
-      return Promise.all(state.accounts.map(async a=>({...a,...await runtime.status(a.id).catch(e=>({state:'error',error:e.message}))})));
+      return Promise.all(state.accounts.map(async a=>({
+        ...a,conversationCount:state.conversations.filter(c=>c.accountId===a.id).length,
+        ...(deleting.has(a.id)?{state:'deleting'}:await runtime.status(a.id).catch(e=>({state:'error',error:e.message})))
+      })));
     },
     async createAccount(body){
       if(!['codex','claude'].includes(body.provider))throw fail(400,'Fournisseur invalide');
       const a={id:randomBytes(32).toString('hex'),name:name(body.name),provider:body.provider,createdAt:Date.now()};
       await mutate(s=>s.accounts.push(a));runtime.ensure(a.id).catch(()=>{});return a;
     },
-    prepare(id){account(id);runtime.ensure(id).catch(()=>{});return {ok:true};},
+    async removeAccount(id){
+      availableAccount(id);
+      if([...jobs.values()].some(j=>j.accountId===id))throw fail(409,'Interromps les conversations de ce compte avant de le supprimer.');
+      if(authChecks.has(id))throw fail(409,'Attends la fin de la vérification du compte.');
+      deleting.add(id);
+      try{
+        await runtime.remove(id);
+        return await mutate(s=>{
+          const deletedConversations=s.conversations.filter(c=>c.accountId===id).length;
+          s.conversations=s.conversations.filter(c=>c.accountId!==id);
+          s.accounts=s.accounts.filter(a=>a.id!==id);
+          return {ok:true,deletedConversations};
+        });
+      }finally{deleting.delete(id);}
+    },
+    prepare(id){availableAccount(id);runtime.ensure(id).catch(()=>{});return {ok:true};},
     status:authStatus,
-    async login(id,owner){if(account(id).provider!=='codex')throw fail(400,'Utilise le terminal Claude.');return codex.begin(id,owner);},
+    async login(id,owner){if(availableAccount(id).provider!=='codex')throw fail(400,'Utilise le terminal Claude.');return codex.begin(id,owner);},
     poll:(id,owner)=>codex.poll(id,owner),cancelLogin:(id,owner)=>codex.cancel(id,owner),
-    async logout(id){if([...jobs.values()].some(j=>j.accountId===id))throw fail(409,'Interromps les conversations avant de déconnecter ce compte.');return (account(id).provider==='codex'?codex:claude).logout(id);},
-    terminal(id){return runtime.terminal(id);},
+    async logout(id){if([...jobs.values()].some(j=>j.accountId===id))throw fail(409,'Interromps les conversations avant de déconnecter ce compte.');return (availableAccount(id).provider==='codex'?codex:claude).logout(id);},
+    terminal(id){availableAccount(id);return runtime.terminal(id);},
     listConversations(){return state.conversations.map(c=>({id:c.id,name:c.name,accountId:c.accountId,status:view(c).status,updatedAt:c.updatedAt}));},
     getConversation:id=>view(conversation(id)),
     async createConversation(body){
-      account(body.accountId);
+      availableAccount(body.accountId);
       const ids=Array.isArray(body.environmentIds)?[...new Set(body.environmentIds)]:[];
       if(ids.length>100||ids.some(id=>typeof id!=='string'||!/^(?:[a-f0-9]{64}|ssh-[a-f0-9]{32})$/.test(id)))throw fail(400,'Environnements invalides');
       if((await allowedEnvironments(ids)).length!==ids.length)throw fail(400,'Un environnement sélectionné n’existe plus.');
       const instructions=body.instructions||'';
       if(typeof instructions!=='string'||instructions.length>20000)throw fail(400,'Instructions trop longues');
       const c={id:randomUUID(),accountId:body.accountId,name:name(body.name),instructions,environmentIds:ids,sessionId:null,messages:[],status:'sleeping',error:'',updatedAt:Date.now()};
-      await mutate(s=>s.conversations.push(c));return c;
+      await mutate(s=>{
+        availableAccount(c.accountId);
+        s.conversations.push(c);
+      });return c;
     },
     async send(id,body,owner){
-      const c=conversation(id),prompt=body.text;
+      const c=conversation(id),prompt=body.text;availableAccount(c.accountId);
       if(typeof prompt!=='string'||!prompt.trim()||prompt.length>30000)throw fail(400,'Message invalide (maximum 30 000 caractères).');
       if(jobs.has(id)||jobs.size>=maxConcurrent)throw fail(409,'Limite de '+maxConcurrent+' tâches simultanées atteinte ou conversation déjà active.');
       const job={accountId:c.accountId,partial:'',cancelled:false};

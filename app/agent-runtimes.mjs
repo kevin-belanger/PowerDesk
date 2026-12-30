@@ -8,7 +8,7 @@ const prefix='export PATH="$HOME/.local/bin:$HOME/.codex/bin:$PATH"; ';
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 export const quote=s=>"'"+String(s).replaceAll("'","'\\''")+"'";
 export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='powerpilot-ai_default',idleMs=900000,now=Date.now}){
-  const preparing=new Map(),leases=new Map(),last=new Map(),errors=new Map(),stopping=new Map(),ready=new Set();
+  const preparing=new Map(),leases=new Map(),last=new Map(),errors=new Map(),stopping=new Map(),ready=new Set(),removing=new Set();
   let pulling;
   const name=id=>'powerpilot-ai-account-'+id;
   async function owned(id){
@@ -28,9 +28,13 @@ export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='
     })().finally(()=>{pulling=null;});
     return pulling;
   }
+  function available(id){
+    account(id);
+    if(removing.has(id))throw fail(409,'Suppression du compte IA en cours.');
+  }
   function touch(id){last.set(id,now());}
   function lease(id){
-    account(id);touch(id);leases.set(id,(leases.get(id)||0)+1);
+    available(id);touch(id);leases.set(id,(leases.get(id)||0)+1);
     let released=false;return ()=>{if(released)return;released=true;leases.set(id,Math.max(0,(leases.get(id)||1)-1));touch(id);};
   }
   async function execStream(container,cmd,{user='node',cwd=home,env=[],stdin=false,tty=false}={}){
@@ -86,7 +90,7 @@ export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='
     ready.add(id);return c;
   }
   async function ensure(id){
-    account(id);touch(id);
+    available(id);touch(id);
     if(!preparing.has(id)){
       errors.delete(id);
       const job=provision(id).catch(e=>{errors.set(id,e.message);throw e;}).finally(()=>{preparing.delete(id);touch(id);});
@@ -144,18 +148,36 @@ export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='
       return {...run,cancel:()=>stopProcess(c,conversation,true)};
     }catch(e){release();throw e;}
   }
+  async function remove(id){
+    account(id);
+    if(removing.has(id))throw fail(409,'Suppression du compte IA en cours.');
+    if(preparing.has(id))throw fail(409,'Attends la fin de la préparation du compte.');
+    if(leases.get(id)>0)throw fail(409,'Ferme les terminaux et termine ou annule les opérations de ce compte avant de le supprimer.');
+    removing.add(id);
+    try{
+      if(stopping.has(id))await stopping.get(id);
+      const entry=await owned(id);
+      if(entry)await entry.container.remove({force:true}).catch(e=>{if(e.statusCode!==404)throw e;});
+      // Le volume nommé doit être supprimé explicitement, jamais le bind mount /shared.
+      await docker.getVolume(name(id)+'-home').remove().catch(e=>{
+        if(e.statusCode===409)throw fail(409,'Le volume du compte est encore utilisé. Réessaie après avoir libéré le volume.');
+        if(e.statusCode!==404)throw e;
+      });
+      ready.delete(id);errors.delete(id);last.delete(id);leases.delete(id);
+    }finally{removing.delete(id);}
+  }
   async function sweep(ids){
     for(const id of ids){
-      if(preparing.has(id)||leases.get(id)>0)continue;
+      if(removing.has(id)||preparing.has(id)||leases.get(id)>0)continue;
       // Après un redémarrage du contrôleur, accorde un délai complet.
       if(!last.has(id)){touch(id);continue;}
       if(now()-last.get(id)<idleMs)continue;
       const entry=await owned(id);
-      if(entry?.info.State.Running&&!preparing.has(id)&&!leases.get(id)&&now()-last.get(id)>=idleMs){
+      if(entry?.info.State.Running&&!removing.has(id)&&!preparing.has(id)&&!leases.get(id)&&now()-last.get(id)>=idleMs){
         const stop=entry.container.stop({t:10});stopping.set(id,stop);
         try{await stop;}finally{stopping.delete(id);}
       }
     }
   }
-  return {ensure,status,command,stdio,terminal,startTurn,stopTurn,sweep,lease,touch};
+  return {ensure,status,command,stdio,terminal,startTurn,stopTurn,sweep,lease,touch,remove};
 }

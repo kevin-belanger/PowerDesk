@@ -1,26 +1,28 @@
 const agentApi=(path,body)=>envApi('/api/agents'+path,body);
 const managedMessage=text=>{$('managedStatus').textContent=text;};
 const agentMessage=text=>{$('agentStatus').textContent=text;};
-let managedAttempt=null,managedPoll=null,managedBusy=false,managedRefreshTimer=null,managedCreateBusy=false;
-const managedStates={new:'À préparer',preparing:'Installation en cours…',running:'Disponible',sleeping:'En veille',error:'Erreur'};
+let managedAttempt=null,managedPoll=null,managedLoadGeneration=0,managedRefreshTimer=null,managedCreateBusy=false;
+const managedStates={new:'À préparer',preparing:'Installation en cours…',running:'Disponible',sleeping:'En veille',error:'Erreur',deleting:'Suppression en cours…'};
 const managedInfo=new Map();
 function managedAction(label,fn,primary=false){
   const button=commandButton(label,async()=>{button.disabled=true;try{await fn();}catch(e){managedMessage(e.message);}finally{button.disabled=false;}},primary);
   return button;
 }
 async function loadManagedAccounts(){
-  if(managedBusy)return;
-  managedBusy=true;clearTimeout(managedRefreshTimer);
+  const generation=++managedLoadGeneration;clearTimeout(managedRefreshTimer);
   try{
     const accounts=await agentApi('/accounts'),list=$('managedAccounts');
+    if(generation!==managedLoadGeneration)return;
     list.replaceChildren();
     if(!accounts.length)list.append(el('p','empty-env','Aucun compte dédié.'));
     for(const a of accounts){
       const box=el('div','ai-account'),actions=el('div','ai-actions'),info=managedInfo.get(a.id),base='/accounts/'+a.id;
       box.append(el('strong','',a.name+' · '+(a.provider==='codex'?'Codex':'Claude Code')),el('p','',managedStates[a.state]||a.state));
+      const count=a.conversationCount||0;
+      box.append(el('p','',count+' conversation'+(count===1?'':'s')));
       if(a.error)box.append(el('p','',a.error));
       if(info)box.append(el('p','',info.connected?[info.email,info.subscription,'Connecté'].filter(Boolean).join(' · '):'Non connecté'));
-      if(a.state!=='preparing'){
+      if(!['preparing','deleting'].includes(a.state)){
         if(['error','new'].includes(a.state))actions.append(managedAction('Préparer',async()=>{await agentApi(base+'/prepare',{});await loadManagedAccounts();},true));
         else{
           actions.append(managedAction('Vérifier la connexion',async()=>{
@@ -34,13 +36,27 @@ async function loadManagedAccounts(){
           actions.append(managedAction('Terminal',()=>openTerminal({id:'ai-'+a.id,name:a.name})));
         }
       }
+      if(a.state!=='deleting'){
+        const remove=managedAction('Supprimer',async()=>{
+          if(!confirm('Supprimer définitivement « '+a.name+' » ?\n\nToutes les conversations de ce compte ('+count+'), leur historique, leurs fichiers de travail et les identifiants locaux seront perdus. Le conteneur et son volume seront supprimés.\n\nLes autres comptes, les environnements, /shared et ton abonnement ne sont pas supprimés.\n\nCette action est irréversible.'))return;
+          managedMessage('Suppression du compte…');
+          const result=await agentApi(base+'/remove',{});
+          managedInfo.delete(a.id);
+          await loadManagedAccounts();
+          await loadAgentConversations();
+          if(!$('agentSetup').hidden)await loadAgentChoices();
+          managedMessage('Compte supprimé, '+result.deletedConversations+' conversation(s) supprimée(s).');
+        });
+        remove.classList.add('danger');
+        if(a.state==='preparing'){remove.disabled=true;remove.title='Attends la fin de la préparation du compte.';}
+        actions.append(remove);
+      }
       box.append(actions);list.append(box);
     }
-    if(accounts.some(a=>a.state==='preparing')){
+    if(accounts.some(a=>['preparing','deleting'].includes(a.state))){
       managedRefreshTimer=setTimeout(()=>{if(!$('aiAccounts').hidden)loadManagedAccounts();},2000);
     }
-  }catch(e){managedMessage(e.message);}
-  finally{managedBusy=false;}
+  }catch(e){if(generation===managedLoadGeneration)managedMessage(e.message);}
 }
 $('aiRefresh').addEventListener('click',loadManagedAccounts);
 $('managedNew').addEventListener('click',()=>{
@@ -104,6 +120,7 @@ async function loadAgentConversations(preferredId){
     const list=await agentApi('/conversations');
     if(request!==agentListGeneration)return;
     agentConversations=list;
+    for(const id of agentDrafts.keys())if(!list.some(c=>c.id===id))agentDrafts.delete(id);
     const preferred=preferredId||agentSelected;
     await selectAgent(list.some(c=>c.id===preferred)?preferred:list[0]?.id||'');
   }catch(e){agentMessage(e.message);}
@@ -116,7 +133,10 @@ async function syncAgentList(){
     const list=await agentApi('/conversations');
     if(request!==agentListGeneration)return;
     if(JSON.stringify(list)!==JSON.stringify(agentConversations)){
-      agentConversations=list;renderAgentNavigation();
+      agentConversations=list;
+      for(const id of agentDrafts.keys())if(!list.some(c=>c.id===id))agentDrafts.delete(id);
+      if(agentSelected&&!list.some(c=>c.id===agentSelected))await selectAgent(list[0]?.id||'');
+      else renderAgentNavigation();
     }
   }catch{}
   finally{if(request===agentListGeneration&&!$('agents').hidden)agentListTimer=setTimeout(syncAgentList,5000);}
@@ -124,7 +144,7 @@ async function syncAgentList(){
 async function selectAgent(id){
   clearTimeout(agentTimer);
   if(id!==agentSelected){
-    if(agentSelected)agentDrafts.set(agentSelected,$('agentPrompt').value);
+    if(agentSelected&&agentConversations.some(c=>c.id===agentSelected))agentDrafts.set(agentSelected,$('agentPrompt').value);
     $('agentPrompt').value=agentDrafts.get(id)||'';
     agentRendering='';
   }
@@ -166,8 +186,9 @@ async function loadAgentChoices(){
     const [accounts,local,remote]=await Promise.all([agentApi('/accounts'),envApi('/api/environments').catch(()=>[]),envApi('/api/remote-environments').catch(()=>[])]);
     if(request!==agentChoicesGeneration)return;
     select.replaceChildren();
-    for(const a of accounts){const opt=el('option','',a.name+' · '+a.provider);opt.value=a.id;select.append(opt);}
-    if(accounts.some(a=>a.id===old))select.value=old;
+    const available=accounts.filter(a=>a.state!=='deleting');
+    for(const a of available){const opt=el('option','',a.name+' · '+a.provider);opt.value=a.id;select.append(opt);}
+    if(available.some(a=>a.id===old))select.value=old;
     allowed.replaceChildren();
     const envs=[...remote,...local].filter(i=>i.state!=='unconfigured');
     for(const item of envs){
@@ -175,8 +196,8 @@ async function loadAgentChoices(){
       label.append(check,document.createTextNode(item.name));allowed.append(label);
     }
     if(!envs.length)allowed.append(el('p','small-copy','Aucun environnement configuré. Les accès MCP sont facultatifs.'));
-    $('agentCreate').querySelector('button[type=submit]').disabled=!accounts.length;
-    $('agentSetupStatus').textContent=!accounts.length?'Crée et connecte d’abord un compte dédié dans Comptes IA.':'Les accès MCP sont facultatifs.';
+    $('agentCreate').querySelector('button[type=submit]').disabled=!available.length;
+    $('agentSetupStatus').textContent=!available.length?'Crée et connecte d’abord un compte dédié dans Comptes IA.':'Les accès MCP sont facultatifs.';
   }catch(e){if(request===agentChoicesGeneration)$('agentSetupStatus').textContent=e.message;}
 }
 $('agentOpenAccounts').addEventListener('click',()=>openApp('aiAccounts'));
