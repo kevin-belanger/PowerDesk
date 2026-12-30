@@ -78,21 +78,20 @@ function configFor(kind,b,prior={}){
   if(kind==='rclone')return b.rcloneConfig?rcloneConfig(b.rcloneConfig):prior.type?{type:prior.type}:null;
   throw fail(400,'Type de connecteur invalide.');
 }
-function serviceSettings(kind,body,prior={}){
+function connectorSettings(kind,body,prior={}){
   const serviceCategory=kind==='mcp'?(body.serviceCategory??prior.serviceCategory??''):'';
-  if(!['','web','image','other'].includes(serviceCategory))throw fail(400,'Catégorie de service invalide.');
-  const service=isService({kind,serviceCategory});
-  return {serviceCategory,global:service&&(body.global??prior.global??false)===true,preferred:serviceKinds.has(kind)&&(body.preferred??prior.preferred??false)===true};
+  if(!['','productivity','storage','development','web','image','audio','other'].includes(serviceCategory))throw fail(400,'Catégorie de connecteur invalide.');
+  return {serviceCategory,global:(body.global??prior.global??false)===true,preferred:serviceKinds.has(kind)&&(body.preferred??prior.preferred??false)===true};
 }
 function serviceGroup(c){return ['searxng','brave'].includes(c.kind)?'search':c.kind;}
 function setPreferred(rows,c){if(c.preferred)for(const other of rows)if(other.id!==c.id&&serviceGroup(other)===serviceGroup(c))other.preferred=false;}
 function publicRecord(c){
   const {bearer,password,clientSecret,content,token,...config}=c.config;
   if(c.kind==='google')config.driveAccess??='limited';
-  return {id:c.id,name:c.name,kind:c.kind,config,readOnly:!!c.readOnly,connected:c.kind==='google'?!!c.token?.refresh_token:true,hasSecret:!!(bearer||password||clientSecret||token||c.kind==='rclone'),createdAt:c.createdAt,...(isService(c)?{service:true,serviceCategory:c.serviceCategory||'',global:!!c.global,preferred:!!c.preferred}:{})};
+  return {id:c.id,name:c.name,kind:c.kind,config,readOnly:!!c.readOnly,connected:c.kind==='google'?!!c.token?.refresh_token:true,hasSecret:!!(bearer||password||clientSecret||token||c.kind==='rclone'),createdAt:c.createdAt,global:!!c.global,...(isService(c)?{service:true,serviceCategory:c.serviceCategory||'',preferred:!!c.preferred}:{})};
 }
 const readGoogle=tool=>tool.readOnly||/^(?:list_|search_|get_|read_|export_|download_|batch_get_)/.test(tool.remoteName);
-export async function createConnectors(dataDir,{docker,hostDir,version='0.15.0',fetcher=fetch,runner=createConnectorRunner(docker,{hostDir,dataDir}),serviceRuntime=createServiceRuntime(docker,hostDir,{fetcher}),readPage}={}){
+export async function createConnectors(dataDir,{docker,hostDir,version='0.15.1',fetcher=fetch,runner=createConnectorRunner(docker,{hostDir,dataDir}),serviceRuntime=createServiceRuntime(docker,hostDir,{fetcher}),readPage}={}){
   const folder=resolve(dataDir,'connectors'),file=resolve(folder,'state.json');
   await mkdir(folder,{recursive:true,mode:0o700});
   // Interrupted helpers cannot resume; clear staged credentials/files after restart.
@@ -169,13 +168,13 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.15.0',
   }
   return {
     list:()=>records.map(publicRecord),
-    defaults:()=>records.filter(c=>isService(c)&&c.global).map(c=>({id:c.id,mode:c.readOnly?'read':'write'})),
+    defaults:()=>records.filter(c=>c.global===true).map(c=>({id:c.id,mode:c.readOnly?'read':'write'})),
     serviceTools(grants){
       const names=new Set(records.flatMap(c=>serviceTools(c).map(t=>t.name)));
       return [...names].flatMap(name=>{const providers=serviceProviders(name,grants);if(!providers.length)return [];const t=serviceTools(providers[0]).find(t=>t.name===name);return [{...t,description:t.description+' Fournisseur préféré : '+providers[0].name+'. Alternatives : '+providers.map(c=>c.name+' ('+c.id+')').join(', ')+'. Le moteur natif reste disponible.',inputSchema:{...t.inputSchema,properties:{...t.inputSchema.properties,providerId:{type:'string',description:'ID du fournisseur autorisé (facultatif).'}}}}];});
     },
     serviceProvider(name,grants,id){const rows=serviceProviders(name,grants);const chosen=id===undefined?rows[0]:rows.find(c=>c.id===id);if(!chosen)throw fail(403,'Aucun fournisseur autorisé pour cet outil.');return chosen.id;},
-    available:grants=>records.filter(c=>(grants||[]).some(g=>g.id===c.id)).map(c=>({id:c.id,name:c.name,kind:c.kind,access:c.readOnly?'read':accessFor(c.id,grants),connected:publicRecord(c).connected,...(isService(c)?{service:true,serviceCategory:c.serviceCategory||'',global:!!c.global,preferred:!!c.preferred}:{})})),
+    available:grants=>records.filter(c=>(grants||[]).some(g=>g.id===c.id)).map(c=>({id:c.id,name:c.name,kind:c.kind,access:c.readOnly?'read':accessFor(c.id,grants),connected:publicRecord(c).connected,global:!!c.global,...(isService(c)?{service:true,serviceCategory:c.serviceCategory||'',preferred:!!c.preferred}:{})})),
     validate(grants){
       if(grants===undefined)return [];
       if(!Array.isArray(grants)||grants.length>100||grants.some(g=>!g||typeof g.id!=='string'||!['read','write'].includes(g.mode)))throw fail(400,'Connecteurs autorisés invalides.');
@@ -187,7 +186,7 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.15.0',
       let config=configFor(kind,body);
       if(!config)throw fail(400,'Configuration Rclone requise.');
       if(kind==='rclone')config=await saveRclone(id,config);
-      const c={id,kind,name,config,readOnly:body.readOnly===true,createdAt:Date.now(),...serviceSettings(kind,body)};
+      const c={id,kind,name,config,readOnly:body.readOnly===true,createdAt:Date.now(),...connectorSettings(kind,body)};
       try{await mutate(rows=>{rows.push(c);setPreferred(rows,c);});}catch(e){if(kind==='rclone')await rm(resolve(folder,id),{recursive:true,force:true});throw e;}
       return publicRecord(c);
     },
@@ -197,7 +196,7 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.15.0',
         const c=get(id),name=text(body.name??c.name,80,'Nom',true);let config=configFor(c.kind,body,c.config);
         if(c.kind==='rclone')config=await saveRclone(id,config);
         const reset=c.kind==='google'&&(JSON.stringify(config)!==JSON.stringify(configFor('google',{},c.config))||(typeof body.readOnly==='boolean'&&body.readOnly!==c.readOnly));
-        const settings=serviceSettings(c.kind,body,c);
+        const settings=connectorSettings(c.kind,body,c);
         if(c.kind==='searxng'&&c.config.local&&!config.local)await serviceRuntime.remove(id);
         invalidate(id);
         return mutate(rows=>{const r=rows.find(r=>r.id===id);Object.assign(r,{name,config,readOnly:typeof body.readOnly==='boolean'?body.readOnly:r.readOnly},settings);setPreferred(rows,r);if(reset)delete r.token;return publicRecord(r);});

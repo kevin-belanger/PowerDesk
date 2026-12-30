@@ -99,7 +99,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
     })),warning};
   }
   function connectorCatalog(){
-    return (connectors?.list?.()||[]).map(c=>({id:c.id,name:c.name,kind:c.kind,readOnly:c.readOnly,connected:c.connected,services:c.kind==='google'?c.config?.services:undefined,...(c.service?{service:true,global:c.global,preferred:c.preferred,serviceCategory:c.serviceCategory}:{}),
+    return (connectors?.list?.()||[]).map(c=>({id:c.id,name:c.name,kind:c.kind,readOnly:c.readOnly,connected:c.connected,services:c.kind==='google'?c.config?.services:undefined,global:!!c.global,...(c.service?{service:true,preferred:c.preferred,serviceCategory:c.serviceCategory}:{}),
       ...resourceMetadata('connector',c.id)}));
   }
   async function hostResources(hostId='local',caller=null){
@@ -592,7 +592,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
           if(toolName!=='call_connector_tool'){const {providerId,...toolArgs}=args;args={connectorId:connectors.serviceProvider(toolName,access().connectorGrants,providerId),tool:toolName,arguments:toolArgs};}
           const conn=connectors.available(access().connectorGrants).find(x=>x.id===args.connectorId);
           if(!conn)throw Error('Ce connecteur n’est pas autorisé.');
-          const key='connector-'+randomUUID(),label=(conn.service?'Service':'Connecteur')+' · '+conn.name+' · '+String(args.tool||'').slice(0,150);
+          const key='connector-'+randomUUID(),label='Connecteur · '+conn.name+' · '+String(args.tool||'').slice(0,150);
           summarizeActivity(job,{key,label,state:'running'},token);job.resourceActivity.set(key,conn.id);
           const signal=job.controller.signal;
           try{

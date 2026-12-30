@@ -227,6 +227,10 @@ input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline
 
 /* Central connector manager and per-conversation grants */
 .connector-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.connector-category{grid-column:1/-1;margin:12px 0 0;font-size:14px;color:var(--muted)}
+.connector-category:first-child{margin-top:0}
+#connectorFilter{width:auto;max-width:100%;font:inherit;font-size:13px;color:var(--fg);background:#0e1925;border:1px solid #324758;border-radius:7px;padding:8px}
+#servicePreferredLabel[hidden]{display:none!important}
 .connector-card{background:#172633;border:1px solid #30414f;border-radius:9px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .connector-info{display:flex;flex-direction:column;gap:5px;overflow-wrap:anywhere}.connector-info small{color:var(--muted)}.connector-info p{margin:0}
 .connector-fields{display:flex;flex-direction:column;gap:12px}.connector-fields h3{margin:6px 0 0}.connector-fields textarea{min-height:180px;font-family:monospace}

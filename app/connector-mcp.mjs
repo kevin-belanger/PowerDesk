@@ -46,7 +46,7 @@ export async function responseJSON(response,id,method='',responseLimit=maxRespon
     throw fail(502,'Flux MCP terminé sans résultat.');
   }finally{await reader.cancel().catch(()=>{});}
 }
-export function createMcpClient({url,bearer='',google=false,fetcher=fetch,version='0.15.0',signal,responseLimit=maxResponse,toolTimeoutMs=45000}){
+export function createMcpClient({url,bearer='',google=false,fetcher=fetch,version='0.15.1',signal,responseLimit=maxResponse,toolTimeoutMs=45000}){
   let session='',protocol='2025-03-26',sequence=0,initialized=false;
   const googleProtocol='2026-07-28';
   const meta={'io.modelcontextprotocol/protocolVersion':googleProtocol,'io.modelcontextprotocol/clientInfo':{name:'PowerPilot AI',version},'io.modelcontextprotocol/clientCapabilities':{elicitation:{form:{}}}};

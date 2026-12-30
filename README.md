@@ -9,8 +9,7 @@ Depuis la version 0.13, l’espace IA est l’écran principal. Le menu **Outils
 | Application | Fonctions |
 | --- | --- |
 | Agents | Gestionnaire de conversations et fenêtres indépendantes regroupées dans la barre des tâches ; organisation par projet, recherche, épingles, archives, historique Markdown, changement de moteur, brouillons, fichiers, journal d’activité, réglages, branches et suivi des tâches. |
-| Connecteurs | Google Workspace, serveurs MCP HTTP, Git/GitHub, stockages Rclone, comptes IMAP/SMTP ; identifiants centralisés et autorisations par projet ou conversation. |
-| Services | Recherche web, lecture de pages, génération/modification/analyse d’images et MCP spécialisés ; fournisseurs configurables indépendants des moteurs. |
+| Connecteurs | Catalogue unique par catégorie : Google Workspace, Git/GitHub, stockages, courriel, recherche/lecture web, images et MCP externes ; identifiants centralisés et autorisations globales (facultatives), par projet ou conversation. |
 | Terminal | Sessions Docker et SSH indépendantes, onglets, ouverture d'une nouvelle session dans le même environnement, accès aux environnements, copie et collage, réduction sans déconnexion. |
 | Fichiers partagés | Explorateur avec arborescence, chemin, navigation, recherche, tri, sélection multiple, création, téléversement, téléchargement, renommage, suppression, copie et déplacement. Accès direct à la configuration des montages. |
 | Bloc-notes | Édition et sauvegarde des notes persistantes. |
@@ -27,9 +26,11 @@ Dans **Comptes IA → Ajouter un compte**, choisis le fournisseur et le nom du c
 
 Dans le terminal, sélectionne du texte puis appuie sur **Entrée** pour le copier sans envoyer de retour à la ligne au shell. Sans sélection, Entrée conserve son comportement habituel.
 
-## Services indépendants des moteurs (0.15.0)
+## Catalogue des connecteurs unifié (0.15.1)
 
-Dans **Démarrer → Services** (ou l’onglet Services des Connecteurs), ajoute les fournisseurs souhaités. Le catalogue, les identifiants et les autorisations réutilisent le système de connecteurs existant. Aucun service n’est installé ni aucun appel payant lancé à la mise à jour.
+Dans **Démarrer → Connecteurs** (ou depuis la navigation de l’espace IA), ajoute ou retrouve tous tes connecteurs dans un seul catalogue, classé par catégorie : Productivité, Stockage, Développement, Web, Images, Audio et Personnalisés. Les connecteurs MCP HTTP externes peuvent être rangés dans la catégorie de ton choix ; les autres sont classés automatiquement. Audio accepte actuellement des MCP externes, sans fournisseur intégré. Les identifiants, accès, préférences et conteneurs existants sont conservés. Aucun service n’est installé ni aucun appel payant lancé à la mise à jour.
+
+### Capacités indépendantes des moteurs (0.15.0)
 
 | Fournisseur | Capacités | Configuration |
 | --- | --- | --- |
@@ -41,7 +42,7 @@ Dans **Démarrer → Services** (ou l’onglet Services des Connecteurs), ajoute
 
 **SearXNG local** : indique un nom, sélectionne le conteneur local, enregistre puis clique sur **Tester**. PowerPilot télécharge l’image si nécessaire et démarre un conteneur indépendant sur son réseau Docker (512 Mio, 1 vCPU, aucun port publié). La configuration JSON est fournie dans `runtime/searxng-settings.yml`. La première recherche peut prendre du temps ; les moteurs sources peuvent limiter les requêtes provenant d’un VPS. La suppression de ce fournisseur retire son conteneur géré, sans toucher aux instances externes. L’image SearXNG est téléchargée à la première création ; pour la mettre à jour, gérer l’image Docker avant de recréer le fournisseur.
 
-**Accès** : coche « Accessible par défaut » pour partager le service avec toutes les conversations et agents, ou accorde un accès explicite dans les ressources d’un projet ou d’une conversation. Une conversation peut exclure un service global. Les accès explicites restent prioritaires ; les exclusions globales de la conversation parent suivent les agents délégués. Le fournisseur préféré est utilisé pour les outils génériques lorsqu’il est autorisé ; l’agent peut choisir un autre fournisseur par identifiant. Aucun basculement payant automatique n’est effectué. Les capacités natives des moteurs sont inchangées.
+**Accès** : coche « Accessible par défaut » pour partager un connecteur avec toutes les conversations et agents, ou accorde un accès explicite dans les ressources d’un projet ou d’une conversation. Une conversation peut exclure un connecteur global. Les connecteurs existants non globaux restent non globaux ; l’activation globale est toujours explicite. Les accès explicites restent prioritaires ; les exclusions globales de la conversation parent suivent les agents délégués. Le fournisseur préféré est utilisé pour les outils génériques lorsqu’il est autorisé ; l’agent peut choisir un autre fournisseur par identifiant. Aucun basculement payant automatique n’est effectué. Les capacités natives des moteurs sont inchangées.
 
 **Images** : les sorties OpenAI et les blocs d’image MCP standard d’un service d’images sont enregistrés dans `attachments/` du volume persistant de la conversation (maximum 8 Mio par image, sans écraser les fichiers existants). Un lien Markdown relatif permet de les retrouver et de les afficher dans le chat. Les outils MCP propriétaires qui renvoient uniquement une URL ou un identifiant de fichier nécessitent toujours une récupération explicite ; PowerPilot ne tente pas de deviner leur protocole. Le test OpenAI vérifie la clé et la visibilité des modèles sans générer d’image. Une analyse ou une modification transmet le fichier sélectionné au fournisseur externe. Le lecteur public ne télécharge ni PDF, ni pages authentifiées, ni ressources réseau privées.
 

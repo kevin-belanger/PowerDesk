@@ -4,7 +4,7 @@ function resourceSummary(item){
   if(item.kind==='docker'||item.image)return [item.image,item.memory==null?'RAM inconnue':item.memory===0?'RAM illimitée':item.memory+' Mio',item.cpus==null?'CPU inconnu':item.cpus===0?'CPU illimité':item.cpus+' vCPU',item.state==='running'?'En marche':item.state==='exited'?'Arrêté':item.state].filter(Boolean).join(' · ');
   if(item.kind==='host')return 'Machine hôte'+(item.state==='unconfigured'?' · À configurer':'');
   if(item.kind==='ssh')return 'Serveur distant · SSH';
-  return (connectorKinds[item.kind]||item.kind)+(item.readOnly?' · Lecture seule':'')+(item.connected===false?' · À connecter':'')+(item.global?' · Service global':'');
+  return (connectorKinds[item.kind]||item.kind)+(item.readOnly?' · Lecture seule':'')+(item.connected===false?' · À connecter':'')+(item.global?' · Accès global':'');
 }
 function resourceLinks(item,{links=false}={}){
   const root=el('div','resource-links'),projects=item.projects||[],conversations=item.conversations||[];
@@ -50,13 +50,13 @@ function renderResourceChoices(root,items,record,kind,{project=false}={}){
     const current=has(direct,item.id),fromProject=has(inherited,item.id),common=fromProject||(!env&&!project&&item.global?{id:item.id,mode:item.readOnly?'read':'write'}:null);
     const card=el('div','resource-choice'),label=el('label','resource-choice-label'),details=el('div','resource-choice-text');
     details.append(el('strong','',item.name),el('small','small-copy',resourceSummary(item)));
-    const inheritedLabel=env?'Hérité du projet':(fromProject?'Hérité du projet':'Service global')+' · '+(common?.mode==='write'&&!item.readOnly?'Lecture et écriture':'Lecture');
+    const inheritedLabel=env?'Hérité du projet':(fromProject?'Hérité du projet':'Accès global')+' · '+(common?.mode==='write'&&!item.readOnly?'Lecture et écriture':'Lecture');
     let input;
     if(env&&!common){
       input=el('input');input.type='checkbox';input.checked=!!current;input.value=item.id;
     }else{
       input=el('select');
-      resourceOption(input,'','Aucun accès');
+      resourceOption(input,'',!env&&project&&item.global?'Hériter de l’accès global':'Aucun accès');
       if(common)resourceOption(input,'inherit',inheritedLabel);
       if(env)resourceOption(input,'direct','Accès propre à la conversation');
       else {resourceOption(input,'read','Lecture seule');if(!item.readOnly)resourceOption(input,'write','Lecture et écriture');}

@@ -115,7 +115,6 @@ function onAppShown(id){
   if(id==='terminal')requestAnimationFrame(()=>{resizeTerminal();if(active==='terminal'&&!$('terminal').hidden)currentSession()?.term.focus();});
 }
 function openApp(id){
-  if(id==='services'){id='connectors';if(typeof selectConnectorMode==='function')selectConnectorMode('services');}
   if(id==='agents'&&typeof showWorkbenchHome==='function'){showWorkbenchHome();return;}
   if($(id)?.classList.contains('wb-embedded')&&typeof openWorkbenchChat==='function'){const chat=[...chatWindows.values()].find(c=>c.w.id===id);if(chat)openWorkbenchChat(chat);return;}
   const section=['system','updates','about'].includes(id)?id:null;

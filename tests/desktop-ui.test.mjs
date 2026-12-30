@@ -37,6 +37,7 @@ class Element{
 const html=await readFile('app/public/index.html','utf8');
 const scripts={};
 for(const name of ['desktop','environments','ai','codex','connectors','agents','chat-render','agent-chat','host-swap'])scripts[name]=await readFile('app/public/'+name+'.js','utf8');
+const connectorCards=root=>root.children.filter(n=>n.classList.contains('connector-card'));
 function nodesFromHtml(){
   const nodes=new Map();
   for(const id of html.matchAll(/\bid="([^"]+)"/g))nodes.set(id[1],new Element(id[1]));
@@ -237,8 +238,8 @@ test('Connecteurs : création, édition, aperçu des services et permissions exp
   await $('connectorForm').listeners.get('submit')({preventDefault(){}});
   assert.equal(rows.length,1);assert.equal(rows[0].name,'Mon MCP');assert.equal($('connectorForm').hidden,true);
   assert.equal($('connectorFields').children.length,0);
-  await vm.runInContext('loadConnectors()',ctx);assert.equal($('connectorList').children.length,1);
-  const actions=$('connectorList').children[0].children[1];
+  await vm.runInContext('loadConnectors()',ctx);assert.equal(connectorCards($('connectorList')).length,1);
+  const actions=connectorCards($('connectorList'))[0].children[1];
   await actions.children.find(b=>b.textContent==='Tester').listeners.get('click')();
   assert.match($('connectorStatus').textContent,/2 outils/);
   const root=new Element();ctx.grantRoot=root;
@@ -264,7 +265,7 @@ test('Connecteurs : choix du niveau Drive, priorité de la lecture seule et reco
   });
   vm.runInContext(scripts.connectors,ctx);
   await vm.runInContext('loadConnectors()',ctx);
-  const card=$('connectorList').children[0];assert.match(card.children[0].children.at(-1).textContent,/Écriture limitée/);
+  const card=connectorCards($('connectorList'))[0];assert.match(card.children[0].children.at(-1).textContent,/Écriture limitée/);
   await card.children[1].children.find(b=>b.textContent==='Modifier').listeners.get('click')();
   const drive=vm.runInContext('connectorInputs.driveAccess',ctx),fields=drive.parent.parent;
   assert.equal(drive.value,'limited');
@@ -279,7 +280,7 @@ test('Connecteurs : choix du niveau Drive, priorité de la lecture seule et reco
   assert.equal(requests.find(x=>x.path.endsWith('/edit')).body.driveAccess,'full');
   assert.match($('connectorStatus').textContent,/Connecter Google/);
   await vm.runInContext('loadConnectors()',ctx);
-  assert.match($('connectorList').children[0].children[0].children.at(-1).textContent,/Accès complet/);
+  assert.match(connectorCards($('connectorList'))[0].children[0].children.at(-1).textContent,/Accès complet/);
 });
 
 test('Connecteur Git : configuration HTTPS, jeton masqué, édition et test de la branche',async()=>{
@@ -304,7 +305,7 @@ test('Connecteur Git : configuration HTTPS, jeton masqué, édition et test de l
   await $('connectorForm').listeners.get('submit')({preventDefault(){}});
   assert.equal(requests.find(x=>x.body?.kind==='git').body.token,'token-test');
   await vm.runInContext('loadConnectors()',ctx);
-  const card=$('connectorList').children[0];
+  const card=connectorCards($('connectorList'))[0];
   assert.equal(card.children[0].children.at(-1).textContent,'https://example.com/repo.git');
   await card.children[1].children.find(b=>b.textContent==='Tester').listeners.get('click')();
   assert.match($('connectorStatus').textContent,/4 outils.*main/);
@@ -337,7 +338,7 @@ test('Connecteur de compte GitHub : création, vérification et exploration des 
   await $('connectorForm').listeners.get('submit')({preventDefault(){}});
   assert.equal(requests.find(x=>x.body?.kind==='github').body.token,'github-token-test');
   await vm.runInContext('loadConnectors()',ctx);
-  const card=$('connectorList').children[0],actions=card.children[1];
+  const card=connectorCards($('connectorList'))[0],actions=card.children[1];
   await actions.children.find(b=>b.textContent==='Tester').listeners.get('click')();
   assert.match($('connectorStatus').textContent,/27 outils.*@pilot/);
   await actions.children.find(b=>b.textContent==='Dépôts').listeners.get('click')();
@@ -376,31 +377,42 @@ test('Swap hôte : consultation des sources, désactivation, démarrage et resiz
   data.configured=false;await $('hostSwap').onShow();assert.equal($('hostSwapSetup').hidden,false);assert.equal($('hostSwapDetails').hidden,true);
 });
 
-test('Services : onglet distinct, configuration locale, options globales et création MCP spécialisée',async()=>{
+test('Connecteurs unifiés : catégories, filtre, service local, MCP personnalisé et portée globale',async()=>{
   const {$}=nodesFromHtml(),doc=new Element();doc.createElement=()=>new Element();doc.createTextNode=t=>t;
   $('connectorForm').hidden=true;
-  const rows=[],requests=[];
+  const rows=[{id:'existing-google',name:'Compte Google',kind:'google',config:{services:['gmail','drive']},connected:true},{id:'existing-git',name:'Dépôt',kind:'git',config:{url:'https://git.example/repo.git'},connected:true}],requests=[];
   const ctx=vm.createContext({$,document:doc,location:{origin:'https://pilot.example'},confirm:()=>true,
     el:(tag,cls,text)=>{const n=new Element('',cls||'');n.tag=tag;n.textContent=text||'';return n;},
     commandButton:(label,fn)=>{const b=new Element();b.textContent=label;b.addEventListener('click',fn);return b;},
     envApi:async(path,body)=>{
-      if(path==='/api/connectors'&&body){requests.push(body);const c={id:'id'+rows.length,name:body.name,kind:body.kind,service:true,serviceCategory:body.serviceCategory,global:body.global,preferred:body.preferred,config:{local:body.local,url:body.url},connected:true};rows.push(c);return c;}
+      if(path==='/api/connectors'&&body){requests.push(body);const c={id:'id'+rows.length,name:body.name,kind:body.kind,serviceCategory:body.serviceCategory,global:body.global,preferred:body.preferred,config:{local:body.local,url:body.url},connected:true};rows.push(c);return c;}
+      if(path.endsWith('/edit')){requests.push(body);Object.assign(rows.find(x=>path.includes(x.id)),{global:body.global});return rows.find(x=>path.includes(x.id));}
       return rows;
     }
   });
   vm.runInContext(scripts.connectors,ctx);
-  $('serviceTab').listeners.get('click')();assert.equal($('connectorHeading').textContent,'Services');
-  $('connectorNew').listeners.get('click')();assert.equal($('connectorKind').value,'searxng');assert.equal($('serviceOptions').hidden,false);
-  $('connectorName').value='Recherche locale';$('serviceGlobal').checked=true;$('servicePreferred').checked=true;
+  assert.doesNotMatch(html,/data-open="services"|id="serviceTab"/);
+  await vm.runInContext('loadConnectors()',ctx);assert.equal(connectorCards($('connectorList')).length,2);
+  $('connectorFilter').value='web';await $('connectorFilter').listeners.get('change')();
+  assert.equal(connectorCards($('connectorList')).length,0);
+  $('connectorNew').listeners.get('click')();assert.equal($('connectorKind').value,'searxng');assert.equal($('servicePreferredLabel').hidden,false);
+  $('connectorName').value='Recherche locale';$('connectorGlobal').checked=true;$('servicePreferred').checked=true;
+  $('connectorGlobal').listeners.get('change')();assert.equal($('connectorGlobalHelp').hidden,false);
   await $('connectorForm').listeners.get('submit')({preventDefault(){}});
   assert.equal(requests[0].local,true);assert.equal(requests[0].global,true);assert.equal(requests[0].preferred,true);
   assert.equal($('connectorForm').hidden,true);
+  $('connectorFilter').value='image';await $('connectorFilter').listeners.get('change')();
   $('connectorNew').listeners.get('click')();$('connectorKind').value='mcp';$('connectorKind').listeners.get('change')();
   $('connectorName').value='MCP Images';vm.runInContext("connectorInputs.url.value='https://image.example/mcp'",ctx);
   assert.equal($('servicePreferredLabel').hidden,true);
   await $('connectorForm').listeners.get('submit')({preventDefault(){}});
   assert.equal(requests[1].serviceCategory,'image');assert.equal(requests[1].global,false);
-  await vm.runInContext('loadConnectors()',ctx);assert.equal($('connectorList').children.length,2);
-  $('connectorTab').listeners.get('click')();await vm.runInContext('loadConnectors()',ctx);
-  assert.equal($('connectorList').children[0].tag,'p');
+  $('connectorFilter').value='';await $('connectorFilter').listeners.get('change')();
+  assert.equal(connectorCards($('connectorList')).length,4);
+  assert.deepEqual($('connectorList').children.filter(n=>n.classList.contains('connector-category')).map(n=>n.textContent),['Productivité','Développement','Web','Images']);
+  const repo=connectorCards($('connectorList')).find(n=>n.children[0].children[0].textContent==='Dépôt');
+  await repo.children[1].children.find(b=>b.textContent==='Modifier').listeners.get('click')();
+  assert.equal($('connectorGlobal').checked,false);$('connectorGlobal').checked=true;
+  await $('connectorForm').listeners.get('submit')({preventDefault(){}});
+  assert.equal(requests[2].global,true);assert.equal(rows[1].global,true);
 });

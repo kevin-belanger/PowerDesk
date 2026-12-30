@@ -93,3 +93,23 @@ test('SearXNG local : conteneur dédié, pas de ports publics, ressources limit�
   await runtime.ensure(id);assert.equal(started,1);
   await runtime.remove(id);assert.equal(removed,1);
 });
+
+test('Connecteurs unifiés : portée globale opt-in des connecteurs ordinaires, catégories MCP et persistance',()=>env(async dir=>{
+  const options={runner,fetcher:async()=>{throw Error('Unexpected network request');}};
+  let registry=await createConnectors(dir,options);
+  const existing=await registry.create({kind:'mcp',name:'MCP existant',url:'https://mcp.example/mcp',bearer:'secret'});
+  const git=await registry.create({kind:'git',name:'Git',url:'https://example.com/repo.git',readOnly:true});
+  assert.deepEqual(registry.defaults(),[]);
+  await registry.edit(git.id,{global:true});
+  const audio=await registry.create({kind:'mcp',name:'Audio',url:'https://audio.example/mcp',serviceCategory:'audio',global:true});
+  assert.equal(audio.serviceCategory,'audio');assert.equal(audio.global,true);
+  assert.deepEqual(registry.defaults(),[{id:git.id,mode:'read'},{id:audio.id,mode:'write'}]);
+  assert.equal(registry.available(registry.defaults())[0].global,true);
+  await registry.edit(existing.id,{serviceCategory:'storage'});
+  registry=await createConnectors(dir,options);
+  const migrated=registry.list().find(c=>c.id===existing.id);
+  assert.equal(migrated.id,existing.id);assert.equal(migrated.hasSecret,true);assert.equal(migrated.serviceCategory,'storage');assert.equal(migrated.global,false);
+  assert.doesNotMatch(JSON.stringify(migrated),/secret/);
+  await registry.edit(git.id,{global:false});
+  assert.deepEqual(registry.defaults(),[{id:audio.id,mode:'write'}]);
+}));
