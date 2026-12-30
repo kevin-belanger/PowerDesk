@@ -43,12 +43,24 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
       runs.push(run);return run;
     }
   });
-  const options={...engines,runtimeFactory,version:'test',idleMs:100,maxConcurrent:2};
+  const connectorId='01234567-0000-4000-8000-000000000001',connectorGrants=[{id:connectorId,mode:'write'}];
+  const connectors={
+    validate:g=>g||[],
+    available:g=>g.filter(x=>x.id===connectorId).map(x=>({id:x.id,name:'Courrier',kind:'mail',access:x.mode})),
+    tools:async(id,g)=>{if(!g.some(x=>x.id===id))throw Error('Non autorisé');return [{name:'send',description:'Envoi',inputSchema:{type:'object'},readOnly:false}];},
+    call:async(_id,tool,args,g,{approve,signal})=>{
+      assert.ok(g.some(x=>x.id===connectorId));assert.equal(tool,'send');
+      const reply=await approve({message:'Envoyer à '+args.to,schema:{type:'object',properties:{choice:{type:'string',enum:['allow','deny']}},required:['choice']}});
+      if(reply.action!=='accept'||reply.content.choice!=='allow'||signal.aborted)throw Error('Refusé');
+      return {content:[{type:'text',text:'contenu-confidentiel'}],isError:false};
+    }
+  };
+  const options={...engines,runtimeFactory,connectors,version:'test',idleMs:100,maxConcurrent:2};
   try{
     agents=await createAgents(dir,options);
     const codex=await agents.createAccount({name:'Codex Plus',provider:'codex'}),claude=await agents.createAccount({name:'Claude Pro',provider:'claude'});
     assert.notEqual(codex.id,claude.id);
-    const c=await agents.createConversation({accountId:codex.id,name:'Docker agent',instructions:'Mes consignes',environmentIds:[localId]});
+    const c=await agents.createConversation({accountId:codex.id,name:'Docker agent',instructions:'Mes consignes',environmentIds:[localId],connectorGrants});
     const d=await agents.createConversation({accountId:claude.id,name:'SSH agent',environmentIds:[remoteId]});
     const third=await agents.createConversation({accountId:codex.id,name:'Sans accès'});
     const scratch=await agents.createConversation({accountId:codex.id});
@@ -77,6 +89,20 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     assert.equal((await call(first,'execute_command',{environmentId:remoteId,command:'whoami'})).result.isError,true);
     assert.equal((await call(second,'execute_command',{environmentId:remoteId,command:'whoami'})).result.content[0].text,'remote output');
     assert.deepEqual(commands,[[remoteId,'whoami']]);
+    assert.equal(JSON.parse((await call(first,'list_connectors')).result.content[0].text)[0].id,connectorId);
+    assert.deepEqual(JSON.parse((await call(second,'list_connectors')).result.content[0].text),[]);
+    assert.equal((await call(second,'call_connector_tool',{connectorId,tool:'send',arguments:{to:'test@example.com'}})).result.isError,true);
+    assert.equal(JSON.parse((await call(first,'list_connector_tools',{connectorId})).result.content[0].text).tools[0].name,'send');
+    const pending=call(first,'call_connector_tool',{connectorId,tool:'send',arguments:{to:'test@example.com'}});
+    const approval=await waitFor(()=>agents.getConversation(c.id).approvals[0]);
+    assert.equal(agents.listConversations().find(x=>x.id===c.id).approvalCount,1);
+    assert.throws(()=>agents.answerApproval(d.id,{id:approval.id,action:'accept',content:{choice:'allow'}}),{status:404});
+    agents.answerApproval(c.id,{id:approval.id,action:'accept',content:{choice:'allow'}});
+    assert.equal((await pending).result.content[0].text,'contenu-confidentiel');
+    assert.equal(agents.getConversation(c.id).approvals.length,0);
+    assert.ok(agents.getConversation(c.id).activity.some(x=>x.label==='Connecteur · Courrier · send'&&x.state==='completed'));
+    assert.doesNotMatch(JSON.stringify(agents.getConversation(c.id).activity),/contenu-confidentiel|test@example.com/);
+
     first.stdout.write(JSON.stringify({type:'thread.started',thread_id:nativeId})+'\n');
     first.stdout.write(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Réponse 1'}})+'\n');
     first.stdout.write(JSON.stringify({type:'item.completed',item:{type:'command_execution',id:'cmd',command:'ls',aggregated_output:'test',exit_code:0}})+'\n');
@@ -113,7 +139,7 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     migrateError=false;
     const switched=await agents.switchEngine(c.id,{accountId:claude.id});
     assert.equal(switched.id,c.id);assert.equal(switched.accountId,claude.id);assert.equal(switched.sessionId,null);
-    assert.deepEqual(switched.environmentIds,[localId]);assert.equal(switched.memory,'Une mémoire durable');assert.equal(switched.draft,'Mon brouillon');
+    assert.deepEqual(switched.environmentIds,[localId]);assert.deepEqual(switched.connectorGrants,connectorGrants);assert.equal(switched.memory,'Une mémoire durable');assert.equal(switched.draft,'Mon brouillon');
     assert.equal(switched.model,'');assert.equal(switched.effort,'');assert.equal(switched.messages.length,4);
     assert.equal(switched.messages[1].engine.provider,'codex');assert.equal(switched.engineHistory[0].sessionId,nativeId);
     assert.deepEqual(migrations,[codex.id]);assert.equal(switched.workspace,agents.getConversation(c.id).workspace);
@@ -139,7 +165,7 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     assert.deepEqual(await agents.removeAccount(codex.id),{ok:true,preservedConversations:2,deletedConversations:0});
     assert.deepEqual(removed,[codex.id]);
     assert.equal(agents.getConversation(c.id).accountId,null);assert.equal(agents.getConversation(c.id).status,'unassigned');
-    assert.equal(agents.getConversation(c.id).messages.length,6);assert.equal(agents.getConversation(third.id).status,'unassigned');
+    assert.deepEqual(agents.getConversation(c.id).connectorGrants,connectorGrants);assert.equal(agents.getConversation(c.id).messages.length,6);assert.equal(agents.getConversation(third.id).status,'unassigned');
     await assert.rejects(()=>agents.send(c.id,{text:'Sans moteur'},'owner'),{status:409});
     await agents.workspace(c.id,'list');assert.deepEqual(workspaceCalls.at(-1),[null,c.id,'list','',undefined]);
     assert.equal(agents.getConversation(d.id).accountId,claude.id);

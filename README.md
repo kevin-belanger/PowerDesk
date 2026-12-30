@@ -9,6 +9,7 @@ Le bureau conserve quatre raccourcis de travail : Agents, Terminal, Fichiers par
 | Application | Fonctions |
 | --- | --- |
 | Agents | Gestionnaire de conversations et fenêtres indépendantes regroupées dans la barre des tâches ; organisation par projet, recherche, épingles, archives, historique Markdown, changement de moteur, brouillons, fichiers, journal d’activité, réglages, branches et suivi des tâches. |
+| Connecteurs | Google Workspace, serveurs MCP HTTP, stockages Rclone, comptes IMAP/SMTP ; identifiants centralisés et autorisations par conversation. |
 | Terminal | Sessions Docker et SSH indépendantes, onglets, ouverture d'une nouvelle session dans le même environnement, accès aux environnements, copie et collage, réduction sans déconnexion. |
 | Fichiers partagés | Explorateur avec arborescence, chemin, navigation, recherche, tri, sélection multiple, création, téléversement, téléchargement, renommage, suppression, copie et déplacement. Accès direct à la configuration des montages. |
 | Bloc-notes | Édition et sauvegarde des notes persistantes. |
@@ -240,6 +241,41 @@ Dans **Intégrations avancées → Claude Code sur Linux**, choisis un environne
 
 PowerPilot AI n’extrait pas et ne réutilise pas les jetons privés de Claude Code. Les fournisseurs API à facturation distincte restent hors de cette intégration.
 
+## Connecteurs (0.12.0)
+
+Dans **Démarrer → Connecteurs**, ajoute, modifie, teste et supprime tes connexions. **Outils** affiche le catalogue et les paramètres des opérations disponibles. Les identifiants sont enregistrés côté serveur dans `data/connectors/`, jamais dans les conteneurs des comptes IA. Ce répertoire est privé et contient des secrets : protège ses sauvegardes. Aucun port supplémentaire n’est exposé.
+
+Dans **Agents → Nouvelle conversation** ou **Réglages**, attribue chaque connecteur avec **Aucun accès**, **Lecture seule** ou **Lecture et écriture**. Par défaut, aucune connexion n’est autorisée. La lecture seule globale du connecteur prime sur l’autorisation de la conversation. Ces choix suivent la conversation lors d’un changement de moteur. Les outils PowerPilot `list_connectors`, `list_connector_tools` (pagination et recherche) et `call_connector_tool` donnent uniquement accès aux connecteurs autorisés. Les annotations lecture seule des serveurs externes sont utilisées pour filtrer les opérations ; les outils de classification inconnue sont masqués en lecture seule. Le journal indique le fournisseur, l’opération et son état, sans copier les arguments ni les résultats du connecteur. Pour les envois SMTP et suppressions Rclone, une confirmation locale est requise.
+
+### Google Workspace
+
+1. Dans [Google Cloud – configuration des serveurs MCP Workspace](https://developers.google.com/workspace/guides/configure-mcp-servers), crée un projet et un **client OAuth 2.0 de type Application Web**. Pour ton propre compte, utilise le [mode Personnel](https://support.google.com/cloud/answer/15544987) lorsque disponible. Active les API MCP des services souhaités et choisis le paramètre **Use this client for an AI-powered agent**. Respecte le consentement et les politiques de ton organisation.
+2. Dans les URI de redirection autorisés du client, ajoute l’URL exacte affichée dans la fenêtre Connecteurs, par exemple `https://pilot.example.com/auth/connectors/google/callback`. En accès local via un tunnel, l’URL de retour doit correspondre au navigateur (localhost/127.0.0.1 et port). Pour un serveur public HTTPS, aucun tunnel n’est nécessaire.
+3. Ajoute un connecteur Google Workspace, saisis le client ID et son secret, puis coche Gmail, Drive, Agenda, Docs, Sheets, Slides, Tasks ou Chat selon tes besoins. En lecture seule, PowerPilot ne demande que des scopes de lecture. Le fournisseur peut imposer des limites supplémentaires, notamment aux fichiers Drive accessibles.
+4. Clique **Connecter Google**, ouvre le lien d’autorisation et accepte les permissions souhaitées. Actualise la liste puis **Tester**. Les jetons renouvelables sont gérés par PowerPilot, distinctement de tes comptes IA. Si tu modifies les services, le client OAuth ou le niveau de lecture seule, reconnecte le compte. **Déconnecter** retire les jetons locaux ; tu peux aussi révoquer l’autorisation dans ton compte Google.
+
+PowerPilot appelle directement les [serveurs MCP officiels de Google](https://developers.google.com/workspace/guides/mcp-server-tools) en mode `/mcp/v1`, avec approbation interactive. Si Google demande une confirmation, la carte apparaît dans la conversation : choisis explicitement l’option et confirme ou refuse. Une demande expire après trois minutes ; un tour interrompu n’accorde jamais d’autorisation automatique. Les règles d’administration et les quotas Google restent applicables. Les projets dont un service n’est pas activé peuvent fonctionner partiellement : le test affiche les services en erreur.
+
+### Serveur MCP externe
+
+Ajoute l’URL **Streamable HTTP** (HTTPS de préférence), éventuellement un jeton Bearer fourni par le serveur. Le serveur doit être accessible depuis le contrôleur PowerPilot. Les serveurs HTTP avec sessions et réponses JSON/SSE sont pris en charge. Les transports stdio distants, SSE historique séparé, OAuth dynamique générique et certaines autres formes d’interaction ne sont pas inclus dans cette version. Configure uniquement des serveurs dont tu as confiance.
+
+### Stockage Rclone
+
+Crée un remote à l’aide de [Rclone](https://rclone.org/docs/) sur une machine équipée d’un navigateur si OAuth est nécessaire. Copie la section unique `[nom]` de la sortie de `rclone config show` dans le champ de configuration (ne la publie pas, elle peut contenir des jetons et mots de passe). PowerPilot importe ce remote sous un nom interne. OneDrive, Dropbox, Nextcloud via WebDAV, S3, SFTP et plusieurs backends usuels sont acceptés. Les configurations dépendant d’un autre remote, d’une commande ou d’un fichier local de clés ne sont pas prises en charge. Google Drive passe par **Google Workspace**, pas Rclone.
+
+Le premier test télécharge l’image Docker Rclone si nécessaire. Les outils permettent de lister, lire un texte, créer un dossier, écrire un texte, importer un fichier du stockage dans les pièces jointes de la conversation, envoyer un fichier du dossier de travail et supprimer un fichier après confirmation. Les transferts binaires sont limités à 8 Mio par fichier. Le comportement de suppression dépend du backend (corbeille ou suppression définitive). Les jetons mis à jour par Rclone sont conservés dans son fichier de configuration privé.
+
+### Courriel IMAP/SMTP
+
+Renseigne l’adresse d’expéditeur, l’identifiant, le mot de passe (ou mot de passe d’application) et les serveurs IMAP et SMTP, avec TLS ou STARTTLS. Les deux protocoles utilisent les mêmes identifiants. **Tester** vérifie leur authentification sans envoyer de courriel. Les outils permettent de lister les boîtes, rechercher les en-têtes (par expéditeur, destinataire, sujet, texte), lire un message par UID, récupérer une pièce jointe dans la conversation, marquer lu/non lu, déplacer un message si IMAP MOVE est disponible et envoyer par SMTP avec une pièce jointe facultative. L’envoi attend une confirmation dans le chat. Les messages et transferts sont limités à 8 Mio ; les textes affichés sont bornés. Pour Gmail, utilise Google Workspace. Les fournisseurs exigeant OAuth Microsoft (notamment Outlook) nécessitent un MCP externe compatible ; la connexion Microsoft Graph native n’est pas incluse.
+
+Les opérations Rclone et de messagerie utilisent des conteneurs auxiliaires temporaires sur le réseau Docker bridge avec uniquement leur configuration et fichiers de transfert. Les conteneurs sont supprimés après l’opération ; aucun service permanent supplémentaire. Les données de transfert temporaires sont nettoyées. Le premier accès peut nécessiter un téléchargement d’image et prendre plus de temps. 
+
+### Confidentialité
+
+Les connecteurs sont autohébergés, mais un appel MCP fournit les données demandées au moteur IA sélectionné : elles peuvent donc être traitées par le fournisseur de ce moteur et apparaître dans ses sessions natives et dans l’historique visible de PowerPilot. N’autorise que les services nécessaires, configure les paramètres de confidentialité et de non-entraînement appropriés de ton fournisseur, et respecte les [règles d’utilisation des données Google Workspace](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) et les politiques de ton organisation. Les résultats bruts ne sont pas ajoutés au journal des appels de connecteurs ; les réponses du modèle peuvent contenir des informations issues des services. PowerPilot ne synchronise pas les boîtes ou les disques cloud en masse. La suppression d’un connecteur efface sa configuration locale sans effacer les données du service ni les fichiers déjà transférés.
+ 
 ## Mise à jour
 
 ### Depuis l’interface (0.5.0 et suivantes)

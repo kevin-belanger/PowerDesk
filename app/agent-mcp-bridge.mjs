@@ -6,7 +6,7 @@ for await(const line of lines){
   try{
     message=JSON.parse(line);
     const response=await fetch('http://powerpilot:8080/internal/agent-mcp',{
-      method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.POWERPILOT_MCP_TOKEN},body:line,signal:AbortSignal.timeout(150000)
+      method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.POWERPILOT_MCP_TOKEN},body:line,signal:AbortSignal.timeout(600000)
     });
     if(!response.ok)throw Error('MCP indisponible ('+response.status+')');
     if(response.status!==204)process.stdout.write(JSON.stringify(await response.json())+'\n');

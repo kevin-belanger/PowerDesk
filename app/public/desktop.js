@@ -108,6 +108,7 @@ function onAppShown(id){
   else if(id==='shared')loadShared();
   else if(id==='aiAccounts')loadManagedAccounts();
   else if(id==='advancedIntegrations')loadAdvancedIntegrations();
+  else if(id==='connectors')loadConnectors();
   else if(id==='agents')loadAgentConversations();
   else if(id==='agentSetup')loadAgentChoices();
   else if(id==='settings')selectSettings(settingsSection);
@@ -133,13 +134,14 @@ function minimizeApp(id){
 function closeApp(id,{completed=false}={}){
   const w=$(id);if(!w||!openApps.has(id))return;
   // Une création lancée continue en arrière-plan ; ne pas perdre son contexte.
-  if(!completed&&((id==='environmentCreate'&&(envBusy||sshBusy))||(id==='accountCreate'&&managedCreateBusy)||(id==='agentSetup'&&agentCreateBusy))){
+  if(!completed&&((id==='environmentCreate'&&(envBusy||sshBusy))||(id==='accountCreate'&&managedCreateBusy)||(id==='agentSetup'&&agentCreateBusy)||(id==='connectors'&&connectorBusy))){
     minimizeApp(id);return;
   }
   if(id==='terminal'){
     if(!completed&&sessions.size>1&&!confirm('Fermer tous les terminaux ouverts ?'))return;
     closeTerminal();
   }
+  if(id==='connectors'&&!completed&&typeof closeConnectorEditor==='function')closeConnectorEditor();
   if(id==='environmentCreate'&&!completed)cancelEnvironmentCreation();
   if(id==='sshKeys'){cancelKeyExport();if(!keyBusy){$('sshKeyText').value='';$('sshKeyFile').value='';$('sshKeyPass').value='';}}
   openApps.delete(id);w.hidden=true;

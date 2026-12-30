@@ -13,6 +13,7 @@ import { createAiAccounts } from './ai-accounts.mjs';
 import { createClaudeAccounts } from './claude-accounts.mjs';
 import { createCodexAccounts } from './codex-accounts.mjs';
 import { createAgents } from './agents.mjs';
+import { createConnectors } from './connectors.mjs';
 import { pipeline } from 'node:stream/promises';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -34,7 +35,8 @@ const sharedMounts=await createSharedMounts(dataDir,ssh,{port:Number(process.env
 const ai=await createAiAccounts(dataDir);
 const claude=createClaudeAccounts(environments,ssh);
 const codex=createCodexAccounts(environments,ssh,{version});
-const agents=await createAgents(dataDir,{docker,environments,ssh,version,sharedPath:shared.hostPath,hostDir:process.env.POWERPILOT_HOST_DIR||resolve(here,'..')});
+const connectors=await createConnectors(dataDir,{docker,hostDir:process.env.POWERPILOT_HOST_DIR||resolve(here,'..'),version});
+const agents=await createAgents(dataDir,{docker,environments,ssh,version,connectors,sharedPath:shared.hostPath,hostDir:process.env.POWERPILOT_HOST_DIR||resolve(here,'..')});
 const wss = new WebSocketServer({noServer:true,maxPayload:65536,perMessageDeflate:false});
 const revoked = new Map();
 const sessions = req => {
@@ -144,6 +146,12 @@ const server = http.createServer(async (req, res) => {
       return json(res,200,result);
     }
     if (!transport(req)) return json(res,403,{error:'HTTPS ou tunnel SSH requis'});
+    if(req.method==='GET'&&path==='/auth/connectors/google/callback'){
+      const origin=transport(req)+'://'+req.headers.host;
+      const ok=await connectors.callback(new URL(req.url,'http://localhost').searchParams,origin+path);
+      res.writeHead(200,{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"});
+      return res.end('<!doctype html><html lang="fr"><meta charset="utf-8"><title>PowerPilot AI</title><h1>'+(ok?'Connexion Google terminée':'Connexion Google non terminée')+'</h1><p>Retourne dans PowerPilot AI et actualise les connecteurs. Vérifie l’URL de retour, les services activés et le client OAuth si nécessaire.</p></html>');
+    }
     if(req.method==='GET'&&path==='/auth/callback'){
       if(req.headers['x-forwarded-proto']||!/^127\.0\.0\.1:\d+$/.test(req.headers.host||''))return json(res,403,{error:'Retour OAuth local uniquement'});
       const ok=await ai.callback(new URL(req.url,'http://localhost').searchParams,req.headers.host);
@@ -173,12 +181,12 @@ const server = http.createServer(async (req, res) => {
       revoked.set(own.token,own.expires);
       ai.cancelOwner(own.token);
       codex.cancelOwner(own.token);
-      agents.cancelOwner(own.token);
+      agents.cancelOwner(own.token);connectors.cancelOwner(own.token);
       for(const ws of wss.clients)if(ws.sessionToken===own.token)ws.terminate();
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/agent-chat.js','/assets/chat-render.js','/assets/marked.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css'].includes(path)){
+    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/connectors.js','/assets/agent-chat.js','/assets/chat-render.js','/assets/marked.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css'].includes(path)){
       res.writeHead(200,{...headers,'Content-Type':path.endsWith('.css')?'text/css; charset=utf-8':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
@@ -186,6 +194,19 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200,{...headers,'Content-Type':type});return res.end(await readFile(resolve(deps,'node_modules',file)));
     }
     const query=new URL(req.url,'http://localhost').searchParams;
+    if(path.startsWith('/api/connectors')){
+      if(req.method==='POST'&&!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
+      if(path==='/api/connectors'&&req.method==='GET')return json(res,200,connectors.list());
+      if(path==='/api/connectors'&&req.method==='POST')return json(res,201,await connectors.create(await readJson(req)));
+      const action=/^\/api\/connectors\/([a-f0-9-]{36})\/(edit|remove|test|connect|disconnect|catalog)$/.exec(path);
+      if(action&&action[2]==='catalog'&&req.method==='GET')return json(res,200,await connectors.catalog(action[1]));
+      if(action&&req.method==='POST'&&action[2]!=='catalog'){
+        const [,id,operation]=action,body=await readJson(req);
+        if(operation==='connect')return json(res,200,connectors.begin(id,own.token,transport(req)+'://'+req.headers.host+'/auth/connectors/google/callback'));
+        return json(res,200,await connectors[operation](id,body));
+      }
+      return json(res,404,{error:'Action connecteur introuvable'});
+    }
     if(path.startsWith('/api/agents/')){
       if(req.method==='POST'&&!path.endsWith('/upload')&&!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
       if(path==='/api/agents/accounts'&&req.method==='GET')return json(res,200,await agents.listAccounts());
@@ -204,11 +225,12 @@ const server = http.createServer(async (req, res) => {
         if(action==='remove'&&req.method==='POST')return json(res,200,await agents.removeAccount(id));
         if(action!=='status'&&req.method==='POST')return json(res,200,await agents[action](id,own.token));
       }
-      const conversation=/^\/api\/agents\/conversations\/([a-f0-9-]{36})(?:\/(send|stop|edit|remove|branch|switch-engine|files|diff|download|upload|attach-shared))?$/.exec(path);
+      const conversation=/^\/api\/agents\/conversations\/([a-f0-9-]{36})(?:\/(send|stop|edit|remove|branch|switch-engine|approval|files|diff|download|upload|attach-shared))?$/.exec(path);
       if(conversation){
         const [,id,action]=conversation;
         if(!action&&req.method==='GET')return json(res,200,agents.getConversation(id));
         if(action==='send'&&req.method==='POST')return json(res,202,await agents.send(id,await readJson(req),own.token));
+        if(action==='approval'&&req.method==='POST')return json(res,200,agents.answerApproval(id,await readJson(req)));
         if(action==='stop'&&req.method==='POST')return json(res,200,await agents.stop(id));
         if(action==='edit'&&req.method==='POST')return json(res,200,await agents.editConversation(id,await readJson(req)));
         if(action==='remove'&&req.method==='POST')return json(res,200,await agents.removeConversation(id));

@@ -1,0 +1,129 @@
+const connectorApi=(path='',body)=>envApi('/api/connectors'+path,body);
+const connectorKinds={google:'Google Workspace',mcp:'MCP HTTP',rclone:'Stockage Rclone',mail:'Courriel IMAP / SMTP'};
+const googleLabels={gmail:'Gmail',drive:'Google Drive',calendar:'Google Agenda',docs:'Google Docs',sheets:'Google Sheets',slides:'Google Slides',tasks:'Google Tasks',chat:'Google Chat'};
+let connectorEditing=null,connectorBusy=false,connectorGeneration=0,connectorInputs={};
+const connectorStatus=value=>{$('connectorStatus').textContent=value;};
+function connectorAction(label,fn,primary=false){
+  const b=commandButton(label,async()=>{b.disabled=true;try{await fn();}catch(e){connectorStatus(e.message);}finally{b.disabled=false;}},primary);return b;
+}
+async function loadConnectors(){
+  if(!$('connectorForm').hidden)return;
+  const generation=++connectorGeneration;
+  try{
+    const data=await connectorApi();if(generation!==connectorGeneration)return;
+    const list=$('connectorList');list.replaceChildren();
+    if(!data.length)list.append(el('p','empty-env','Aucun connecteur. Ajoute un service pour le rendre disponible aux conversations.'));
+    for(const c of data){
+      const row=el('article','connector-card'),info=el('div','connector-info'),actions=el('div','ai-actions');
+      const title=el('strong','',c.name),kind=el('small','',connectorKinds[c.kind]+(c.readOnly?' · Lecture seule':'')+(c.kind==='google'?' · '+(c.connected?'Connecté':'À connecter'):' · Configuré'));
+      info.append(title,kind);
+      if(c.kind==='google')info.append(el('p','small-copy',c.config.services.map(s=>googleLabels[s]).join(' · ')));
+      if(c.kind==='mail')info.append(el('p','small-copy',c.config.fromAddress));
+      if(c.kind==='mcp')info.append(el('p','small-copy',c.config.url));
+      if(c.kind==='rclone')info.append(el('p','small-copy',c.config.type));
+      if(c.kind==='google'){
+        actions.append(connectorAction(c.connected?'Reconnecter':'Connecter Google',async()=>{
+          if(!confirm('Autoriser PowerPilot à demander l’accès à ces services Google ? Les données consultées pourront être transmises au moteur IA que tu sélectionnes. Utilise un compte et des paramètres compatibles avec les règles de Google sur les données.'))return;
+          const result=await connectorApi('/'+c.id+'/connect',{}),box=$('connectorAuthLink');
+          const link=el('a','button','Ouvrir la connexion Google');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';
+          box.replaceChildren(link,el('p','small-copy','Termine l’autorisation dans le nouvel onglet, puis clique sur Actualiser.'));box.hidden=false;
+          connectorStatus('Connexion prête.');
+        },!c.connected));
+        if(c.connected)actions.append(connectorAction('Déconnecter',async()=>{if(confirm('Retirer les jetons Google de PowerPilot ?')){await connectorApi('/'+c.id+'/disconnect',{});await loadConnectors();connectorStatus('Compte déconnecté localement.');}}));
+      }
+      actions.append(connectorAction('Tester',async()=>{
+        connectorStatus('Vérification de « '+c.name+' »… La première opération Docker peut télécharger une image.');
+        const result=await connectorApi('/'+c.id+'/test',{});connectorStatus('Connexion vérifiée : '+result.tools+' outils disponibles.'+(result.warnings?.length?' '+result.warnings.join(' ; '):''));
+      }),connectorAction('Outils',async()=>{
+        connectorStatus('Découverte des outils…');const tools=await connectorApi('/'+c.id+'/catalog');
+        const list=el('div','connector-catalog'),header=el('div','section');header.append(el('h2','','Outils · '+c.name),commandButton('Fermer',()=>list.remove()));list.append(header);
+        if(!tools.length)list.append(el('p','small-copy','Aucun outil compatible avec les permissions du connecteur.'));
+        for(const t of tools){const details=el('details','activity-item');details.append(el('summary','',t.name+(t.readOnly?' · Lecture':' · Action')),el('p','small-copy',t.description),el('pre','',JSON.stringify(t.inputSchema,null,2)));list.append(details);}
+        const previous=$('connectorList').querySelector('.connector-catalog');previous?.remove();$('connectorList').append(list);connectorStatus(tools.length+' outil(s).');
+      }),connectorAction('Modifier',()=>showConnectorEditor(c)));
+      const remove=connectorAction('Supprimer',async()=>{
+        if(!confirm('Retirer « '+c.name+' » et ses identifiants locaux ? Les données du service externe ne seront pas supprimées.'))return;
+        await connectorApi('/'+c.id+'/remove',{});await loadConnectors();connectorStatus('Connecteur supprimé.');
+      });remove.classList.add('danger');actions.append(remove);
+      row.append(info,actions);list.append(row);
+    }
+  }catch(e){if(generation===connectorGeneration)connectorStatus(e.message);}
+}
+function connectorField(root,key,label,{value='',type='text',required=false,placeholder='',options=null,max=1000}={}){
+  const wrap=el('label','',label),input=el(options?'select':type==='textarea'?'textarea':'input');
+  if(options){for(const [v,title] of options){const opt=el('option','',title);opt.value=v;input.append(opt);}}
+  else if(type!=='textarea')input.type=type;
+  input.value=value;input.required=required;input.placeholder=placeholder;input.maxLength=max;
+  if(type==='password')input.autocomplete='new-password';
+  wrap.append(input);root.append(wrap);connectorInputs[key]=input;return input;
+}
+function renderConnectorFields(){
+  const root=$('connectorFields'),kind=$('connectorKind').value,c=connectorEditing?.config||{};root.replaceChildren();connectorInputs={};
+  if(kind==='google'){
+    const help=el('p','small-copy','Crée un client OAuth Web dans Google Cloud (mode Personnel conseillé), destiné à un agent IA. Active les API MCP des services choisis et enregistre cette URL de retour :');
+    const redirect=el('code','connector-redirect',location.origin+'/auth/connectors/google/callback');
+    const link=el('a','button secondary','Configuration Google Cloud');link.href='https://developers.google.com/workspace/guides/configure-mcp-servers';link.target='_blank';link.rel='noopener noreferrer';
+    root.append(help,redirect,link);
+    connectorField(root,'clientId','Client ID',{value:c.clientId||'',required:true});
+    connectorField(root,'clientSecret','Client secret',{type:'password',required:!connectorEditing,placeholder:connectorEditing?'Laisser vide pour conserver':''});
+    root.append(el('h3','','Services Google'));
+    const checks=el('div','connector-services');connectorInputs.services=[];
+    for(const [key,label] of Object.entries(googleLabels)){const wrap=el('label','connector-check'),input=el('input');input.type='checkbox';input.value=key;input.checked=(c.services||['gmail','drive']).includes(key);wrap.append(input,document.createTextNode(label));checks.append(wrap);connectorInputs.services.push(input);}
+    root.append(checks,el('p','small-copy','Les demandes d’approbation Google apparaissent dans le chat. Modifier les services, le client OAuth ou le niveau de lecture seule nécessite une reconnexion.'));
+  }else if(kind==='mcp'){
+    connectorField(root,'url','URL du serveur MCP Streamable HTTP',{value:c.url||'',placeholder:'https://exemple.com/mcp',required:true,max:2000});
+    connectorField(root,'bearer','Jeton Bearer (facultatif)',{type:'password',placeholder:connectorEditing?'Laisser vide pour conserver':'',max:8000});
+    if(connectorEditing){const label=el('label','connector-check'),field=el('input');field.type='checkbox';label.append(field,document.createTextNode('Supprimer le jeton existant'));connectorInputs.clearBearer=field;root.append(label);}
+    root.append(el('p','small-copy','Le serveur doit être accessible depuis PowerPilot. Privilégie HTTPS pour un serveur distant. Les outils seront découverts automatiquement.'));
+  }else if(kind==='rclone'){
+    root.append(el('p','small-copy','Sur une machine équipée de Rclone : configure un remote avec rclone config, puis copie uniquement sa section [nom] depuis rclone config show. Colle-la directement ici (elle contient des secrets). Google Drive utilise le connecteur Google Workspace.'));
+    connectorField(root,'rcloneConfig','Configuration du remote',{type:'textarea',required:!connectorEditing,placeholder:connectorEditing?'Laisser vide pour conserver':'[monstockage]\ntype = webdav\n…',max:60000});
+  }else if(kind==='mail'){
+    root.append(el('p','small-copy','Utilise les paramètres IMAP/SMTP de ton fournisseur. Pour Gmail, préfère le connecteur Google Workspace. TLS est obligatoire.'));
+    connectorField(root,'username','Identifiant',{value:c.username||'',required:true});
+    connectorField(root,'fromAddress','Adresse expéditeur',{value:c.fromAddress||'',type:'email',required:true});
+    connectorField(root,'password','Mot de passe / mot de passe d’application',{type:'password',required:!connectorEditing,placeholder:connectorEditing?'Laisser vide pour conserver':''});
+    for(const [prefix,title,defaultPort] of [['imap','IMAP',993],['smtp','SMTP',465]]){
+      root.append(el('h3','',title));const grid=el('div','form-grid');
+      connectorField(grid,prefix+'Host','Serveur',{value:c[prefix+'Host']||'',required:true});
+      connectorField(grid,prefix+'Port','Port',{value:String(c[prefix+'Port']||defaultPort),type:'number',required:true});
+      connectorField(grid,prefix+'Mode','Sécurité',{value:c[prefix+'Mode']||'tls',options:[['tls','TLS'],['starttls','STARTTLS']]});root.append(grid);
+    }
+  }
+}
+function showConnectorEditor(c=null){
+  connectorEditing=c;connectorStatus('');$('connectorAuthLink').hidden=true;
+  $('connectorFormTitle').textContent=c?'Modifier le connecteur':'Nouveau connecteur';$('connectorName').value=c?.name||'';
+  $('connectorKind').value=c?.kind||'google';$('connectorKind').disabled=!!c;$('connectorReadOnly').checked=!!c?.readOnly;
+  $('connectorOverview').hidden=true;$('connectorForm').hidden=false;renderConnectorFields();
+}
+function closeConnectorEditor(){if(connectorBusy)return;connectorEditing=null;$('connectorFields').replaceChildren();$('connectorForm').hidden=true;$('connectorOverview').hidden=false;connectorStatus('');loadConnectors();}
+$('connectorNew').addEventListener('click',()=>showConnectorEditor());
+$('connectorRefresh').addEventListener('click',()=>{$('connectorAuthLink').hidden=true;connectorStatus('');loadConnectors();});
+$('connectorBack').addEventListener('click',closeConnectorEditor);
+$('connectorCancel').addEventListener('click',closeConnectorEditor);
+$('connectorKind').addEventListener('change',renderConnectorFields);
+$('connectorForm').addEventListener('submit',async e=>{
+  e.preventDefault();if(connectorBusy)return;
+  connectorBusy=true;$('connectorSave').disabled=true;connectorStatus('Enregistrement…');
+  try{
+    const body={name:$('connectorName').value,kind:$('connectorKind').value,readOnly:$('connectorReadOnly').checked};
+    for(const [key,field] of Object.entries(connectorInputs))body[key]=Array.isArray(field)?field.filter(x=>x.checked).map(x=>x.value):field.type==='checkbox'?field.checked:field.value;
+    await connectorApi(connectorEditing?'/'+connectorEditing.id+'/edit':'',body);
+    connectorBusy=false;closeConnectorEditor();connectorStatus('Connecteur enregistré. Teste la connexion avant de l’utiliser.');
+  }catch(e){connectorStatus(e.message);}finally{connectorBusy=false;$('connectorSave').disabled=false;}
+});
+async function renderConnectorGrants(root,grants=[]){
+  root.replaceChildren(el('p','small-copy','Chargement des connecteurs…'));
+  const selected=new Map(grants.map(g=>[g.id,g.mode])),fields=[];
+  try{
+    const connectors=await connectorApi();root.replaceChildren();
+    if(!connectors.length)root.append(el('p','small-copy','Aucun connecteur configuré.'));
+    for(const c of connectors){
+      const label=el('label','connector-grant'),name=el('span','',c.name+' · '+connectorKinds[c.kind]),select=el('select');
+      for(const [v,t] of [['','Aucun accès'],['read','Lecture seule'],...(!c.readOnly?[['write','Lecture et écriture']]:[])]){const option=el('option','',t);option.value=v;select.append(option);}
+      const chosen=selected.get(c.id)||'';select.value=c.readOnly&&chosen==='write'?'read':chosen;label.append(name,select);fields.push({id:c.id,select});root.append(label);
+    }
+    return ()=>fields.filter(f=>f.select.value).map(f=>({id:f.id,mode:f.select.value}));
+  }catch(e){root.replaceChildren(el('p','chat-error','Connecteurs indisponibles : '+e.message));return ()=>undefined;}
+}

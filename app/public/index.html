@@ -267,7 +267,27 @@
       <p class="ai-status" id="agentStatus" role="status"></p>
     </div>
   </section>
-  <section class="window" id="agentSetup" hidden data-width="780" data-height="690" data-icon="◈" aria-label="Nouvelle conversation">
+  <section class="window" id="connectors" hidden data-width="1000" data-height="740" data-icon="⊕" aria-label="Connecteurs">
+    <div class="titlebar"><div class="window-title"><span>⊕</span>Connecteurs</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
+    <div class="content">
+      <div class="hero"><div><h1>Connecteurs</h1><p>Services disponibles pour les agents, indépendamment du moteur IA.</p></div></div>
+      <div id="connectorOverview">
+        <div class="app-toolbar"><button class="button" id="connectorNew" type="button">+ Nouveau connecteur</button><button class="button secondary" id="connectorRefresh" type="button">Actualiser</button></div>
+        <div id="connectorList" class="connector-list"></div>
+      </div>
+      <form id="connectorForm" class="ai-form" hidden>
+        <div class="section"><h2 id="connectorFormTitle">Nouveau connecteur</h2><button class="button secondary" type="button" id="connectorBack">← Connecteurs</button></div>
+        <label>Nom<input id="connectorName" maxlength="80" required placeholder="Google personnel, stockage NAS…"></label>
+        <label>Type<select id="connectorKind"><option value="google">Google Workspace (MCP officiel)</option><option value="mcp">Serveur MCP HTTP externe</option><option value="rclone">Stockage Rclone</option><option value="mail">Courriel (IMAP / SMTP)</option></select></label>
+        <div id="connectorFields" class="connector-fields"></div>
+        <label class="connector-check"><input type="checkbox" id="connectorReadOnly"> Forcer la lecture seule pour toutes les conversations</label>
+        <div class="ai-actions"><button class="button" type="submit" id="connectorSave">Enregistrer</button><button type="button" class="button secondary" id="connectorCancel">Annuler</button></div>
+      </form>
+      <p class="ai-status" id="connectorStatus" role="status"></p>
+      <div id="connectorAuthLink" hidden></div>
+    </div>
+  </section>
+  <section class="window" id="agentSetup" hidden data-width="860" data-height="760" data-icon="◈" aria-label="Nouvelle conversation">
     <div class="titlebar"><div class="window-title"><span>◈</span>Nouvelle conversation</div><div class="controls"><button type="button" data-action="min" aria-label="Réduire" title="Réduire">−</button><button type="button" data-action="max" aria-label="Agrandir" title="Agrandir">□</button><button type="button" data-action="close" aria-label="Fermer" title="Fermer">×</button></div></div>
     <div class="content">
       <div class="hero"><div><h1>Nouvelle conversation</h1><p>Choisis le compte dédié, les instructions et les accès de l’agent.</p></div></div>
@@ -276,6 +296,7 @@
         <div class="target-picker"><label>Compte IA<select id="agentAccount" required></select></label><button class="button secondary" type="button" id="agentOpenAccounts">Comptes IA</button></div>
         <label>Instructions de l’agent<textarea id="agentInstructions" maxlength="20000" placeholder="Rôle, méthodes de travail, consignes…"></textarea></label>
         <div class="section"><h2>Environnements autorisés</h2><button type="button" class="button secondary" id="agentNewEnvironment">+ Nouvel environnement</button></div><div class="agent-allowed" id="agentAllowed"></div>
+        <div class="section"><h2>Connecteurs autorisés</h2><button type="button" class="button secondary" data-open="connectors">Gérer les connecteurs</button></div><div id="agentConnectorAllowed" class="connector-grants"></div>
         <div class="ai-actions"><button class="button" type="submit">Créer la conversation</button><button type="button" class="button secondary" id="agentReloadChoices">Actualiser les choix</button><button type="button" class="button secondary" id="agentCancelCreate">Annuler</button></div>
       </form><p class="ai-status" id="agentSetupStatus" role="status"></p>
     </div>
@@ -299,6 +320,7 @@
     <div class="start-group"><h2>Infrastructure</h2>
       <button data-open="environments" data-search="environnements docker linux conteneurs serveurs ssh"><span class="start-icon">▣</span><span><strong>Environnements</strong><small>Machines locales et distantes</small></span></button>
       <button data-open="aiAccounts" data-search="comptes ia codex claude chatgpt abonnements"><span class="start-icon">✳</span><span><strong>Comptes IA</strong><small>Abonnements des agents</small></span></button>
+      <button data-open="connectors" data-search="connecteurs google drive gmail rclone courrier mcp stockage agenda"><span class="start-icon">⊕</span><span><strong>Connecteurs</strong><small>Services et ressources des agents</small></span></button>
       <button data-open="advancedIntegrations" data-search="intégrations avancées clients cli linux codex claude oauth direct"><span class="start-icon">⌘</span><span><strong>Intégrations avancées</strong><small>Clients Linux et OAuth direct</small></span></button>
       <button data-open="sshKeys" data-search="clés ssh trousseau certificat cle"><span class="start-icon">⚿</span><span><strong>Clés SSH</strong><small>Générer, importer, exporter</small></span></button>
     </div>
@@ -324,6 +346,7 @@
 <script src="/assets/mounts.js"></script>
 <script src="/assets/ai.js"></script>
 <script src="/assets/codex.js"></script>
+<script src="/assets/connectors.js"></script>
 <script src="/assets/agents.js"></script>
 <script src="/assets/marked.js"></script>
 <script src="/assets/chat-render.js"></script>

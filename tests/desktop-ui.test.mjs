@@ -34,7 +34,7 @@ class Element{
 }
 const html=await readFile('app/public/index.html','utf8');
 const scripts={};
-for(const name of ['desktop','environments','ai','codex','agents','chat-render','agent-chat'])scripts[name]=await readFile('app/public/'+name+'.js','utf8');
+for(const name of ['desktop','environments','ai','codex','connectors','agents','chat-render','agent-chat'])scripts[name]=await readFile('app/public/'+name+'.js','utf8');
 function nodesFromHtml(){
   const nodes=new Map();
   for(const id of html.matchAll(/\bid="([^"]+)"/g))nodes.set(id[1],new Element(id[1]));
@@ -48,7 +48,7 @@ test('Bureau 2.0 : lancement, fenêtres centrées, réduction, restauration, par
     const controls=['min','max','close'].map(action=>{const b=new Element();b.dataset.action=action;return b;});
     w.selectors={'[data-action]':controls,'[data-action=max]':[controls[1]],'.titlebar':[new Element()]};wins.push(w);
   }
-  assert.equal(wins.length,13);
+  assert.equal(wins.length,14);
   const desktop=$('desktop');desktop.clientWidth=1280;desktop.clientHeight=794;
   const top=new Element();top.style.height='54px';desktop.selectors={'.top':[top]};
   const settings=['system','updates','about'].map(id=>{const b=new Element();b.dataset.settings=id;return b;});
@@ -134,7 +134,7 @@ test('Intégrations avancées : retour vers le CLI choisi avec le nouvel environ
     else if(path==='/api/agents/accounts/account1/remove'){
       accounts.splice(0);body={ok:true,preservedConversations:2,deletedConversations:0};
     }
-    else if(path==='/api/agents/conversations')body=[];
+    else if(path==='/api/agents/conversations'||path==='/api/connectors')body=[];
     else if(path.includes('/status'))body={installed:false,connected:false};
     return {ok:true,status:200,json:async()=>body};
   };
@@ -144,7 +144,7 @@ test('Intégrations avancées : retour vers le CLI choisi avec le nouvel environ
     sshBusy:false,setSshMode(){},navigator:{clipboard:{writeText:async()=>{}}},
     prompt(){},confirm:message=>{confirmation=message;return confirmDelete;},setTimeout:()=>0,clearTimeout(){},WebSocket:class{static OPEN=1;}
   });
-  for(const name of ['environments','ai','codex','agents','chat-render','agent-chat'])vm.runInContext(scripts[name],ctx);
+  for(const name of ['environments','ai','codex','connectors','agents','chat-render','agent-chat'])vm.runInContext(scripts[name],ctx);
   await vm.runInContext("setAdvancedMode('codex')",ctx);
   $('codexNewEnvironment').listeners.get('click')();
   assert.equal($('environmentCreate').hidden,false);
@@ -192,7 +192,7 @@ test('Intégrations avancées : retour vers le CLI choisi avec le nouvel environ
 test('HTML : identifiants uniques, formulaires séparés et ressources du bureau',async()=>{
   const unique=new Set();
   for(const [,id] of html.matchAll(/\bid="([^"]+)"/g)){assert.equal(unique.has(id),false,id);unique.add(id);}
-  for(const name of ['desktop','system','environments','ssh','shared','mounts','ai','codex','agents','chat-render','agent-chat']){
+  for(const name of ['desktop','system','environments','ssh','shared','mounts','ai','codex','connectors','agents','chat-render','agent-chat']){
     const script=await readFile('app/public/'+name+'.js','utf8');
     for(const [,id] of script.matchAll(/\$\(['"]([^'"]+)['"]\)/g))assert.ok(unique.has(id),name+': '+id);
     assert.match(html,new RegExp('/assets/'+name+'\\.js'));
@@ -207,4 +207,42 @@ test('HTML : identifiants uniques, formulaires séparés et ressources du bureau
   assert.match(managed,/id="managedNew"/);
   assert.equal((advanced.match(/data-ai-mode=/g)||[]).length,3);
   assert.doesNotMatch(html,/id="managedPlacement"/);
+});
+
+test('Connecteurs : création, édition, aperçu des services et permissions explicites',async()=>{
+  const {$}=nodesFromHtml(),doc=new Element();doc.createElement=()=>new Element();doc.createTextNode=t=>t;
+  $('connectorForm').hidden=true;
+  const rows=[],requests=[];
+  const ctx=vm.createContext({$,document:doc,location:{origin:'https://pilot.example'},confirm:()=>true,
+    el:(tag,cls,text)=>{const n=new Element('',cls||'');n.tag=tag;n.textContent=text||'';return n;},
+    commandButton:(label,fn)=>{const b=new Element();b.textContent=label;b.addEventListener('click',fn);return b;},
+    envApi:async(path,body)=>{
+      requests.push({path,body});
+      if(path==='/api/connectors'&&body){const c={id:'id1',name:body.name,kind:body.kind,config:{url:body.url},readOnly:body.readOnly,connected:true};rows.push(c);return c;}
+      if(path==='/api/connectors'&&body===undefined)return rows;
+      if(path.endsWith('/edit')){rows[0].name=body.name;return rows[0];}
+      if(path.endsWith('/test'))return {ok:true,tools:2};
+      if(path.endsWith('/remove')){rows.splice(0);return {ok:true};}
+      return {};
+    }
+  });
+  vm.runInContext(scripts.connectors,ctx);
+  await vm.runInContext('loadConnectors()',ctx);
+  $('connectorNew').listeners.get('click')();assert.equal($('connectorForm').hidden,false);
+  $('connectorKind').value='mcp';$('connectorKind').listeners.get('change')();
+  $('connectorName').value='Mon MCP';
+  vm.runInContext("connectorInputs.url.value='https://mcp.example/mcp';connectorInputs.bearer.value='secret'",ctx);
+  await $('connectorForm').listeners.get('submit')({preventDefault(){}});
+  assert.equal(rows.length,1);assert.equal(rows[0].name,'Mon MCP');assert.equal($('connectorForm').hidden,true);
+  assert.equal($('connectorFields').children.length,0);
+  await vm.runInContext('loadConnectors()',ctx);assert.equal($('connectorList').children.length,1);
+  const actions=$('connectorList').children[0].children[1];
+  await actions.children.find(b=>b.textContent==='Tester').listeners.get('click')();
+  assert.match($('connectorStatus').textContent,/2 outils/);
+  const root=new Element();ctx.grantRoot=root;
+  const read=await vm.runInContext("renderConnectorGrants(grantRoot,[])",ctx);
+  const select=root.children[0].children[1];assert.equal(select.value,'');
+  select.value='read';assert.equal(JSON.stringify(read()),JSON.stringify([{id:'id1',mode:'read'}]));
+  select.value='write';assert.equal(JSON.stringify(read()),JSON.stringify([{id:'id1',mode:'write'}]));
+  rows[0].readOnly=true;const forced=await vm.runInContext("renderConnectorGrants(grantRoot,[{id:'id1',mode:'write'}])",ctx);assert.equal(JSON.stringify(forced()),JSON.stringify([{id:'id1',mode:'read'}]));
 });

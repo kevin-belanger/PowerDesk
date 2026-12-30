@@ -197,7 +197,7 @@ export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='
     const pidFile=cwd+'/.powerpilot-turn.pid';
     try{
       const c=await ensure(id);
-      const run=await execStream(c,['sh','-c',prefix+'exec setsid --wait sh -c '+quote('echo $$ > '+quote(pidFile)+'; exec timeout -k 10s 1800s "$@"')+' powerpilot "$@"','powerpilot',...argv],{cwd,env:['POWERPILOT_MCP_TOKEN='+token]});
+      const run=await execStream(c,['sh','-c',prefix+'exec setsid --wait sh -c '+quote('echo $$ > '+quote(pidFile)+'; exec timeout -k 10s 1800s "$@"')+' powerpilot "$@"','powerpilot',...argv],{cwd,env:['POWERPILOT_MCP_TOKEN='+token,'MCP_TOOL_TIMEOUT=600000','CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=600000']});
       run.done.finally(release).catch(()=>{});
       return {...run,cancel:()=>stopProcess(c,conversation,true)};
     }catch(e){release();throw e;}

@@ -93,7 +93,7 @@ function showManagedLogin(attempt,accountId){
 $('managedCopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('managedCode').textContent);managedMessage('Code copié.');}catch{managedMessage('Sélectionne le code et copie-le.');}});
 $('managedCancel').addEventListener('click',async()=>{if(!managedAttempt)return;try{const {id,accountId}=managedAttempt;showManagedLogin(await agentApi('/login/'+id+'/cancel',{}),accountId);}catch(e){managedMessage(e.message);}});
 
-let agentCreateBusy=false,agentChoicesGeneration=0;
+let agentCreateBusy=false,agentChoicesGeneration=0,readAgentConnectorGrants=()=>[];
 async function loadAgentChoices(){
   if(agentCreateBusy)return;
   const request=++agentChoicesGeneration,select=$('agentAccount'),allowed=$('agentAllowed');
@@ -113,6 +113,7 @@ async function loadAgentChoices(){
       label.append(check,document.createTextNode(item.name));allowed.append(label);
     }
     if(!envs.length)allowed.append(el('p','small-copy','Aucun environnement configuré. Les accès MCP sont facultatifs.'));
+    if(typeof renderConnectorGrants==='function'){const read=await renderConnectorGrants($('agentConnectorAllowed'),readAgentConnectorGrants()||[]);if(request!==agentChoicesGeneration)return;readAgentConnectorGrants=read;}
     $('agentCreate').querySelector('button[type=submit]').disabled=!available.length;
     $('agentSetupStatus').textContent=!available.length?'Crée et connecte d’abord un compte dédié dans Comptes IA.':'Les accès MCP sont facultatifs.';
   }catch(e){if(request===agentChoicesGeneration)$('agentSetupStatus').textContent=e.message;}
@@ -124,8 +125,8 @@ $('agentCancelCreate').addEventListener('click',()=>closeApp('agentSetup'));
 $('agentCreate').addEventListener('submit',async e=>{
   e.preventDefault();if(agentCreateBusy)return;agentCreateBusy=true;const button=e.target.querySelector('button[type=submit]');button.disabled=true;
   try{
-    const c=await agentApi('/conversations',{accountId:$('agentAccount').value,name:$('agentName').value,project:$('agentProject').value,instructions:$('agentInstructions').value,environmentIds:[...$('agentAllowed').querySelectorAll('input:checked')].map(i=>i.value)});
-    $('agentName').value='';$('agentProject').value='';$('agentInstructions').value='';$('agentAllowed').querySelectorAll('input:checked').forEach(i=>i.checked=false);
+    const c=await agentApi('/conversations',{accountId:$('agentAccount').value,name:$('agentName').value,project:$('agentProject').value,instructions:$('agentInstructions').value,environmentIds:[...$('agentAllowed').querySelectorAll('input:checked')].map(i=>i.value),connectorGrants:readAgentConnectorGrants()||[]});
+    $('agentName').value='';$('agentProject').value='';$('agentInstructions').value='';$('agentAllowed').querySelectorAll('input:checked').forEach(i=>i.checked=false);readAgentConnectorGrants=()=>[];
     closeApp('agentSetup',{completed:true});openApp('agents');await loadAgentConversations(c.id);
   }catch(e){$('agentSetupStatus').textContent=e.message;}finally{agentCreateBusy=false;button.disabled=false;}
 });

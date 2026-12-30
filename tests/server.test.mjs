@@ -42,6 +42,7 @@ test('interface, API système et persistance après redémarrage', async () => {
     assert.equal(Buffer.from(await icon.arrayBuffer()).subarray(0,8).toString('hex'),'89504e470d0a1a0a');
     assert.equal((await fetch(base+'/api/system')).status,401);
     assert.equal((await fetch(base+'/api/ai/accounts')).status,401);
+    assert.equal((await fetch(base+'/api/connectors')).status,401);
     assert.equal((await fetch(base+'/auth/callback?state=invalid')).status,400);
     assert.equal((await fetch(base+'/api/environments')).status,401);
     assert.equal((await fetch(base+'/assets/xterm.js')).status,401);
@@ -77,6 +78,17 @@ test('interface, API système et persistance après redémarrage', async () => {
     const css=await request(base+'/assets/desktop.css');
     assert.match(css.headers.get('content-type'),/^text\/css/);
     assert.match(desktop,/id="aiAccounts"/);
+    assert.match(desktop,/id="connectors"/);
+    assert.equal((await request(base+'/assets/connectors.js')).status,200);
+    const postConnector=(path,body)=>request(base+'/api/connectors'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+    const created=await postConnector('',{kind:'mcp',name:'Test MCP',url:'https://example.com/mcp',bearer:'test-secret'});
+    assert.equal(created.status,201);const connection=await created.json();
+    assert.doesNotMatch(JSON.stringify(connection),/test-secret/);
+    const list=await (await request(base+'/api/connectors')).json();
+    assert.equal(list[0].id,connection.id);assert.doesNotMatch(JSON.stringify(list),/test-secret/);
+    assert.equal((await postConnector('/'+connection.id+'/remove',{})).status,200);
+    assert.deepEqual(await (await request(base+'/api/connectors')).json(),[]);
+
     assert.match(desktop,/id="advancedIntegrations"/);
     assert.doesNotMatch(desktop,/id="managedPlacement"/);
     assert.equal((await request(base+'/assets/ai.js')).status,200);

@@ -31,7 +31,7 @@ function renderConversationManager(){
     const heading=chatNode('h2','conversation-group',name);list.append(heading);
     for(const c of items){
       const card=chatNode('article','conversation-card'),info=chatNode('button','conversation-open');info.type='button';
-      info.append(chatNode('strong','',c.name),chatNode('small','',(c.accountId?c.accountName+' · '+engineLabel(c.provider):'Aucun moteur')+' · '+(chatStates[c.status]||c.status)+' · '+(c.messageCount||0)+' messages'));
+      info.append(chatNode('strong','',c.name),chatNode('small','',(c.accountId?c.accountName+' · '+engineLabel(c.provider):'Aucun moteur')+' · '+(c.approvalCount?'Autorisation requise':chatStates[c.status]||c.status)+' · '+(c.messageCount||0)+' messages'));
       info.addEventListener('click',()=>openChat(c.id).catch(chatError));
       const actions=chatNode('div','conversation-actions');actions.append(
         managerAction(c.pinned?'Désépingler':'Épingler',()=>editChat(c.id,{pinned:!c.pinned})),
@@ -50,6 +50,7 @@ async function loadAgentConversations(preferredId){
     const list=await agentApi('/conversations');if(generation!==agentListGeneration)return;
     for(const previous of agentConversations){
       const current=list.find(c=>c.id===previous.id);
+      if(current?.approvalCount&&!previous.approvalCount&&!chatWindows.has(current.id))chatToast(current.name+' — Autorisation requise',true);
       if(previous.status==='running'&&current&&current.status!=='running')chatToast(current.name+' — '+(chatStates[current.status]||current.status),true);
     }
     agentConversations=list;
@@ -77,7 +78,7 @@ function chatUI(id,record){
       <header class="chat-top"><div class="chat-identity"><strong data-role="name"></strong><small data-role="identity"></small></div><span class="chat-state" data-role="state"></span><button class="chat-button" data-role="engineToggle">Moteur</button><button class="chat-button" data-role="activityToggle">Activité</button><button class="chat-button" data-role="filesToggle">Fichiers</button><button class="chat-button" data-role="configToggle">Réglages</button><button class="chat-button" data-role="manager">Conversations</button></header>
       <div class="chat-middle">
         <div class="chat-main"><div class="chat-transcript" data-role="transcript" aria-live="off"></div><button class="chat-jump chat-button" data-role="jump" hidden>↓ Dernier message</button>
-          <div class="chat-compose"><div class="chat-feedback" data-role="feedback" role="status"></div><form data-role="form" class="chat-compose-form"><textarea data-role="prompt" aria-label="Message" placeholder="Écris ton message…" maxlength="30000" rows="3"></textarea><div class="chat-compose-tools"><button type="button" class="chat-button" data-role="attach">＋ Fichier</button><button type="button" class="chat-button" data-role="shared">/shared</button><input data-role="upload" type="file" multiple hidden><span data-role="model" class="small-copy"></span><span class="toolbar-spacer"></span><button type="button" class="button secondary" data-role="stop" hidden>Interrompre</button><button type="submit" class="button" data-role="send">Envoyer ↑</button></div></form></div>
+          <div class="chat-compose"><div class="chat-approval" data-role="approval" hidden></div><div class="chat-feedback" data-role="feedback" role="status"></div><form data-role="form" class="chat-compose-form"><textarea data-role="prompt" aria-label="Message" placeholder="Écris ton message…" maxlength="30000" rows="3"></textarea><div class="chat-compose-tools"><button type="button" class="chat-button" data-role="attach">＋ Fichier</button><button type="button" class="chat-button" data-role="shared">/shared</button><input data-role="upload" type="file" multiple hidden><span data-role="model" class="small-copy"></span><span class="toolbar-spacer"></span><button type="button" class="button secondary" data-role="stop" hidden>Interrompre</button><button type="submit" class="button" data-role="send">Envoyer ↑</button></div></form></div>
         </div>
         <aside class="chat-panel" data-role="panel" hidden><div class="chat-panel-head"><strong data-role="panelTitle"></strong><button class="chat-button" data-role="panelClose" aria-label="Fermer le panneau">×</button></div><div class="chat-panel-content" data-role="panelContent"></div></aside>
       </div>
@@ -136,7 +137,7 @@ async function makeBranch(chat,index,{draft='',send=false}={}){
 function renderChatRecord(chat,c){
   if(!chatWindows.has(chat.id))return;
   const previousAccount=chat.record.accountId;chat.record=c;const r=chat.r;
-  r('title').textContent=c.name;r('name').textContent=c.name;chat.w.setAttribute('aria-label',c.name);chat.w.dataset.status=chatStates[c.status]||c.status;
+  r('title').textContent=c.name;r('name').textContent=c.name;chat.w.setAttribute('aria-label',c.name);chat.w.dataset.status=c.approvals?.length?'Autorisation requise':chatStates[c.status]||c.status;
   r('identity').textContent=(c.accountId?c.accountName+' · '+engineLabel(c.provider):'Aucun moteur attribué')+(c.project?' · '+c.project:'');r('state').textContent=chatStates[c.status]||c.status;r('state').dataset.state=c.status;
   r('model').textContent=c.accountId?(c.model||'Modèle par défaut'):'Choisir un moteur';r('send').disabled=chat.sending||!c.accountId||['running','switching'].includes(c.status)||c.archived;r('prompt').disabled=!!c.archived;r('stop').hidden=c.status!=='running';
   if(chat.initial){r('prompt').value=c.draft||'';chat.initial=false;}
@@ -161,6 +162,7 @@ function renderChatRecord(chat,c){
     if(c.archived)transcript.append(chatNode('div','chat-error','Conversation archivée.'),managerAction('Restaurer',()=>editChat(chat.id,{archived:false})));
     chat.signature=signature;if(bottom)jumpChat(chat);else {transcript.scrollTop=scrollTop;r('jump').hidden=false;}
   }
+  renderChatApproval(chat);
   if(chat.panel==='activity')renderActivity(chat);
   if(previousAccount!==c.accountId){if(chat.panel==='config')renderChatConfig(chat);if(chat.panel==='engine'&&!chat.changingEngine)renderEnginePanel(chat);}
   updateDock();
@@ -206,6 +208,39 @@ async function renderEnginePanel(chat){
     panel.append(chatButton('Gérer les comptes IA',()=>openApp('aiAccounts')));
     if(c.engineHistory?.length){panel.append(chatNode('h3','','Moteurs précédents'));for(const item of c.engineHistory.slice().reverse())panel.append(chatNode('p','small-copy',item.name+' · '+engineLabel(item.provider)+' — '+new Date(item.at).toLocaleString('fr-CA')));}
   }catch(e){if(chat.panel==='engine')panel.append(chatNode('p','chat-error',e.message));}
+}
+function renderChatApproval(chat){
+  const root=chat.r('approval'),p=chat.record.approvals?.[0];
+  if(!p){root.hidden=true;root.replaceChildren();chat.approvalId=null;return;}
+  if(chat.approvalId===p.id)return;
+  chat.approvalId=p.id;root.hidden=false;root.replaceChildren(chatNode('strong','','Autorisation requise'),chatNode('div','approval-message',p.message));
+  chatToast(chat.record.name+' — Autorisation requise',true);
+  const fields=[];
+  const form=chatNode('form','approval-form');
+  for(const [key,definition] of Object.entries(p.schema.properties||{})){
+    const wrap=chatNode('label','chat-field',definition.title||definition.description||key);
+    const choices=definition.enum||definition.oneOf?.map(x=>x.const);
+    let input;
+    if(choices){
+      input=chatNode('select');const empty=chatNode('option','','Choisir…');empty.value='';input.append(empty);
+      for(const [i,value] of choices.entries()){const opt=chatNode('option','',definition.enumNames?.[i]||definition.oneOf?.[i]?.title||String(value));opt.value=String(i);input.append(opt);}
+      input.required=true;fields.push({key,value:()=>input.value===''?undefined:choices[Number(input.value)]});
+    }else{
+      input=chatNode('input');input.type=definition.type==='boolean'?'checkbox':['integer','number'].includes(definition.type)?'number':'text';input.required=definition.type!=='boolean'&&(p.schema.required||[]).includes(key);if(input.type==='number')input.step=definition.type==='integer'?'1':'any';if(input.type==='text')input.maxLength=definition.maxLength||4000;
+      fields.push({key,value:()=>input.type==='checkbox'?input.checked:input.value===''?undefined:input.type==='number'?Number(input.value):input.value});
+    }
+    wrap.append(input);form.append(wrap);
+  }
+  const reply=async action=>{
+    try{
+      const content=Object.fromEntries(fields.map(f=>[f.key,f.value()]).filter(([,v])=>v!==undefined));
+      await agentApi(chatPath(chat.id,'approval'),{id:p.id,action,...(action==='accept'?{content}:{})});
+      root.hidden=true;chatFeedback(chat,'Décision transmise.');await refreshChat(chat);
+    }catch(e){chatFeedback(chat,e.message);}
+  };
+  const buttons=chatNode('div','ai-actions'),yes=chatNode('button','button','Confirmer le choix');yes.type='submit';
+  buttons.append(yes,chatButton('Refuser',()=>reply('decline'),'button secondary'));form.append(buttons);
+  form.addEventListener('submit',e=>{e.preventDefault();reply('accept');});root.append(form);
 }
 function renderActivity(chat){
   const c=chat.record,signature=JSON.stringify([c.activity,c.usage]);if(signature===chat.activitySignature)return;chat.activitySignature=signature;
@@ -284,7 +319,8 @@ async function renderChatConfig(chat){
   const envs=await Promise.all([envApi('/api/environments').catch(()=>[]),envApi('/api/remote-environments').catch(()=>[])]);
   if(chat.panel!=='config')return;
   const permitted=new Set(c.environmentIds||[]);for(const item of envs.flat().filter(e=>e.state!=='unconfigured')){const label=chatNode('label'),check=chatNode('input');check.type='checkbox';check.value=item.id;check.checked=permitted.has(item.id);label.append(check,document.createTextNode(item.name));allowed.append(label);}
-  const save=chatButton('Enregistrer les réglages',async()=>{try{await editChat(chat.id,{name:name.value,project:project.value,...(c.accountId?{model:model.value.trim(),effort:effort.value}:{}),instructions:instructions.value,memory:memory.value,environmentIds:[...allowed.querySelectorAll('input:checked')].map(x=>x.value)});chatFeedback(chat,'Réglages enregistrés.');}catch(e){chatFeedback(chat,e.message);}},'button');
+  panel.append(chatNode('h3','','Connecteurs autorisés'),chatButton('Gérer les connecteurs',()=>openApp('connectors')));const connectorChoices=chatNode('div','connector-grants');panel.append(connectorChoices);const readGrants=typeof renderConnectorGrants==='function'?await renderConnectorGrants(connectorChoices,c.connectorGrants||[]):()=>undefined;if(chat.panel!=='config')return;
+  const save=chatButton('Enregistrer les réglages',async()=>{try{await editChat(chat.id,{name:name.value,project:project.value,...(c.accountId?{model:model.value.trim(),effort:effort.value}:{}),instructions:instructions.value,memory:memory.value,environmentIds:[...allowed.querySelectorAll('input:checked')].map(x=>x.value),connectorGrants:readGrants()});chatFeedback(chat,'Réglages enregistrés.');}catch(e){chatFeedback(chat,e.message);}},'button');
   panel.append(save,chatButton('Terminal du dossier',()=>openChatTerminal(chat)),managerAction('Exporter la conversation',()=>chatExport(chat.record)),managerAction('Nouveau contexte · réglages et mémoire seulement',()=>makeBranch(chat,0)),managerAction('Résumer la conversation',()=>{chat.r('prompt').value='Résume notre conversation, les décisions, tâches en cours et informations utiles.';chat.r('prompt').focus();}),managerAction('Nouveau contexte (branche textuelle)',()=>makeBranch(chat,c.messages.length)));
   if(c.provider==='codex')panel.append(managerAction('Charger le catalogue Codex',async()=>{
     const models=await agentApi('/accounts/'+c.accountId+'/models');
