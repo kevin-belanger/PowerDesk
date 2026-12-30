@@ -85,7 +85,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
     const local=await environments.list().catch(()=>[]);
     return [...local,...ssh.listRemotes()].filter(e=>ids.includes(e.id)&&e.state!=='unconfigured');
   }
-  const effective=c=>effectiveResources(state,c);
+  const effective=c=>{const access=effectiveResources(state,c),grants=new Map((connectors?.defaults?.()||[]).filter(g=>!(c.excludedConnectorIds||[]).includes(g.id)).map(g=>[g.id,g]));for(const g of access.connectorGrants)grants.set(g.id,g);return {...access,connectorGrants:[...grants.values()]};};
   const catalogAssociations=(kind,id)=>resourceAssociations(state,kind,id,id=>jobs.has(id),(cid,rid)=>[...(jobs.get(cid)?.resourceActivity.values()||[])].includes(rid));
   const resourceMetadata=(kind,id)=>({description:state.resourceDescriptions?.[id]||'',...catalogAssociations(kind,id)});
   async function environmentCatalog({ui=false}={}){
@@ -99,7 +99,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
     })),warning};
   }
   function connectorCatalog(){
-    return (connectors?.list?.()||[]).map(c=>({id:c.id,name:c.name,kind:c.kind,readOnly:c.readOnly,connected:c.connected,services:c.kind==='google'?c.config?.services:undefined,
+    return (connectors?.list?.()||[]).map(c=>({id:c.id,name:c.name,kind:c.kind,readOnly:c.readOnly,connected:c.connected,services:c.kind==='google'?c.config?.services:undefined,...(c.service?{service:true,global:c.global,preferred:c.preferred,serviceCategory:c.serviceCategory}:{}),
       ...resourceMetadata('connector',c.id)}));
   }
   async function hostResources(hostId='local',caller=null){
@@ -192,7 +192,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
         let event;try{event=JSON.parse(line);}catch{continue;}
         for(const entry of nativeActivity(a.provider,event)){
           // Connector inputs and returned mail/files must not be copied to the activity journal.
-          if(/(?:list_connectors|list_connector_tools|call_connector_tool)/.test(entry.label||'')){if(entry.key)job.privateActivity.add(entry.key);continue;}
+          if(/(?:list_connectors|list_connector_tools|call_connector_tool|web_search|web_fetch|generate_image|edit_image|analyze_image)/.test(entry.label||'')){if(entry.key)job.privateActivity.add(entry.key);continue;}
           if(job.privateActivity.has(entry.key))continue;
           summarizeActivity(job,entry,token);
         }
@@ -332,8 +332,8 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
       const depth=source?(source.depth||0)+1:0;
       if(depth>3)throw fail(409,'Profondeur de délégation maximale atteinte.');
       const ids=source?effective(source).environmentIds:await validateEnvironments(body.environmentIds);
-      const grants=source?effective(source).connectorGrants:connectors?connectors.validate(body.connectorGrants):[];
-      const c={id:randomUUID(),kind:'agent',taskId:t.id,projectId:t.projectId,project:t.projectName||state.projects.find(p=>p.id===t.projectId)?.name||'',parentConversationId:source?.id||null,depth,accountId,name:t.title.slice(0,80),instructions:source?.instructions||bounded(body.instructions??'',20000,'Instructions'),environmentIds:ids,connectorGrants:grants,inheritProjectResources:!source,sessionId:null,messages:[],status:'queued',error:'',createdAt:Date.now(),updatedAt:Date.now(),...conversationConfig({project:t.projectName||state.projects.find(p=>p.id===t.projectId)?.name||'',model:body.model||'',effort:body.effort||''}),activity:[],queuedPrompt:agentPrompt(t)};
+      const grants=source?effectiveResources(state,source).connectorGrants:connectors?connectors.validate(body.connectorGrants):[];
+      const c={id:randomUUID(),kind:'agent',taskId:t.id,projectId:t.projectId,project:t.projectName||state.projects.find(p=>p.id===t.projectId)?.name||'',parentConversationId:source?.id||null,depth,accountId,name:t.title.slice(0,80),instructions:source?.instructions||bounded(body.instructions??'',20000,'Instructions'),environmentIds:ids,connectorGrants:grants,excludedConnectorIds:source?.excludedConnectorIds||[],inheritProjectResources:!source,sessionId:null,messages:[],status:'queued',error:'',createdAt:Date.now(),updatedAt:Date.now(),...conversationConfig({project:t.projectName||state.projects.find(p=>p.id===t.projectId)?.name||'',model:body.model||'',effort:body.effort||''}),activity:[],queuedPrompt:agentPrompt(t)};
       await mutate(s=>{
         availableAccount(accountId);const current=taskOf(s,t.id);
         if(current.status==='done'||current.status==='cancelled')throw fail(409,'Rouvre cette tâche avant de lancer un agent.');
@@ -418,7 +418,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
         else if(['excludedEnvironmentIds','excludedConnectorIds'].includes(key))changes[key]=exclusions(body[key]);
         else changes[key]=conversationConfig({...configOf(c),[key]:body[key]})[key];
       }
-      return mutate(s=>{const row=s.conversations.find(c=>c.id===id);usableConversation(id);if(projectChange){if(jobs.has(id))throw fail(409,'Conversation active.');const link=linkProject(s,body,row.projectId);if(link.projectId!==row.projectId)Object.assign(changes,{excludedEnvironmentIds:[],excludedConnectorIds:[]});Object.assign(changes,link);}if(jobs.has(id)&&['memory','model','effort','instructions'].some(k=>Object.hasOwn(changes,k)))throw fail(409,'Conversation active.');Object.assign(row,changes);return view(row);});
+      return mutate(s=>{const row=s.conversations.find(c=>c.id===id);usableConversation(id);if(projectChange){if(jobs.has(id))throw fail(409,'Conversation active.');const link=linkProject(s,body,row.projectId);if(link.projectId!==row.projectId)Object.assign(changes,{excludedEnvironmentIds:[],excludedConnectorIds:(row.excludedConnectorIds||[]).filter(id=>(connectors?.defaults?.()||[]).some(g=>g.id===id))});Object.assign(changes,link);}if(jobs.has(id)&&['memory','model','effort','instructions'].some(k=>Object.hasOwn(changes,k)))throw fail(409,'Conversation active.');Object.assign(row,changes);return view(row);});
     },
     async switchEngine(id,body){
       const c=usableConversation(id),target=availableAccount(body.accountId);
@@ -479,7 +479,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
       if(method==='initialize')return result({protocolVersion:params?.protocolVersion||'2024-11-05',capabilities:{tools:{}},instructions:workspaceGuide+'\n\n'+resourceInstruction,serverInfo:{name:'powerpilot',version}});
       if(id===undefined)return null;
       if(method==='ping')return result({});
-      if(method==='tools/list')return result({tools:[...tools,...resourceTools,...(connectors?[...connectorTools,...connectorResourceTools]:[]),...workTools.filter(t=>!t.name.includes('project_file')||conversation(permission.conversationId).projectId)]});
+      if(method==='tools/list')return result({tools:[...tools,...resourceTools,...(connectors?[...connectorTools,...connectorResourceTools,...(connectors.serviceTools?.(effective(conversation(permission.conversationId)).connectorGrants)||[])]:[]),...workTools.filter(t=>!t.name.includes('project_file')||conversation(permission.conversationId).projectId)]});
       if(method!=='tools/call')return error(-32601,'Méthode inconnue');
       const content=(text,isError=false)=>result({content:[{type:'text',text}],isError});
       try{
@@ -586,11 +586,13 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
           const catalog=(await connectors.tools(connectorId,access().connectorGrants,permission.job.controller.signal)).filter(t=>(t.name+' '+t.description).toLowerCase().includes(query.toLowerCase()));
           return content(JSON.stringify({total:catalog.length,offset,next:offset+limit<catalog.length?offset+limit:null,tools:catalog.slice(offset,offset+limit)}));
         }
-        if(params?.name==='call_connector_tool'&&connectors){
-          const args=params.arguments||{},c=conversation(permission.conversationId),job=permission.job;
+        if((params?.name==='call_connector_tool'||['web_search','web_fetch','generate_image','edit_image','analyze_image'].includes(toolName))&&connectors){
+          const c=conversation(permission.conversationId),job=permission.job;
+          let args=params.arguments||{};
+          if(toolName!=='call_connector_tool'){const {providerId,...toolArgs}=args;args={connectorId:connectors.serviceProvider(toolName,access().connectorGrants,providerId),tool:toolName,arguments:toolArgs};}
           const conn=connectors.available(access().connectorGrants).find(x=>x.id===args.connectorId);
           if(!conn)throw Error('Ce connecteur n’est pas autorisé.');
-          const key='connector-'+randomUUID(),label='Connecteur · '+conn.name+' · '+String(args.tool||'').slice(0,150);
+          const key='connector-'+randomUUID(),label=(conn.service?'Service':'Connecteur')+' · '+conn.name+' · '+String(args.tool||'').slice(0,150);
           summarizeActivity(job,{key,label,state:'running'},token);job.resourceActivity.set(key,conn.id);
           const signal=job.controller.signal;
           try{

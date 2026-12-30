@@ -44,11 +44,16 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     }
   });
   const connectorId='01234567-0000-4000-8000-000000000001',connectorGrants=[{id:connectorId,mode:'write'}];
+  const serviceId='01234567-0000-4000-8000-000000000002';let serviceEnabled=false;
   const connectors={
+    defaults:()=>serviceEnabled?[{id:serviceId,mode:'write'}]:[],
+    serviceTools:g=>g.some(x=>x.id===serviceId)?[{name:'web_search',inputSchema:{type:'object'}}]:[],
+    serviceProvider:(_name,g)=>{if(!g.some(x=>x.id===serviceId))throw Error('Non autorisé');return serviceId;},
     validate:g=>g||[],
-    available:g=>g.filter(x=>x.id===connectorId).map(x=>({id:x.id,name:'Courrier',kind:'mail',access:x.mode})),
+    available:g=>g.filter(x=>[connectorId,serviceId].includes(x.id)).map(x=>x.id===serviceId?{id:x.id,name:'Recherche',kind:'searxng',service:true,access:x.mode}:{id:x.id,name:'Courrier',kind:'mail',access:x.mode}),
     tools:async(id,g)=>{if(!g.some(x=>x.id===id))throw Error('Non autorisé');return [{name:'send',description:'Envoi',inputSchema:{type:'object'},readOnly:false}];},
     call:async(_id,tool,args,g,{approve,signal})=>{
+      if(_id===serviceId){assert.ok(g.some(x=>x.id===serviceId));assert.equal(tool,'web_search');return {content:[{type:'text',text:'resultat web'}],isError:false};}
       assert.ok(g.some(x=>x.id===connectorId));assert.equal(tool,'send');
       const reply=await approve({message:'Envoyer à '+args.to,schema:{type:'object',properties:{choice:{type:'string',enum:['allow','deny']}},required:['choice']}});
       if(reply.action!=='accept'||reply.content.choice!=='allow'||signal.aborted)throw Error('Refusé');
@@ -107,6 +112,13 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     assert.ok(agents.getConversation(c.id).activity.some(x=>x.label==='Connecteur · Courrier · send'&&x.state==='completed'));
     assert.doesNotMatch(JSON.stringify(agents.getConversation(c.id).activity),/contenu-confidentiel|test@example.com/);
 
+    serviceEnabled=true;
+    assert.ok((await agents.mcp('Bearer '+first.token,{id:1,method:'tools/list'})).result.tools.some(t=>t.name==='web_search'));
+    assert.equal((await call(first,'web_search',{query:'test'})).result.content[0].text,'resultat web');
+    await agents.editConversation(c.id,{excludedConnectorIds:[serviceId]});
+    assert.equal((await call(first,'web_search',{query:'test'})).result.isError,true);
+    assert.equal((await call(second,'web_search',{query:'test'})).result.content[0].text,'resultat web');
+    serviceEnabled=false;
     first.stdout.write(JSON.stringify({type:'thread.started',thread_id:nativeId})+'\n');
     first.stdout.write(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Réponse 1'}})+'\n');
     first.stdout.write(JSON.stringify({type:'item.completed',item:{type:'command_execution',id:'cmd',command:'ls',aggregated_output:'test',exit_code:0}})+'\n');

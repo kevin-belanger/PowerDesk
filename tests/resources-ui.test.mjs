@@ -27,3 +27,13 @@ test('Éditeur de ressources : choix hérités, exclusions et accès directs san
   const projectRead=ctx.renderResourceChoices(root,rows,{environmentIds:['env1']},'environment',{project:true});
   assert.deepEqual(JSON.parse(JSON.stringify(projectRead())),{environmentIds:['env1']});
 });
+
+test('Service global : hérité dynamiquement, exclusion et accès direct explicite',async()=>{
+  const ctx=vm.createContext({el:(...args)=>new Element(...args),connectorKinds:{searxng:'SearXNG'},agentApi:async()=>({}),commandButton:()=>new Element('button')});
+  vm.runInContext(await readFile('app/public/resources.js','utf8'),ctx);
+  const root=new Element('div'),rows=[{id:'search',name:'Web',kind:'searxng',global:true}];
+  const read=ctx.renderResourceChoices(root,rows,{connectorGrants:[]},'connector');
+  const select=root.children[0].children[0].children[1];assert.equal(select.value,'inherit');
+  assert.deepEqual(JSON.parse(JSON.stringify(read())),{connectorGrants:[],excludedConnectorIds:[]});
+  select.value='';assert.deepEqual(JSON.parse(JSON.stringify(read())),{connectorGrants:[],excludedConnectorIds:['search']});
+});

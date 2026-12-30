@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createConnectors} from '../app/connectors.mjs';
+import {createServiceRuntime} from '../app/service-runtime.mjs';
+import {htmlText,publicAddress,readPublicPage} from '../app/web-reader.mjs';
+import {persistMcpImages} from '../app/service-adapters.mjs';
+
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/8X8AAAAASUVORK5CYII=','base64');
+const runner={run:async()=>{throw Error('Unexpected helper');}};
+const env=async(fn)=>{const dir=await mkdtemp(join(tmpdir(),'pp-services-'));try{await fn(dir);}finally{await rm(dir,{recursive:true,force:true});}};
+const result=r=>JSON.parse(r.content[0].text);
+test('Services : fournisseurs de recherche, préférence, portée, retrait du local et absence de secrets publics',()=>env(async dir=>{
+  const calls=[],removed=[];
+  const fetcher=async(url,options)=>{calls.push([url,options]);return url.includes('brave.com')?Response.json({web:{results:[{title:'Brave',url:'https://example.com',description:'Un extrait'}]}}):Response.json({results:[{title:'SearXNG',url:'https://example.org',content:'Source'}]});};
+  const options={runner,fetcher,serviceRuntime:{ensure:async id=>'http://managed-'+id+':8080',remove:async id=>removed.push(id)}};
+  let registry=await createConnectors(dir,options);
+  const a=await registry.create({name:'Local',kind:'searxng',local:true,global:true,preferred:true});
+  const b=await registry.create({name:'Brave',kind:'brave',token:'private-key',global:true,preferred:true});
+  assert.equal(b.hasSecret,true);assert.doesNotMatch(JSON.stringify(registry.list()),/private-key/);
+  assert.equal(registry.list().find(c=>c.id===a.id).preferred,false);
+  const grants=registry.defaults();assert.equal(grants.length,2);
+  assert.equal(registry.serviceProvider('web_search',grants),b.id);
+  assert.equal(registry.serviceProvider('web_search',grants,a.id),a.id);
+  assert.throws(()=>registry.serviceProvider('web_search',[],a.id),{status:403});
+  assert.equal(registry.serviceTools([]).length,0);
+  assert.equal(registry.serviceTools(grants)[0].name,'web_search');
+  const found=result(await registry.call(b.id,'web_search',{query:'bonjour',limit:1},grants));
+  assert.equal(found.results[0].snippet,'Un extrait');assert.equal(calls[0][1].headers['X-Subscription-Token'],'private-key');
+  assert.equal(result(await registry.call(a.id,'web_search',{query:'bonjour'},grants)).results[0].title,'SearXNG');
+  assert.match(calls[1][0],/format=json/);
+  await assert.rejects(()=>registry.call(a.id,'web_search',{query:'x'},[]),{status:403});
+  await registry.edit(a.id,{local:false,url:'http://search.example',global:false});assert.deepEqual(removed,[a.id]);
+  registry=await createConnectors(dir,options);assert.deepEqual(registry.defaults().map(x=>x.id),[b.id]);
+  await registry.remove(b.id);assert.equal(registry.defaults().length,0);
+}));
+test('Services : génération, édition, analyse, fichier persistant, lecture seule et absence de génération lors du test',()=>env(async dir=>{
+  const requests=[],writes=[];
+  const fetcher=async(url,options)=>{
+    requests.push([url,options]);assert.equal(options.headers.Authorization,'Bearer secret');
+    if(url.includes('/models/'))return Response.json({id:'model'});
+    if(url.endsWith('/responses'))return Response.json({output:[{content:[{type:'output_text',text:'Un pixel'}]}]});
+    if(url.endsWith('/images/edits')){assert.ok(options.body.get('image') instanceof Blob);assert.equal(options.body.get('prompt'),'Change');}
+    return Response.json({data:[{b64_json:png.toString('base64')}]});
+  };
+  const registry=await createConnectors(dir,{runner,fetcher});
+  const c=await registry.create({name:'Images',kind:'openai_images',token:'secret',imageModel:'image-model',visionModel:'vision-model',global:true});
+  const grant=[{id:c.id,mode:'write'}],ro=[{id:c.id,mode:'read'}];
+  assert.deepEqual(registry.serviceTools(ro).map(x=>x.name),['analyze_image']);
+  assert.deepEqual(registry.serviceTools(grant).map(x=>x.name),['generate_image','edit_image','analyze_image']);
+  assert.equal((await registry.test(c.id)).tools,3);assert.ok(requests.every(([url])=>url.includes('/models/')));
+  const files={read:async path=>{assert.equal(path,'attachments/input.png');return png;},write:async(name,bytes)=>{writes.push([name,bytes]);return {path:'attachments/'+name,size:bytes.length};}};
+  const gen=result(await registry.call(c.id,'generate_image',{prompt:'Original',filename:'photo.png'},grant,{files}));
+  assert.equal(gen.image.path,'attachments/photo.png');assert.deepEqual(writes[0],['photo.png',png]);
+  const edited=result(await registry.call(c.id,'edit_image',{source:'attachments/input.png',prompt:'Change'},grant,{files}));
+  assert.match(edited.image.path,/^attachments\/image-.*\.png$/);
+  const analysis=result(await registry.call(c.id,'analyze_image',{source:'attachments/input.png',prompt:'Décris'},ro,{files}));
+  assert.equal(analysis.text,'Un pixel');
+  const input=JSON.parse(requests.at(-1)[1].body);assert.equal(input.store,false);assert.match(input.input[0].content[1].image_url,/^data:image\/png;base64,/);
+  await assert.rejects(()=>registry.call(c.id,'generate_image',{prompt:'Interdit'},ro,{files}),{status:403});
+  assert.equal(writes.length,2);assert.doesNotMatch(JSON.stringify(registry.list()),/secret/);
+}));
+test('Lecture web publique : extraction HTML, limites IP, redirections et refus des DNS privés',async()=>{
+  assert.deepEqual(htmlText('<html><head><title>Page &amp; test</title></head><body><script>secret</script><h1>Bonjour</h1><p>Texte &lt; 4</p></body></html>'),{title:'Page & test',text:'Bonjour\n\nTexte < 4'});
+  for(const ip of ['127.0.0.1','10.1.2.3','192.168.1.2','169.254.169.254','172.18.0.1','100.64.0.1','::1','::ffff:127.0.0.1','fc00::1','fe80::1','2002:7f00:1::1'])assert.equal(publicAddress(ip),false,ip);
+  assert.equal(publicAddress('8.8.8.8'),true);assert.equal(publicAddress('2606:4700:4700::1111'),true);
+  for(const url of ['http://127.0.0.1','http://[::1]','http://169.254.169.254','http://2130706433'])await assert.rejects(()=>readPublicPage(url),{status:403});
+  await assert.rejects(()=>readPublicPage('https://example.com',{resolve:async()=>[{address:'10.0.0.1',family:4}]}),{status:403});
+  await assert.rejects(()=>readPublicPage('http://example.com:8080'),{status:400});
+  let calls=0;
+  const page=await readPublicPage('https://example.com',{requester:async()=>++calls===1?{redirect:'/page'}:{type:'text/plain',body:'a'.repeat(50000)}});
+  assert.equal(page.url,'https://example.com/page');assert.equal(page.text.length,40000);assert.equal(page.truncated,true);
+  await assert.rejects(()=>readPublicPage('https://example.com',{requester:async()=>({redirect:'file:///etc/passwd'})}),{status:400});
+});
+test('MCP image : blocs image convertis en fichiers conversation plutôt que base64',async()=>{
+  const stored=[];
+  const response=await persistMcpImages({content:[{type:'text',text:'Image'},{type:'image',data:png.toString('base64'),mimeType:'image/png'}]},{files:{write:async(name,data)=>{stored.push(data);return {path:'attachments/'+name};}}});
+  assert.equal(response.content.length,2);assert.deepEqual(stored,[png]);assert.match(response.content[1].text,/attachments\//);assert.doesNotMatch(response.content[1].text,/iVBOR/);
+  await assert.rejects(()=>persistMcpImages({content:[{type:'image',data:'Zm9v',mimeType:'image/png'}]},{files:{write:async()=>{throw Error('Not an image');}}}),{status:415});
+});
+test('SearXNG local : conteneur dédié, pas de ports publics, ressources limitées, suppression ciblée',async()=>{
+  let info,config,started=0,removed=0;
+  const missing=()=>Object.assign(Error('absent'),{statusCode:404});
+  const container={inspect:async()=>{if(!info)throw missing();return info;},start:async()=>{started++;info.State.Running=true;},remove:async()=>{removed++;info=null;}};
+  const docker={getContainer:()=>container,getImage:()=>({inspect:async()=>({})}),createContainer:async options=>{config=options;info={Config:{Labels:options.Labels},State:{Running:false}};return container;}};
+  const runtime=createServiceRuntime(docker,'/srv/powerpilot',{fetcher:async()=>new Response('OK')});
+  const id='12345678-1234-1234-1234-123456789012';
+  assert.equal(await runtime.ensure(id),'http://powerpilot-searxng-'+id+':8080');
+  assert.equal(config.HostConfig.NetworkMode,'powerpilot-ai_default');assert.equal(config.HostConfig.Memory,512*1024*1024);
+  assert.equal(config.HostConfig.PortBindings,undefined);assert.equal(config.HostConfig.Mounts[0].Source,'/srv/powerpilot/runtime/searxng-settings.yml');
+  await runtime.ensure(id);assert.equal(started,1);
+  await runtime.remove(id);assert.equal(removed,1);
+});

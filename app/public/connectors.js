@@ -1,5 +1,5 @@
 const connectorApi=(path='',body)=>envApi('/api/connectors'+path,body);
-const connectorKinds={google:'Google Workspace',mcp:'MCP HTTP',rclone:'Stockage Rclone',mail:'Courriel IMAP / SMTP',git:'Git (dépôt)',github:'GitHub (compte)'};
+const connectorKinds={google:'Google Workspace',mcp:'MCP HTTP',rclone:'Stockage Rclone',mail:'Courriel IMAP / SMTP',git:'Git (dépôt)',github:'GitHub (compte)',searxng:'SearXNG',brave:'Brave Search API',web_fetch:'Lecture web PowerPilot',openai_images:'OpenAI Images API'};
 const googleLabels={gmail:'Gmail',drive:'Google Drive',calendar:'Google Agenda',docs:'Google Docs',sheets:'Google Sheets',slides:'Google Slides',tasks:'Google Tasks',chat:'Google Chat'};
 const driveAccessLabels={read:'Lecture seule',limited:'Écriture limitée',full:'Accès complet'};
 const driveAccessHelp={
@@ -7,6 +7,18 @@ const driveAccessHelp={
   limited:'Lire tous les fichiers accessibles ; modifier les fichiers créés par cette application ou partagés avec elle.',
   full:'Gérer tous les fichiers accessibles à ton compte, y compris les déplacer, les renommer et les mettre à la corbeille. Google doit accorder cette permission étendue.'
 };
+const builtinServiceKinds=['searxng','brave','web_fetch','openai_images'];
+let connectorMode='connectors';
+function updateServiceOptions(){const kind=$('connectorKind').value,service=builtinServiceKinds.includes(kind)||kind==='mcp'&&!!connectorInputs.serviceCategory?.value;$('serviceOptions').hidden=!service;$('servicePreferredLabel').hidden=!builtinServiceKinds.includes(kind);}
+function selectConnectorMode(mode){
+  if(connectorBusy)return;
+  connectorMode=mode;
+  if(!$('connectorForm').hidden)closeConnectorEditor();const service=mode==='services';
+  $('connectorHeading').textContent=service?'Services':'Connecteurs';$('connectorSubtitle').textContent=service?'Capacités spécialisées pour tous les moteurs IA.':'Accès aux données et applications externes.';
+  $('connectorNew').textContent=service?'+ Nouveau service':'+ Nouveau connecteur';
+  for(const [id,selected] of [['connectorTab',!service],['serviceTab',service]]){$(id).classList.toggle('selected',selected);$(id).setAttribute('aria-pressed',String(selected));}
+  loadConnectors();
+}
 let updateDriveEditor=()=>{};
 let connectorEditing=null,connectorBusy=false,connectorGeneration=0,connectorInputs={};
 const connectorStatus=value=>{$('connectorStatus').textContent=value;};
@@ -17,14 +29,15 @@ async function loadConnectors(){
   if(!$('connectorForm').hidden)return;
   const generation=++connectorGeneration;
   try{
-    const data=await connectorApi();if(generation!==connectorGeneration)return;
+    const all=await connectorApi();if(generation!==connectorGeneration)return;const data=all.filter(c=>!!c.service===(connectorMode==='services'));
     const list=$('connectorList');list.replaceChildren();
-    if(!data.length)list.append(el('p','empty-env','Aucun connecteur. Ajoute un service pour le rendre disponible aux conversations.'));
+    if(!data.length)list.append(el('p','empty-env',connectorMode==='services'?'Aucun service configuré. Ajoute un fournisseur de recherche, de lecture web ou d’images.':'Aucun connecteur configuré.'));
     for(const c of data){
       const row=el('article','connector-card'),info=el('div','connector-info'),actions=el('div','ai-actions');
       const title=el('strong','',c.name),kind=el('small','',connectorKinds[c.kind]+(c.readOnly?' · Lecture seule':'')+(c.kind==='google'?' · '+(c.connected?'Connecté':'À connecter'):' · Configuré'));
       info.append(title,kind);
-      if(typeof resourceLinks==='function'){info.append(resourceLinks(c,{links:true}));actions.append(connectorAction('Utilité',async()=>{if(await editResourceDescription(c))await loadConnectors();}));}
+      if(c.service){info.append(el('p','small-copy',[c.global?'Disponible par défaut':'Accès sur autorisation',c.preferred?'Fournisseur préféré':'',c.kind==='searxng'?(c.config.local?'Docker local':c.config.url):'',c.kind==='openai_images'?c.config.imageModel:''].filter(Boolean).join(' · ')));}
+      if(typeof resourceLinks==='function'){if(!c.global)info.append(resourceLinks(c,{links:true}));actions.append(connectorAction('Utilité',async()=>{if(await editResourceDescription(c))await loadConnectors();}));}
       if(c.kind==='google'){
         info.append(el('p','small-copy',c.config.services.map(s=>googleLabels[s]).join(' · ')));
         if(c.config.services.includes('drive'))info.append(el('p','small-copy','Drive : '+driveAccessLabels[c.readOnly?'read':c.config.driveAccess||'limited']));
@@ -91,7 +104,22 @@ function connectorField(root,key,label,{value='',type='text',required=false,plac
 }
 function renderConnectorFields(){
   const root=$('connectorFields'),kind=$('connectorKind').value,c=connectorEditing?.config||{};root.replaceChildren();connectorInputs={};updateDriveEditor=()=>{};
-  if(kind==='google'){
+  if(kind==='searxng'){
+    const mode=connectorField(root,'deployment','Hébergement',{value:c.local===false?'remote':'local',options:[['local','Conteneur Docker local (géré par PowerPilot)'],['remote','Instance SearXNG existante']]});
+    const url=connectorField(root,'url','Adresse de l’instance',{value:c.url||'',placeholder:'https://recherche.exemple.com',max:2000});
+    const help=el('p','small-copy');root.append(help);
+    const update=()=>{const local=mode.value==='local';url.parentElement.hidden=local;url.required=!local;help.textContent=local?'Le bouton Tester démarre le conteneur si nécessaire (512 Mio, 1 vCPU, aucun port public). Il reste indépendant des moteurs IA.':'Active le format JSON dans les paramètres de SearXNG. L’instance doit être accessible depuis le serveur PowerPilot.';};
+    mode.addEventListener('change',update);update();
+  }else if(kind==='brave'||kind==='openai_images'){
+    connectorField(root,'token','Clé API',{type:'password',required:!connectorEditing,placeholder:connectorEditing?'Laisser vide pour conserver':'',max:8000});
+    if(kind==='openai_images'){
+      connectorField(root,'imageModel','Modèle de génération et modification',{value:c.imageModel||'gpt-image-2',required:true,max:150});
+      connectorField(root,'visionModel','Modèle d’analyse (facultatif)',{value:c.visionModel||'',placeholder:'Nom du modèle visuel accessible via API',max:150});
+      root.append(el('p','small-copy','Les images sont enregistrées dans la conversation. Clé API distincte d’un abonnement ChatGPT ; la génération, la modification et l’analyse sont facturées par le fournisseur.'));
+    }else root.append(el('p','small-copy','Clé Brave Search API. Les recherches sont soumises aux quotas de ton offre.'));
+  }else if(kind==='web_fetch'){
+    root.append(el('p','small-copy','Lecture de pages HTML et texte publiques depuis PowerPilot, sans navigateur ni clé API. Les URL internes sont refusées.'));
+  }else if(kind==='google'){
     const help=el('p','small-copy','Crée un client OAuth Web dans Google Cloud (mode Personnel conseillé), destiné à un agent IA. Active les API MCP des services choisis et enregistre cette URL de retour :');
     const redirect=el('code','connector-redirect',location.origin+'/auth/connectors/google/callback');
     const link=el('a','button secondary','Configuration Google Cloud');link.href='https://developers.google.com/workspace/guides/configure-mcp-servers';link.target='_blank';link.rel='noopener noreferrer';
@@ -129,6 +157,8 @@ function renderConnectorFields(){
     if(connectorEditing){const label=el('label','connector-check'),field=el('input');field.type='checkbox';label.append(field,document.createTextNode('Supprimer le jeton existant'));connectorInputs.clearToken=field;root.append(label);}
     root.append(el('p','small-copy','Lecture : branches, clone, fetch. Écriture : push d’une branche avec confirmation dans le chat. Les commits, fusions et rebases se font localement avec Git.'));
   }else if(kind==='mcp'){
+    const category=connectorField(root,'serviceCategory','Catégorie',{value:connectorEditing?.serviceCategory||(connectorMode==='services'?'image':''),options:[['','Connecteur classique'],['web','Service Web'],['image','Service d’images'],['other','Autre service spécialisé']]});
+    category.addEventListener('change',updateServiceOptions);
     connectorField(root,'url','URL du serveur MCP Streamable HTTP',{value:c.url||'',placeholder:'https://exemple.com/mcp',required:true,max:2000});
     connectorField(root,'bearer','Jeton Bearer (facultatif)',{type:'password',placeholder:connectorEditing?'Laisser vide pour conserver':'',max:8000});
     if(connectorEditing){const label=el('label','connector-check'),field=el('input');field.type='checkbox';label.append(field,document.createTextNode('Supprimer le jeton existant'));connectorInputs.clearBearer=field;root.append(label);}
@@ -148,14 +178,18 @@ function renderConnectorFields(){
       connectorField(grid,prefix+'Mode','Sécurité',{value:c[prefix+'Mode']||'tls',options:[['tls','TLS'],['starttls','STARTTLS']]});root.append(grid);
     }
   }
+  updateServiceOptions();
 }
 function showConnectorEditor(c=null){
   connectorEditing=c;connectorStatus('');$('connectorAuthLink').hidden=true;
-  $('connectorFormTitle').textContent=c?'Modifier le connecteur':'Nouveau connecteur';$('connectorName').value=c?.name||'';
-  $('connectorKind').value=c?.kind||'google';$('connectorKind').disabled=!!c;$('connectorReadOnly').checked=!!c?.readOnly;
+  $('connectorFormTitle').textContent=c?'Modifier '+(c.service?'le service':'le connecteur'):connectorMode==='services'?'Nouveau service':'Nouveau connecteur';$('connectorName').value=c?.name||'';
+  for(const option of $('connectorKind').options)option.hidden=option.value!=='mcp'&&builtinServiceKinds.includes(option.value)!==(connectorMode==='services');
+  $('connectorKind').value=c?.kind||(connectorMode==='services'?'searxng':'google');$('connectorKind').disabled=!!c;$('connectorReadOnly').checked=!!c?.readOnly;$('serviceGlobal').checked=!!c?.global;$('servicePreferred').checked=!!c?.preferred;
   $('connectorOverview').hidden=true;$('connectorForm').hidden=false;renderConnectorFields();
 }
 function closeConnectorEditor(){if(connectorBusy)return;connectorEditing=null;$('connectorFields').replaceChildren();$('connectorForm').hidden=true;$('connectorOverview').hidden=false;connectorStatus('');loadConnectors();}
+$('connectorTab').addEventListener('click',()=>selectConnectorMode('connectors'));
+$('serviceTab').addEventListener('click',()=>selectConnectorMode('services'));
 $('connectorNew').addEventListener('click',()=>showConnectorEditor());
 $('connectorRefresh').addEventListener('click',()=>{$('connectorAuthLink').hidden=true;connectorStatus('');loadConnectors();});
 $('connectorBack').addEventListener('click',closeConnectorEditor);
@@ -168,8 +202,10 @@ $('connectorForm').addEventListener('submit',async e=>{
   try{
     const body={name:$('connectorName').value,kind:$('connectorKind').value,readOnly:$('connectorReadOnly').checked};
     for(const [key,field] of Object.entries(connectorInputs))body[key]=Array.isArray(field)?field.filter(x=>x.checked).map(x=>x.value):field.type==='checkbox'?field.checked:field.value;
+    if(body.kind==='searxng'){body.local=body.deployment==='local';delete body.deployment;}
+    body.global=!$('serviceOptions').hidden&&$('serviceGlobal').checked;body.preferred=!$('servicePreferredLabel').hidden&&$('servicePreferred').checked;
     const saved=await connectorApi(connectorEditing?'/'+connectorEditing.id+'/edit':'',body);
-    connectorBusy=false;closeConnectorEditor();connectorStatus(saved.kind==='google'&&!saved.connected?'Connecteur enregistré. Clique sur « Connecter Google » pour autoriser les permissions, puis teste la connexion.':'Connecteur enregistré. Teste la connexion avant de l’utiliser.');
+    connectorBusy=false;selectConnectorMode(saved.service?'services':'connectors');connectorStatus(saved.kind==='google'&&!saved.connected?'Connecteur enregistré. Clique sur « Connecter Google » pour autoriser les permissions, puis teste la connexion.':'Connecteur enregistré. Teste la connexion avant de l’utiliser.');
   }catch(e){connectorStatus(e.message);}finally{connectorBusy=false;$('connectorSave').disabled=false;}
 });
 async function renderConnectorGrants(root,grants=[]){
@@ -180,7 +216,7 @@ async function renderConnectorGrants(root,grants=[]){
     if(!connectors.length)root.append(el('p','small-copy','Aucun connecteur configuré.'));
     for(const c of connectors){
       const label=el('label','connector-grant'),name=el('span','',c.name+' · '+connectorKinds[c.kind]),select=el('select');
-      for(const [v,t] of [['','Aucun accès'],['read','Lecture seule'],...(!c.readOnly?[['write','Lecture et écriture']]:[])]){const option=el('option','',t);option.value=v;select.append(option);}
+      for(const [v,t] of [['',c.global?'Hériter du service global':'Aucun accès'],['read','Lecture seule'],...(!c.readOnly?[['write','Lecture et écriture']]:[])]){const option=el('option','',t);option.value=v;select.append(option);}
       const chosen=selected.get(c.id)||'';select.value=c.readOnly&&chosen==='write'?'read':chosen;label.append(name,select);fields.push({id:c.id,select});root.append(label);
     }
     return ()=>fields.filter(f=>f.select.value).map(f=>({id:f.id,mode:f.select.value}));

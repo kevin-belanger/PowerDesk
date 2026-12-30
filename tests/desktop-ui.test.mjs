@@ -8,6 +8,8 @@ class Element{
   children=[];listeners=new Map();attributes={};dataset={};style={};hidden=false;disabled=false;value='';textContent='';title='';
   classes=new Set();
   classList={contains:n=>this.classes.has(n),add:n=>this.classes.add(n),remove:n=>this.classes.delete(n),toggle:(n,on)=>{const value=on??!this.classes.has(n);value?this.classes.add(n):this.classes.delete(n);return value;}};
+  get options(){return this.children;}
+  get parentElement(){return this.parent;}
   get className(){return [...this.classes].join(' ');}
   set className(value){this.classes=new Set(value.split(' ').filter(Boolean));}
   get offsetWidth(){return parseInt(this.style.width)||0;}
@@ -372,4 +374,33 @@ test('Swap hôte : consultation des sources, désactivation, démarrage et resiz
   assert.equal($('hostSwapApply').disabled,true);
   assert.ok($('hostSwapSources').children[0].children[1].children.every(b=>b.disabled));
   data.configured=false;await $('hostSwap').onShow();assert.equal($('hostSwapSetup').hidden,false);assert.equal($('hostSwapDetails').hidden,true);
+});
+
+test('Services : onglet distinct, configuration locale, options globales et création MCP spécialisée',async()=>{
+  const {$}=nodesFromHtml(),doc=new Element();doc.createElement=()=>new Element();doc.createTextNode=t=>t;
+  $('connectorForm').hidden=true;
+  const rows=[],requests=[];
+  const ctx=vm.createContext({$,document:doc,location:{origin:'https://pilot.example'},confirm:()=>true,
+    el:(tag,cls,text)=>{const n=new Element('',cls||'');n.tag=tag;n.textContent=text||'';return n;},
+    commandButton:(label,fn)=>{const b=new Element();b.textContent=label;b.addEventListener('click',fn);return b;},
+    envApi:async(path,body)=>{
+      if(path==='/api/connectors'&&body){requests.push(body);const c={id:'id'+rows.length,name:body.name,kind:body.kind,service:true,serviceCategory:body.serviceCategory,global:body.global,preferred:body.preferred,config:{local:body.local,url:body.url},connected:true};rows.push(c);return c;}
+      return rows;
+    }
+  });
+  vm.runInContext(scripts.connectors,ctx);
+  $('serviceTab').listeners.get('click')();assert.equal($('connectorHeading').textContent,'Services');
+  $('connectorNew').listeners.get('click')();assert.equal($('connectorKind').value,'searxng');assert.equal($('serviceOptions').hidden,false);
+  $('connectorName').value='Recherche locale';$('serviceGlobal').checked=true;$('servicePreferred').checked=true;
+  await $('connectorForm').listeners.get('submit')({preventDefault(){}});
+  assert.equal(requests[0].local,true);assert.equal(requests[0].global,true);assert.equal(requests[0].preferred,true);
+  assert.equal($('connectorForm').hidden,true);
+  $('connectorNew').listeners.get('click')();$('connectorKind').value='mcp';$('connectorKind').listeners.get('change')();
+  $('connectorName').value='MCP Images';vm.runInContext("connectorInputs.url.value='https://image.example/mcp'",ctx);
+  assert.equal($('servicePreferredLabel').hidden,true);
+  await $('connectorForm').listeners.get('submit')({preventDefault(){}});
+  assert.equal(requests[1].serviceCategory,'image');assert.equal(requests[1].global,false);
+  await vm.runInContext('loadConnectors()',ctx);assert.equal($('connectorList').children.length,2);
+  $('connectorTab').listeners.get('click')();await vm.runInContext('loadConnectors()',ctx);
+  assert.equal($('connectorList').children[0].tag,'p');
 });

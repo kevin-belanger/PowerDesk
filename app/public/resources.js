@@ -4,7 +4,7 @@ function resourceSummary(item){
   if(item.kind==='docker'||item.image)return [item.image,item.memory==null?'RAM inconnue':item.memory===0?'RAM illimitée':item.memory+' Mio',item.cpus==null?'CPU inconnu':item.cpus===0?'CPU illimité':item.cpus+' vCPU',item.state==='running'?'En marche':item.state==='exited'?'Arrêté':item.state].filter(Boolean).join(' · ');
   if(item.kind==='host')return 'Machine hôte'+(item.state==='unconfigured'?' · À configurer':'');
   if(item.kind==='ssh')return 'Serveur distant · SSH';
-  return (connectorKinds[item.kind]||item.kind)+(item.readOnly?' · Lecture seule':'')+(item.connected===false?' · À connecter':'');
+  return (connectorKinds[item.kind]||item.kind)+(item.readOnly?' · Lecture seule':'')+(item.connected===false?' · À connecter':'')+(item.global?' · Service global':'');
 }
 function resourceLinks(item,{links=false}={}){
   const root=el('div','resource-links'),projects=item.projects||[],conversations=item.conversations||[];
@@ -47,10 +47,10 @@ function renderResourceChoices(root,items,record,kind,{project=false}={}){
   root.replaceChildren();
   if(!rows.length)root.append(el('p','small-copy','Aucune ressource configurée.'));
   for(const item of rows){
-    const current=has(direct,item.id),common=has(inherited,item.id);
+    const current=has(direct,item.id),fromProject=has(inherited,item.id),common=fromProject||(!env&&!project&&item.global?{id:item.id,mode:item.readOnly?'read':'write'}:null);
     const card=el('div','resource-choice'),label=el('label','resource-choice-label'),details=el('div','resource-choice-text');
     details.append(el('strong','',item.name),el('small','small-copy',resourceSummary(item)));
-    const inheritedLabel=env?'Hérité du projet':'Hérité du projet · '+(common?.mode==='write'&&!item.readOnly?'Lecture et écriture':'Lecture');
+    const inheritedLabel=env?'Hérité du projet':(fromProject?'Hérité du projet':'Service global')+' · '+(common?.mode==='write'&&!item.readOnly?'Lecture et écriture':'Lecture');
     let input;
     if(env&&!common){
       input=el('input');input.type='checkbox';input.checked=!!current;input.value=item.id;
@@ -62,7 +62,7 @@ function renderResourceChoices(root,items,record,kind,{project=false}={}){
       else {resourceOption(input,'read','Lecture seule');if(!item.readOnly)resourceOption(input,'write','Lecture et écriture');}
       input.value=current?(env?'direct':item.readOnly?'read':current.mode):common&&!excluded.includes(item.id)?'inherit':'';
     }
-    input.setAttribute('aria-label',item.name);label.append(details,input);card.append(label,resourceLinks(item));root.append(card);fields.push({item,input,common});
+    input.setAttribute('aria-label',item.name);label.append(details,input);card.append(label);if(!item.global)card.append(resourceLinks(item));root.append(card);fields.push({item,input,common});
   }
   return ()=>{
     const allowed=[],blocked=[];

@@ -6,6 +6,8 @@ import {createConnectorRunner} from './connector-runner.mjs';
 import {localAdapter,storageTools,mailTools,validateArguments} from './connector-adapters.mjs';
 import {gitConfig,gitTools,gitArguments,gitAdapter} from './connector-git.mjs';
 import {githubConfig,githubTools,githubAdapter} from './connector-github.mjs';
+import {serviceKinds,isService,serviceTools,serviceConfig,serviceAdapter,persistMcpImages} from './service-adapters.mjs';
+import {createServiceRuntime} from './service-runtime.mjs';
 
 const fail=(status,message)=>Object.assign(Error(message),{status});
 const text=(v,max,label,required=false)=>{if(typeof v!=='string'||v.length>max||/[\x00\r\n]/.test(v)||required&&!v.trim())throw fail(400,label+' invalide.');return v.trim();};
@@ -57,6 +59,7 @@ function mailHost(v){v=text(v,253,'Serveur',true);if(!/^[a-zA-Z0-9.:-]+$/.test(v
 function port(v){const n=Number(v);if(!Number.isInteger(n)||n<1||n>65535)throw fail(400,'Port invalide.');return n;}
 function mode(v){if(!['tls','starttls'].includes(v))throw fail(400,'TLS ou STARTTLS requis.');return v;}
 function configFor(kind,b,prior={}){
+  if(serviceKinds.has(kind))return serviceConfig(kind,b,prior);
   if(kind==='github')return githubConfig(b,prior);
   if(kind==='git')return gitConfig(b,prior);
   if(kind==='mcp')return {url:endpoint(b.url??prior.url),bearer:secret(b.clearBearer===true?'':b.bearer||prior.bearer||'',8000,'Jeton MCP')};
@@ -75,13 +78,21 @@ function configFor(kind,b,prior={}){
   if(kind==='rclone')return b.rcloneConfig?rcloneConfig(b.rcloneConfig):prior.type?{type:prior.type}:null;
   throw fail(400,'Type de connecteur invalide.');
 }
+function serviceSettings(kind,body,prior={}){
+  const serviceCategory=kind==='mcp'?(body.serviceCategory??prior.serviceCategory??''):'';
+  if(!['','web','image','other'].includes(serviceCategory))throw fail(400,'Catégorie de service invalide.');
+  const service=isService({kind,serviceCategory});
+  return {serviceCategory,global:service&&(body.global??prior.global??false)===true,preferred:serviceKinds.has(kind)&&(body.preferred??prior.preferred??false)===true};
+}
+function serviceGroup(c){return ['searxng','brave'].includes(c.kind)?'search':c.kind;}
+function setPreferred(rows,c){if(c.preferred)for(const other of rows)if(other.id!==c.id&&serviceGroup(other)===serviceGroup(c))other.preferred=false;}
 function publicRecord(c){
   const {bearer,password,clientSecret,content,token,...config}=c.config;
   if(c.kind==='google')config.driveAccess??='limited';
-  return {id:c.id,name:c.name,kind:c.kind,config,readOnly:!!c.readOnly,connected:c.kind==='google'?!!c.token?.refresh_token:true,hasSecret:!!(bearer||password||clientSecret||token||c.kind==='rclone'),createdAt:c.createdAt};
+  return {id:c.id,name:c.name,kind:c.kind,config,readOnly:!!c.readOnly,connected:c.kind==='google'?!!c.token?.refresh_token:true,hasSecret:!!(bearer||password||clientSecret||token||c.kind==='rclone'),createdAt:c.createdAt,...(isService(c)?{service:true,serviceCategory:c.serviceCategory||'',global:!!c.global,preferred:!!c.preferred}:{})};
 }
 const readGoogle=tool=>tool.readOnly||/^(?:list_|search_|get_|read_|export_|download_|batch_get_)/.test(tool.remoteName);
-export async function createConnectors(dataDir,{docker,hostDir,version='0.14.1',fetcher=fetch,runner=createConnectorRunner(docker,{hostDir,dataDir})}={}){
+export async function createConnectors(dataDir,{docker,hostDir,version='0.15.0',fetcher=fetch,runner=createConnectorRunner(docker,{hostDir,dataDir}),serviceRuntime=createServiceRuntime(docker,hostDir,{fetcher}),readPage}={}){
   const folder=resolve(dataDir,'connectors'),file=resolve(folder,'state.json');
   await mkdir(folder,{recursive:true,mode:0o700});
   // Interrupted helpers cannot resume; clear staged credentials/files after restart.
@@ -124,9 +135,10 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.14.1',
   }
   async function mcpClient(c,service,signal){
     const google=c.kind==='google';
-    return createMcpClient({url:google?'https://'+googleServices[service].host+'/mcp/v1':c.config.url,bearer:google?await tokenFor(c.id):c.config.bearer,google,fetcher,version,signal});
+    return createMcpClient({url:google?'https://'+googleServices[service].host+'/mcp/v1':c.config.url,bearer:google?await tokenFor(c.id):c.config.bearer,google,fetcher,version,signal,responseLimit:c.serviceCategory==='image'?12*1024*1024:undefined,toolTimeoutMs:c.serviceCategory==='image'?300000:undefined});
   }
   async function listTools(c,{signal,force=false}={}){
+    if(serviceKinds.has(c.kind))return serviceTools(c);
     if(c.kind==='rclone')return storageTools;
     if(c.kind==='mail')return mailTools;
     if(c.kind==='git')return gitTools;
@@ -152,9 +164,18 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.14.1',
     const grant=(grants||[]).find(g=>g.id===id);if(!grant)throw fail(403,'Ce connecteur n’est pas autorisé dans cette conversation.');
     return grant.mode;
   }
+  function serviceProviders(name,grants){
+    return records.filter(c=>serviceKinds.has(c.kind)&&(grants||[]).some(g=>g.id===c.id&&serviceTools(c).some(t=>t.name===name&&permitted(c,t,g.mode)))).sort((a,b)=>Number(!!b.preferred)-Number(!!a.preferred));
+  }
   return {
     list:()=>records.map(publicRecord),
-    available:grants=>records.filter(c=>(grants||[]).some(g=>g.id===c.id)).map(c=>({id:c.id,name:c.name,kind:c.kind,access:c.readOnly?'read':accessFor(c.id,grants),connected:publicRecord(c).connected})),
+    defaults:()=>records.filter(c=>isService(c)&&c.global).map(c=>({id:c.id,mode:c.readOnly?'read':'write'})),
+    serviceTools(grants){
+      const names=new Set(records.flatMap(c=>serviceTools(c).map(t=>t.name)));
+      return [...names].flatMap(name=>{const providers=serviceProviders(name,grants);if(!providers.length)return [];const t=serviceTools(providers[0]).find(t=>t.name===name);return [{...t,description:t.description+' Fournisseur préféré : '+providers[0].name+'. Alternatives : '+providers.map(c=>c.name+' ('+c.id+')').join(', ')+'. Le moteur natif reste disponible.',inputSchema:{...t.inputSchema,properties:{...t.inputSchema.properties,providerId:{type:'string',description:'ID du fournisseur autorisé (facultatif).'}}}}];});
+    },
+    serviceProvider(name,grants,id){const rows=serviceProviders(name,grants);const chosen=id===undefined?rows[0]:rows.find(c=>c.id===id);if(!chosen)throw fail(403,'Aucun fournisseur autorisé pour cet outil.');return chosen.id;},
+    available:grants=>records.filter(c=>(grants||[]).some(g=>g.id===c.id)).map(c=>({id:c.id,name:c.name,kind:c.kind,access:c.readOnly?'read':accessFor(c.id,grants),connected:publicRecord(c).connected,...(isService(c)?{service:true,serviceCategory:c.serviceCategory||'',global:!!c.global,preferred:!!c.preferred}:{})})),
     validate(grants){
       if(grants===undefined)return [];
       if(!Array.isArray(grants)||grants.length>100||grants.some(g=>!g||typeof g.id!=='string'||!['read','write'].includes(g.mode)))throw fail(400,'Connecteurs autorisés invalides.');
@@ -166,8 +187,8 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.14.1',
       let config=configFor(kind,body);
       if(!config)throw fail(400,'Configuration Rclone requise.');
       if(kind==='rclone')config=await saveRclone(id,config);
-      const c={id,kind,name,config,readOnly:body.readOnly===true,createdAt:Date.now()};
-      try{await mutate(rows=>rows.push(c));}catch(e){if(kind==='rclone')await rm(resolve(folder,id),{recursive:true,force:true});throw e;}
+      const c={id,kind,name,config,readOnly:body.readOnly===true,createdAt:Date.now(),...serviceSettings(kind,body)};
+      try{await mutate(rows=>{rows.push(c);setPreferred(rows,c);});}catch(e){if(kind==='rclone')await rm(resolve(folder,id),{recursive:true,force:true});throw e;}
       return publicRecord(c);
     },
     async edit(id,body){
@@ -176,14 +197,16 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.14.1',
         const c=get(id),name=text(body.name??c.name,80,'Nom',true);let config=configFor(c.kind,body,c.config);
         if(c.kind==='rclone')config=await saveRclone(id,config);
         const reset=c.kind==='google'&&(JSON.stringify(config)!==JSON.stringify(configFor('google',{},c.config))||(typeof body.readOnly==='boolean'&&body.readOnly!==c.readOnly));
+        const settings=serviceSettings(c.kind,body,c);
+        if(c.kind==='searxng'&&c.config.local&&!config.local)await serviceRuntime.remove(id);
         invalidate(id);
-        return mutate(rows=>{const r=rows.find(r=>r.id===id);Object.assign(r,{name,config,readOnly:typeof body.readOnly==='boolean'?body.readOnly:r.readOnly});if(reset)delete r.token;return publicRecord(r);});
+        return mutate(rows=>{const r=rows.find(r=>r.id===id);Object.assign(r,{name,config,readOnly:typeof body.readOnly==='boolean'?body.readOnly:r.readOnly},settings);setPreferred(rows,r);if(reset)delete r.token;return publicRecord(r);});
       });
     },
     async remove(id){
       if(busy.has(id))throw fail(409,'Une opération utilise ce connecteur. Interromps la tâche puis réessaie.');
       invalidate(id);
-      return lock(id,async()=>{get(id);invalidate(id);await mutate(rows=>{rows.splice(rows.findIndex(r=>r.id===id),1);});await rm(resolve(folder,id),{recursive:true,force:true});return {ok:true};});
+      return lock(id,async()=>{const c=get(id);if(c.kind==='searxng'&&c.config.local)await serviceRuntime.remove(id);invalidate(id);await mutate(rows=>{rows.splice(rows.findIndex(r=>r.id===id),1);});await rm(resolve(folder,id),{recursive:true,force:true});return {ok:true};});
     },
     async disconnect(id){
       if(busy.has(id))throw fail(409,'Une opération utilise ce connecteur. Réessaie après sa fin.');
@@ -217,6 +240,7 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.14.1',
     },
     cancelOwner(owner){for(const [key,p] of pending)if(p.owner===owner)pending.delete(key);},
     async test(id){if(busy.has(id))throw fail(409,'Connecteur déjà utilisé.');return lock(id,async()=>{const c=get(id);if(['google','mcp'].includes(c.kind)){const tools=await listTools(c,{force:true});return {ok:true,tools:tools.filter(t=>permitted(c,t,'write')).length,warnings:cache.get(id)?.warnings||[]};}
+      if(serviceKinds.has(c.kind)){const result=await serviceAdapter(c,'test',{}, {fetcher,runtime:serviceRuntime,readPage});return {ok:true,tools:serviceTools(c).filter(t=>permitted(c,t,'write')).length,result,warnings:result.warnings||[]};}
       if(c.kind==='github'){const result=await githubAdapter(c,'test',{}, {fetcher});return {ok:true,tools:githubTools.filter(t=>permitted(c,t,'write')).length,result};}
       if(c.kind==='git'){const result=await gitAdapter(c,'test',{}, {runner,folder});return {ok:true,tools:gitTools.filter(t=>permitted(c,t,'write')).length,result};}
       const result=await localAdapter(c,'test',{}, {runner,folder});return {ok:true,tools:(c.kind==='mail'?mailTools:storageTools).length,result:c.kind==='mail'?result:undefined};});},
@@ -232,6 +256,11 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.14.1',
         if(signal?.aborted)throw Error('Tour interrompu.');
         const c=get(id),t=(await listTools(c,{signal})).find(t=>t.name===name);
         if(!t||!permitted(c,t,access))throw fail(403,'Cet outil n’est pas autorisé en lecture seule ou n’existe pas.');
+        if(serviceKinds.has(c.kind)){
+          validateArguments(t.inputSchema,args);
+          const outcome=await serviceAdapter(c,name,args,{fetcher,runtime:serviceRuntime,readPage,files,signal});
+          return {content:[{type:'text',text:JSON.stringify(outcome)}],isError:false};
+        }
         if(c.kind==='github'){
           validateArguments(t.inputSchema,args);
           return {content:[{type:'text',text:JSON.stringify(await githubAdapter(c,name,args,{fetcher,runner,folder,signal,approve,workspaceId}))}],isError:false};
@@ -259,7 +288,7 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.14.1',
           return {content:[{type:'text',text:JSON.stringify(await localAdapter(c,name,args,{runner,folder,files,signal}))}],isError:false};
         }
         const client=await mcpClient(c,t.service,signal);
-        try{return await client.call(t.remoteName,args,approve);}
+        try{const response=await client.call(t.remoteName,args,approve);return c.serviceCategory==='image'?await persistMcpImages(response,{files,signal}):response;}
         finally{await client.close();}
       });
     }
