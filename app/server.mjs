@@ -36,7 +36,7 @@ const ai=await createAiAccounts(dataDir);
 const claude=createClaudeAccounts(environments,ssh);
 const codex=createCodexAccounts(environments,ssh,{version});
 const connectors=await createConnectors(dataDir,{docker,hostDir:process.env.POWERPILOT_HOST_DIR||resolve(here,'..'),version});
-const agents=await createAgents(dataDir,{docker,environments,ssh,version,connectors,sharedPath:shared.hostPath,hostDir:process.env.POWERPILOT_HOST_DIR||resolve(here,'..')});
+const agents=await createAgents(dataDir,{docker,environments,ssh,version,connectors,maxConcurrent:Math.max(2,Math.min(12,Number.parseInt(process.env.POWERPILOT_MAX_CONCURRENT,10)||4)),sharedPath:shared.hostPath,hostDir:process.env.POWERPILOT_HOST_DIR||resolve(here,'..')});
 const wss = new WebSocketServer({noServer:true,maxPayload:65536,perMessageDeflate:false});
 const revoked = new Map();
 const sessions = req => {
@@ -186,7 +186,7 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/connectors.js','/assets/agent-chat.js','/assets/chat-render.js','/assets/marked.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css'].includes(path)){
+    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/connectors.js','/assets/agent-chat.js','/assets/chat-render.js','/assets/marked.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css','/assets/workbench.js','/assets/workbench.css'].includes(path)){
       res.writeHead(200,{...headers,'Content-Type':path.endsWith('.css')?'text/css; charset=utf-8':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
@@ -213,6 +213,29 @@ const server = http.createServer(async (req, res) => {
       if(path==='/api/agents/accounts'&&req.method==='POST')return json(res,201,await agents.createAccount(await readJson(req)));
       if(path==='/api/agents/conversations'&&req.method==='GET')return json(res,200,agents.listConversations(query.get('q')||''));
       if(path==='/api/agents/conversations'&&req.method==='POST')return json(res,201,await agents.createConversation(await readJson(req)));
+      if(path==='/api/agents/projects'&&req.method==='GET')return json(res,200,agents.listProjects());
+      if(path==='/api/agents/projects'&&req.method==='POST')return json(res,201,await agents.createProject(await readJson(req)));
+      if(path==='/api/agents/tasks'&&req.method==='GET')return json(res,200,agents.listTasks());
+      if(path==='/api/agents/tasks'&&req.method==='POST')return json(res,201,await agents.createTask(await readJson(req)));
+      if(path==='/api/agents/runs'&&req.method==='GET')return json(res,200,agents.listRuns());
+      if(path==='/api/agents/runs'&&req.method==='POST')return json(res,202,await agents.launchAgent(await readJson(req),own.token));
+      const task=/^\/api\/agents\/tasks\/([a-f0-9-]{36})\/(edit|remove)$/.exec(path);
+      if(task&&req.method==='POST')return json(res,200,await (task[2]==='edit'?agents.editTask(task[1],await readJson(req)):agents.removeTask(task[1])));
+      const resume=/^\/api\/agents\/runs\/([a-f0-9-]{36})\/resume$/.exec(path);
+      if(resume&&req.method==='POST')return json(res,202,await agents.resumeAgent(resume[1],await readJson(req),own.token));
+      const project=/^\/api\/agents\/projects\/([a-f0-9-]{36})(?:\/(edit|files|download|upload|file-action))?$/.exec(path);
+      if(project){
+        const [,id,action]=project;
+        if(!action&&req.method==='GET')return json(res,200,agents.getProject(id));
+        if(action==='edit'&&req.method==='POST')return json(res,200,await agents.editProject(id,await readJson(req)));
+        if(action==='files'&&req.method==='GET')return json(res,200,await agents.projectFiles(id,'list',query.get('path')||''));
+        if(action==='upload'&&req.method==='POST')return json(res,201,await agents.projectFiles(id,'put',query.get('path')||'',await readAgentFile(req)));
+        if(action==='file-action'&&req.method==='POST'){const b=await readJson(req);if(!['mkdir','rename','remove-entry'].includes(b.action))return json(res,400,{error:'Action fichier invalide'});return json(res,200,await agents.projectFiles(id,b.action,b.path, b.action==='rename'?Buffer.from(String(b.name||'')):undefined));}
+        if(action==='download'&&req.method==='GET'){
+          const file=query.get('path')||'',result=await agents.projectFiles(id,'read',file),bytes=Buffer.from(result.data,'base64');
+          res.writeHead(200,{...headers,'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(file.split('/').at(-1)).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16)),'Content-Length':bytes.length});return res.end(bytes);
+        }
+      }
       const login=/^\/api\/agents\/login\/([a-f0-9-]{36})(\/cancel)?$/.exec(path);
       if(login&&req.method==='GET'&&!login[2])return json(res,200,agents.poll(login[1],own.token));
       if(login&&req.method==='POST'&&login[2])return json(res,200,await agents.cancelLogin(login[1],own.token));

@@ -93,6 +93,21 @@ test('interface, API système et persistance après redémarrage', async () => {
     assert.doesNotMatch(desktop,/id="managedPlacement"/);
     assert.equal((await request(base+'/assets/ai.js')).status,200);
     assert.equal((await request(base+'/assets/agent-chat.js')).status,200);
+    assert.match(desktop,/id="workbench"/);
+    assert.equal((await request(base+'/assets/workbench.js')).status,200);
+    assert.equal((await request(base+'/assets/workbench.css')).status,200);
+    assert.equal((await fetch(base+'/api/agents/projects')).status,401);
+    const workPost=(path,body)=>request(base+'/api/agents'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+    const projectResponse=await workPost('/projects',{name:'Projet HTTP',instructions:'Contexte partagé'});
+    assert.equal(projectResponse.status,201);const project=await projectResponse.json();
+    const taskResponse=await workPost('/tasks',{projectId:project.id,title:'Tâche HTTP'});
+    assert.equal(taskResponse.status,201);const task=await taskResponse.json();
+    assert.equal((await (await request(base+'/api/agents/projects/'+project.id)).json()).name,'Projet HTTP');
+    assert.equal((await (await request(base+'/api/agents/tasks')).json())[0].id,task.id);
+    assert.equal((await workPost('/tasks/'+task.id+'/edit',{status:'done'})).status,200);
+    assert.equal((await (await request(base+'/api/agents/tasks')).json())[0].status,'done');
+    assert.deepEqual(await (await request(base+'/api/agents/runs')).json(),[]);
+
     assert.equal((await request(base+'/assets/chat-render.js')).status,200);
     const removeAgent=base+'/api/agents/accounts/'+'a'.repeat(64)+'/remove';
     assert.equal((await fetch(removeAgent,{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,401);

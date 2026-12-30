@@ -31,7 +31,7 @@ test('explorateur dans Chromium : navigation, copie, recherche et configuration 
     const code=await page.evaluate(password=>fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password})}).then(r=>r.status),password);
     assert.equal(code,200);
     await page.reload();
-    await page.locator('.shortcut[data-open=shared]').click();
+    await page.locator('#workbench [data-open=shared]').click();
     await page.locator('#sharedEmpty').waitFor({state:'visible'});
     page.once('dialog',dialog=>dialog.accept('Projets'));
     await page.locator('#sharedMkdir').click();

@@ -57,7 +57,7 @@ function showTaskPopup(group){
   taskPopup.style.left=Math.max(8,Math.min(rect?.left??12,desktop.clientWidth-330))+'px';
 }
 function focus(w){
-  if(!w||w.hidden)return;
+  if(!w||w.hidden||w.classList.contains('wb-embedded'))return;
   if(active!==w.id){
     wins.forEach(v=>v.classList.toggle('focused',v===w));
     w.style.zIndex=++z;active=w.id;
@@ -65,7 +65,7 @@ function focus(w){
   updateDock();
 }
 function focusNext(){
-  const remaining=wins.filter(w=>!w.hidden).sort((a,b)=>Number(b.style.zIndex||0)-Number(a.style.zIndex||0));
+  const remaining=wins.filter(w=>!w.hidden&&!w.classList.contains('wb-embedded')).sort((a,b)=>Number(b.style.zIndex||0)-Number(a.style.zIndex||0));
   active=null;
   if(remaining.length)focus(remaining[0]);
   else {wins.forEach(w=>w.classList.remove('focused'));updateDock();}
@@ -79,7 +79,7 @@ function centerWindow(w){
     top:Math.round(top+(desktop.clientHeight-top-height)/2)+'px'});
 }
 function clampWindow(w){
-  if(w.hidden||w.classList.contains('max'))return;
+  if(w.hidden||w.classList.contains('max')||w.classList.contains('wb-embedded'))return;
   const m=margin(),top=topHeight();
   const width=Math.min(w.offsetWidth,desktop.clientWidth-2*m);
   const height=Math.min(w.offsetHeight,desktop.clientHeight-top-2*m);
@@ -115,6 +115,8 @@ function onAppShown(id){
   if(id==='terminal')requestAnimationFrame(()=>{resizeTerminal();if(active==='terminal'&&!$('terminal').hidden)currentSession()?.term.focus();});
 }
 function openApp(id){
+  if(id==='agents'&&typeof showWorkbenchHome==='function'){showWorkbenchHome();return;}
+  if($(id)?.classList.contains('wb-embedded')&&typeof openWorkbenchChat==='function'){const chat=[...chatWindows.values()].find(c=>c.w.id===id);if(chat)openWorkbenchChat(chat);return;}
   const section=['system','updates','about'].includes(id)?id:null;
   if(section)id='settings';
   const w=$(id);if(!w?.classList.contains('window'))return;
@@ -132,7 +134,8 @@ function minimizeApp(id){
   if(active===id)focusNext();else updateDock();
 }
 function closeApp(id,{completed=false}={}){
-  const w=$(id);if(!w||!openApps.has(id))return;
+  const w=$(id);if(w?.classList.contains('wb-embedded')&&typeof closeWorkbenchChat==='function'){closeWorkbenchChat(w,{completed});return;}
+  if(!w||!openApps.has(id))return;
   // Une création lancée continue en arrière-plan ; ne pas perdre son contexte.
   if(!completed&&((id==='environmentCreate'&&(envBusy||sshBusy))||(id==='accountCreate'&&managedCreateBusy)||(id==='agentSetup'&&agentCreateBusy)||(id==='connectors'&&connectorBusy))){
     minimizeApp(id);return;
@@ -235,6 +238,6 @@ function registerWindow(w){wins.push(w);desktop.append(w);bindWindow(w);}
 let wasCompact=desktop.clientWidth<=700;
 window.addEventListener('resize',()=>{
   const compact=desktop.clientWidth<=700;
-  for(const w of wins)if(!w.hidden){if((compact||wasCompact!==compact)&&!w.classList.contains('max'))centerWindow(w);else clampWindow(w);}
+  for(const w of wins)if(!w.hidden&&!w.classList.contains('wb-embedded')){if((compact||wasCompact!==compact)&&!w.classList.contains('max'))centerWindow(w);else clampWindow(w);}
   wasCompact=compact;
 });

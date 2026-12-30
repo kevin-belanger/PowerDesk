@@ -60,7 +60,7 @@ test('onglets indépendants et raccourcis du terminal dans Chromium', {skip:!chr
     const page=await context.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto(origin);
-    await page.locator('.shortcut[data-open=environments]:not(#sshKeysShortcut)').click();
+    await page.locator('#workbench [data-open=environments]').click();
     await page.locator('.env-row').filter({hasText:'Machine hôte'}).getByRole('button',{name:'Configurer'}).click();
     assert.equal(await page.locator('#sshRemoteHost').inputValue(),'host.docker.internal');
     assert.equal(await page.locator('#sshRemoteHost').getAttribute('readonly'),'');

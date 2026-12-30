@@ -17,6 +17,7 @@ services:
       POWERPILOT_HOST_DIR: "${POWERPILOT_HOST_DIR:-${PWD}}"
       POWERPILOT_SHARE_PORT: "${POWERPILOT_SHARE_PORT:-2222}"
       POWERPILOT_DEPS_DIR: /data/dependencies
+      POWERPILOT_MAX_CONCURRENT: "${POWERPILOT_MAX_CONCURRENT:-4}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

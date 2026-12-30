@@ -37,6 +37,23 @@ async function main(){
     const file=await existing(root,relative),st=await fs.stat(file);if(!st.isFile()||st.size>limit)throw Error('Fichier non lisible ou supérieur à 8 Mio');
     return {data:(await fs.readFile(file)).toString('base64')};
   }
+  // Project documents use the same portable volume, with explicit operations.
+  if(['put','mkdir','rename','remove-entry'].includes(action)){
+    const filename=safe(relative);if(!filename)throw Error('Le dossier racine est protégé.');
+    const parent=await existing(root,path.dirname(filename)==='.'?'':path.dirname(filename)),dest=path.join(parent,path.basename(filename));
+    if(action==='mkdir'){await fs.mkdir(dest);return {path:filename};}
+    if(action==='remove-entry'){
+      const st=await fs.lstat(dest);if(st.isDirectory())await fs.rmdir(dest);else await fs.unlink(dest);
+      return {ok:true};
+    }
+    const parts=[];let size=0;for await(const chunk of process.stdin){size+=chunk.length;if(size>limit)throw Error('Fichier trop volumineux');parts.push(chunk);}
+    const data=Buffer.concat(parts);
+    if(action==='put'){await fs.writeFile(dest,data,{flag:'wx'});return {path:filename,size:data.length};}
+    const next=safe(data.toString('utf8'));if(!next||next.includes('/'))throw Error('Nom de fichier invalide');
+    const target=path.join(parent,next);
+    if(target!==dest){try{await fs.lstat(target);throw Error('Le nom existe déjà');}catch(e){if(e.code!=='ENOENT')throw e;}await fs.rename(dest,target);}
+    return {ok:true};
+  }
   if(action==='upload'||action==='shared'){
     let input;
     if(action==='shared'){

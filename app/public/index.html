@@ -8,16 +8,37 @@
 <script src="/assets/xterm.js"></script>
 <script src="/assets/addon-fit.js"></script>
 <link rel="stylesheet" href="/assets/desktop.css">
+<link rel="stylesheet" href="/assets/workbench.css">
 </head>
 <body>
 <main id="desktop">
   <header class="top"><div class="brand"><img class="brand-mark" src="/assets/brand.png" alt="" width="26" height="26">PowerPilot AI <span class="release-label" id="desktopVersion">—</span></div><div class="conn"><i class="dot" id="connectionDot"></i><span id="connectionText">Connexion…</span><span class="host-name" id="hostName"></span><button class="button secondary update-notice" id="updateNotice" data-open="updates" hidden>↻ Mise à jour</button><button class="logout" id="logout">Déconnexion</button></div></header>
-  <nav class="shortcuts" aria-label="Raccourcis du bureau">
+  <nav class="shortcuts" aria-label="Raccourcis du bureau" hidden>
     <button class="shortcut" data-open="agents"><span class="app-icon">◈</span>Agents</button>
     <button class="shortcut" data-open="terminal"><span class="app-icon">›_</span>Terminal</button>
     <button class="shortcut" data-open="shared"><span class="app-icon">▰</span>Fichiers partagés</button>
     <button class="shortcut" data-open="environments"><span class="app-icon">▣</span>Environnements</button>
   </nav>
+
+  <section id="workbench" aria-label="Espace de travail IA">
+    <aside class="wb-sidebar" id="wbSidebar">
+      <div class="wb-side-top"><button type="button" class="button wb-new" id="wbNewChat">＋ Conversation</button><button class="wb-icon" id="wbSidebarClose" title="Masquer la navigation" aria-label="Masquer la navigation">‹</button></div>
+      <input type="search" id="wbSearch" placeholder="Rechercher…" aria-label="Rechercher les conversations et projets">
+      <div class="wb-nav"><button class="wb-navitem" id="wbHome" type="button">◈ <span>Espace de travail</span></button><button class="wb-navitem" id="wbAllTasks" type="button">☷ <span>Toutes les tâches</span></button><button class="wb-navitem" id="wbAllRuns" type="button">◎ <span>Agents</span><span class="wb-count" id="wbActiveCount"></span></button></div>
+      <div class="wb-section-label"><span>PROJETS</span><button class="wb-icon" id="wbNewProject" title="Nouveau projet" aria-label="Nouveau projet">＋</button></div>
+      <div id="wbProjects" class="wb-nav"></div>
+      <div class="wb-section-label"><span>CONVERSATIONS</span><button class="wb-icon" id="wbHistory" title="Historique et archives" aria-label="Historique et archives">⋯</button></div>
+      <div id="wbConversations" class="wb-nav"></div>
+      <div class="wb-sidebar-footer"><button type="button" data-open="aiAccounts" class="wb-navitem">✳ <span>Moteurs IA</span></button><button type="button" data-open="connectors" class="wb-navitem">⊕ <span>Connecteurs</span></button></div>
+    </aside>
+    <div class="wb-main">
+      <header class="wb-toolbar"><button class="wb-icon" id="wbSidebarToggle" aria-label="Afficher ou masquer la navigation">☰</button><div id="wbBreadcrumb">Espace de travail</div><div class="toolbar-spacer"></div><button class="wb-icon" data-open="terminal" title="Terminal">›_</button><button class="wb-icon" data-open="shared" title="Fichiers partagés">▰</button><button class="wb-icon" data-open="environments" title="Environnements">▣</button><button class="wb-icon" id="wbContextToggle" aria-label="Afficher ou masquer le contexte" title="Contexte">◫</button></header>
+      <div id="wbTabs" class="wb-tabs" aria-label="Conversations ouvertes" hidden></div>
+      <div id="wbPane" class="wb-pane"></div><div id="wbChatHost" class="wb-chat-host" hidden></div>
+      <div class="wb-status" id="wbStatus" role="status"></div>
+    </div>
+    <aside class="wb-context" id="wbContext"></aside>
+  </section>
 
   <section class="window" id="settings" hidden data-width="920" data-height="650" data-icon="⚙" aria-label="Paramètres">
     <div class="titlebar"><div class="window-title"><span>⚙</span>Paramètres</div><div class="controls"><button type="button" data-action="min" aria-label="Réduire" title="Réduire">−</button><button type="button" data-action="max" aria-label="Agrandir" title="Agrandir">□</button><button type="button" data-action="close" aria-label="Fermer" title="Fermer">×</button></div></div>
@@ -189,10 +210,10 @@
     </div>
     <div class="explorer-menu" id="sharedMenu" role="menu" hidden></div>
   </section>
-  <section class="window" id="aiAccounts" hidden data-width="1000" data-height="700" data-icon="✳" aria-label="Comptes IA">
-    <div class="titlebar"><div class="window-title"><span>✳</span>Comptes IA</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
+  <section class="window" id="aiAccounts" hidden data-width="1000" data-height="700" data-icon="✳" aria-label="Moteurs IA">
+    <div class="titlebar"><div class="window-title"><span>✳</span>Moteurs IA</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
     <div class="content">
-      <div class="hero"><div><h1>Comptes IA</h1><p>Abonnements utilisés par les conversations de PowerPilot AI.</p></div><button class="button" id="managedNew">+ Ajouter un compte</button></div>
+      <div class="hero"><div><h1>Moteurs IA</h1><p>Comptes et abonnements utilisés par les conversations et agents autonomes.</p></div><button class="button" id="managedNew">+ Ajouter un compte</button></div>
       <div class="app-toolbar"><button type="button" class="button secondary" id="aiRefresh">Actualiser</button><button type="button" class="button secondary" data-open="advancedIntegrations">Intégrations avancées</button></div>
       <div id="aiManaged">
         <div id="managedAccounts"></div>
@@ -207,7 +228,7 @@
     <div class="content">
       <div class="hero"><div><h1>Intégrations avancées</h1><p>Clients IA sur Linux et connexion directe expérimentale.</p></div><button class="button secondary" id="advancedRefresh">Actualiser</button></div>
       <p class="small-copy">Ces intégrations ne sont pas utilisées par l’application Agents. Pour créer une conversation gérée, utilise un compte IA dédié.</p>
-      <div class="app-toolbar"><button type="button" class="button secondary" data-open="aiAccounts">Comptes IA des agents</button></div>
+      <div class="app-toolbar"><button type="button" class="button secondary" data-open="aiAccounts">Moteurs IA</button></div>
       <div class="env-modes" aria-label="Type d’intégration"><button class="selected" data-ai-mode="codex" aria-pressed="true">Codex sur Linux</button><button data-ai-mode="claude" aria-pressed="false">Claude Code sur Linux</button><button data-ai-mode="openai" aria-pressed="false">ChatGPT · OAuth direct</button></div>
       <div class="env-panel" id="aiCodex">
         <h2>ChatGPT avec Codex</h2><p style="font-size:12px;margin:8px 0">Connecte ton abonnement par code temporaire, directement depuis PowerPilot AI. Aucun tunnel SSH supplémentaire. Codex conserve la connexion dans le compte Linux sélectionné.</p>
@@ -258,10 +279,10 @@
       <p id="managedCreateStatus" class="ai-status" role="status"></p>
     </div>
   </section>
-  <section class="window" id="agents" hidden data-width="1180" data-height="750" data-icon="◈" aria-label="Agents" data-group="agents" data-group-label="Agents">
+  <section class="window" id="agents" hidden data-width="1180" data-height="750" data-icon="◈" aria-label="Historique des conversations" data-group="agents" data-group-label="Conversations">
     <div class="titlebar"><div class="window-title"><span>◈</span>Agents</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
     <div class="content agent-manager">
-      <div class="hero"><div><h1>Conversations</h1><p>Ouvre chaque conversation dans sa propre fenêtre.</p></div><button class="button" id="agentNew">+ Nouvelle conversation</button></div>
+      <div class="hero"><div><h1>Historique des conversations</h1><p>Retrouve, filtre et archive tes conversations.</p></div><button class="button" id="agentNew">+ Nouvelle conversation</button></div>
       <div class="app-toolbar"><input id="agentSearch" class="chat-search" type="search" placeholder="Rechercher une conversation…" aria-label="Rechercher"><select id="agentFilter" aria-label="Filtrer"><option value="active">Actives</option><option value="running">En cours</option><option value="pinned">Épinglées</option><option value="archived">Archivées</option><option value="all">Toutes</option></select><button id="agentRefresh" class="button secondary">Actualiser</button><button id="agentNotify" class="button secondary">Notifications</button></div>
       <div id="agentConversationList" class="conversation-grid"></div>
       <p class="ai-status" id="agentStatus" role="status"></p>
@@ -292,8 +313,8 @@
     <div class="content">
       <div class="hero"><div><h1>Nouvelle conversation</h1><p>Choisis le compte dédié, les instructions et les accès de l’agent.</p></div></div>
             <form class="ai-form agent-create" id="agentCreate">
-        <label>Nom (facultatif)<input id="agentName" maxlength="80" placeholder="Titre automatique"></label><label>Projet<input id="agentProject" maxlength="80" placeholder="Facultatif"></label>
-        <div class="target-picker"><label>Compte IA<select id="agentAccount" required></select></label><button class="button secondary" type="button" id="agentOpenAccounts">Comptes IA</button></div>
+        <label>Nom (facultatif)<input id="agentName" maxlength="80" placeholder="Titre automatique"></label><label>Projet<select id="agentProject"><option value="">Sans projet</option></select></label>
+        <div class="target-picker"><label>Compte IA<select id="agentAccount" required></select></label><button class="button secondary" type="button" id="agentOpenAccounts">Moteurs IA</button></div>
         <label>Instructions de l’agent<textarea id="agentInstructions" maxlength="20000" placeholder="Rôle, méthodes de travail, consignes…"></textarea></label>
         <div class="section"><h2>Environnements autorisés</h2><button type="button" class="button secondary" id="agentNewEnvironment">+ Nouvel environnement</button></div><div class="agent-allowed" id="agentAllowed"></div>
         <div class="section"><h2>Connecteurs autorisés</h2><button type="button" class="button secondary" data-open="connectors">Gérer les connecteurs</button></div><div id="agentConnectorAllowed" class="connector-grants"></div>
@@ -308,18 +329,18 @@
   </section>
 </main>
 <div class="start-menu" id="startMenu" hidden aria-label="Menu Démarrer">
-  <div class="start-header"><img src="/assets/brand.png" alt="" width="32" height="32"><div><strong>PowerPilot AI</strong><small>Bureau</small></div><button type="button" class="start-close" id="startClose" aria-label="Fermer le menu">×</button></div>
+  <div class="start-header"><img src="/assets/brand.png" alt="" width="32" height="32"><div><strong>PowerPilot AI</strong><small>Outils système</small></div><button type="button" class="start-close" id="startClose" aria-label="Fermer le menu">×</button></div>
   <label class="start-search"><input type="search" id="startSearch" placeholder="Rechercher une application…" aria-label="Rechercher une application"></label>
   <div class="start-groups" id="startGroups">
     <div class="start-group"><h2>Outils de travail</h2>
-      <button data-open="agents" data-search="agents conversations IA"><span class="start-icon">◈</span><span><strong>Agents</strong><small>Conversations et tâches IA</small></span></button>
+      <button data-open="agents" data-search="agents conversations IA"><span class="start-icon">◈</span><span><strong>Espace de travail</strong><small>Conversations, projets, tâches et agents</small></span></button>
       <button data-open="terminal" data-search="terminal console shell commandes"><span class="start-icon">›_</span><span><strong>Terminal</strong><small>Sessions Linux et SSH</small></span></button>
       <button data-open="shared" data-search="fichiers partagés explorateur dossiers"><span class="start-icon">▰</span><span><strong>Fichiers partagés</strong><small>Explorateur /shared</small></span></button>
       <button data-open="note" data-search="bloc notes mémo texte"><span class="start-icon">≡</span><span><strong>Bloc-notes</strong><small>Notes persistantes</small></span></button>
     </div>
     <div class="start-group"><h2>Infrastructure</h2>
       <button data-open="environments" data-search="environnements docker linux conteneurs serveurs ssh"><span class="start-icon">▣</span><span><strong>Environnements</strong><small>Machines locales et distantes</small></span></button>
-      <button data-open="aiAccounts" data-search="comptes ia codex claude chatgpt abonnements"><span class="start-icon">✳</span><span><strong>Comptes IA</strong><small>Abonnements des agents</small></span></button>
+      <button data-open="aiAccounts" data-search="comptes ia codex claude chatgpt abonnements"><span class="start-icon">✳</span><span><strong>Moteurs IA</strong><small>Comptes et connexions</small></span></button>
       <button data-open="connectors" data-search="connecteurs google drive gmail rclone courrier mcp stockage agenda"><span class="start-icon">⊕</span><span><strong>Connecteurs</strong><small>Services et ressources des agents</small></span></button>
       <button data-open="advancedIntegrations" data-search="intégrations avancées clients cli linux codex claude oauth direct"><span class="start-icon">⌘</span><span><strong>Intégrations avancées</strong><small>Clients Linux et OAuth direct</small></span></button>
       <button data-open="sshKeys" data-search="clés ssh trousseau certificat cle"><span class="start-icon">⚿</span><span><strong>Clés SSH</strong><small>Générer, importer, exporter</small></span></button>
@@ -334,7 +355,7 @@
 <div id="taskPopup" class="task-popup" hidden aria-label="Fenêtres ouvertes"></div>
 <div id="desktopToast" class="desktop-toast" role="status" hidden></div>
 <footer class="dock" aria-label="Barre des tâches">
-  <button type="button" id="startButton" class="start-button" aria-label="Démarrer" aria-controls="startMenu" aria-expanded="false"><img src="/assets/brand.png" alt="" width="24" height="24"><span>Démarrer</span></button>
+  <button type="button" id="startButton" class="start-button" aria-label="Outils système" aria-controls="startMenu" aria-expanded="false"><img src="/assets/brand.png" alt="" width="24" height="24"><span>Outils</span></button>
   <div class="dock-divider"></div><div id="taskbar" class="taskbar" role="toolbar" aria-label="Fenêtres ouvertes"></div>
   <div class="dock-spacer"></div><div class="dock-divider"></div><div class="clock" id="clock"></div>
 </footer>
@@ -351,4 +372,5 @@
 <script src="/assets/marked.js"></script>
 <script src="/assets/chat-render.js"></script>
 <script src="/assets/agent-chat.js"></script>
+<script src="/assets/workbench.js"></script>
 </body></html>

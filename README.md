@@ -1,10 +1,10 @@
 # PowerPilot AI
 
-Bureau Web autohébergé pour gérer des environnements Linux isolés, avec un terminal interactif et une architecture destinée à accueillir des agents IA.
+Espace de travail IA Web autohébergé, avec moteurs interchangeables, projets, tâches, agents autonomes et gestion des environnements Linux.
 
 ## Bureau 2.0
 
-Le bureau conserve quatre raccourcis de travail : Agents, Terminal, Fichiers partagés et Environnements. Le menu **Démarrer** donne accès à toutes les applications, classées par usage, avec une recherche par nom ou mot-clé.
+Depuis la version 0.13, l’espace IA est l’écran principal. Le menu **Outils** et le menu **Démarrer** donnent accès aux applications système dans leurs fenêtres habituelles.
 
 | Application | Fonctions |
 | --- | --- |
@@ -26,7 +26,28 @@ Dans **Comptes IA → Ajouter un compte**, choisis le fournisseur et le nom du c
 
 Dans le terminal, sélectionne du texte puis appuie sur **Entrée** pour le copier sans envoyer de retour à la ligne au shell. Sans sélection, Entrée conserve son comportement habituel.
 
-## Espace Agents (0.10.0)
+## Espace de travail IA (0.13.0)
+
+L'espace principal réunit quatre concepts distincts :
+
+| Concept | Rôle |
+| --- | --- |
+| Moteur | Compte Codex ou Claude Code connecté dans Comptes IA. |
+| Conversation | Dialogue interactif, autonome ou rattaché à un projet. Le nom est dérivé du premier message si aucun titre n'est donné. |
+| Projet | Regroupement de conversations, instructions communes, dossier de documents, tâches et exécutions. |
+| Tâche | Travail à réaliser, avec description, priorité, dépendances, livrables attendus et résultat. Peut être suivi manuellement ou exécuté par un agent. |
+| Agent autonome | Exécution d'une tâche par un moteur choisi, indépendante du dialogue parent, avec journal, résultat, arrêt et reprise. |
+
+- Crée une conversation depuis l'accueil en choisissant simplement un moteur. Le dernier moteur utilisé est mémorisé dans le navigateur. La configuration avancée permet de choisir les accès MCP et les instructions.
+- Crée un projet, ajoute des conversations, des instructions et des documents. Les agents reçoivent les instructions communes au début de chaque tour. Les anciens noms de projet deviennent automatiquement des projets persistants ; les historiques et sessions natives sont conservés. L'archivage d'un projet ne supprime pas ses données.
+- Ajoute des tâches dans un projet ou hors projet, définis leurs dépendances, puis lance un agent depuis une tâche. Les dépendances doivent être terminées pour démarrer. Le moteur est choisi parmi les comptes dédiés.
+- Une conversation ou un agent peut créer des tâches et lancer des agents via les outils MCP `list_work_tasks`, `create_work_task`, `update_work_task`, `list_engines`, `launch_task_agent` et `get_task_agent`. La délégation est limitée au projet courant (ou aux tâches de la conversation sans projet), avec les mêmes accès environnements et connecteurs que le parent. Le parent peut consulter les résultats ; il n'est pas automatiquement relancé à la fin des agents.
+- Les tâches et agents ont des états persistants. Les agents en attente sont exécutés selon la priorité et les dépendances, dans la limite de quatre tours simultanés par défaut (conversations incluses). Configure `POWERPILOT_MAX_CONCURRENT` dans `.env` (2 à 12) selon les ressources et quotas. La file est limitée à 30 exécutions en cours ou en attente, avec une profondeur maximale de délégation de trois. Après un redémarrage du serveur, une exécution interrompue est à reprendre manuellement pour éviter de rejouer automatiquement des actions.
+- Les conversations s'ouvrent en onglets ou dans une fenêtre détachée ; fermer l'affichage n'arrête pas un agent. Les agents autonomes disposent du même journal et des mêmes approbations MCP que les conversations.
+- Les documents du projet sont stockés dans un dossier identifié par UUID sous `/conversations/` dans les conteneurs dédiés, indépendant des dossiers de travail de conversation. Les outils MCP `list_project_files`, `read_project_file` et `write_project_file` y accèdent. L'explorateur permet le dépôt, le téléchargement, l'aperçu texte, le renommage, la création de dossiers et la suppression des fichiers ou dossiers vides. Le dépôt ne remplace pas silencieusement un fichier existant. Le volume des conversations reste partagé entre comptes dédiés : ces règles de portée MCP ne constituent pas une isolation du système de fichiers des clients natifs.
+- Le statut terminé signifie que le moteur a achevé son exécution ; il ne certifie pas le résultat de manière indépendante. Les quotas restent ceux du compte choisi. Cette version n'ajoute pas de nouveau fournisseur ou de moteur API local.
+
+## Fonctions de conversation et fenêtres
 
 - **Gestionnaire :** les conversations sont regroupées par projet, triées par épingle et dernière activité. Recherche dans les noms, messages et instructions, filtres, renommage, archivage/restauration, suppression individuelle et export Markdown.
 - **Fenêtres :** ouvre plusieurs conversations simultanément. Chaque fenêtre garde sa saisie, ses réglages visibles et son défilement. Le bouton Agents dans la barre des tâches regroupe le gestionnaire et les conversations ouvertes ; sélectionne une fenêtre dans la liste, ou réduis/restaure si une seule est ouverte. Fermer une fenêtre n'interrompt pas un tour.
@@ -38,7 +59,7 @@ Dans le terminal, sélectionne du texte puis appuie sur **Entrée** pour le copi
 - **Mémoire et contexte :** écris ou mémorise une réponse dans les réglages. Le bouton Résumer prépare un message de résumé ; mémorise le résultat puis utilise « Nouveau contexte · réglages et mémoire seulement » pour repartir avec une nouvelle session. Le mode branche textuelle reprend le contexte borné. Ce n'est pas la compaction ni le branchement natif des sessions du fournisseur.
 - **Suppression individuelle :** arrêt préalable du tour, effacement de l'historique PowerPilot et du dossier de travail de cette conversation. Les enregistrements natifs des CLI peuvent subsister dans le volume du compte ; supprimer le compte efface également ce volume. Les fichiers déjà modifiés dans les autres environnements restent intacts.
 
-Les comptes et conversations créés avec les versions précédentes sont conservés : les nouvelles propriétés sont facultatives et initialisées automatiquement. La limite de deux tours simultanés demeure.
+Les comptes et conversations créés avec les versions précédentes sont conservés : les nouvelles propriétés sont facultatives et initialisées automatiquement. La limite de simultanéité est configurable comme indiqué ci-dessus.
 
 ## Installation
 
