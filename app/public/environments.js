@@ -37,6 +37,7 @@ function renderEnvironmentList(){
     if(item.kind==='host')row.classList.add('host-environment');
     left.append(light,title,info);
     if(item.kind==='host'){
+      controls.append(commandButton('Swap',()=>openApp('hostSwap')));
       if(item.state==='unconfigured')controls.append(commandButton('Configurer',()=>configureHostEnvironment(item),true));
       else controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Réinitialiser',()=>removeRemoteEnvironment(item)));
     }else if(item.kind==='ssh'){

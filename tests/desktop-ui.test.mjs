@@ -34,7 +34,7 @@ class Element{
 }
 const html=await readFile('app/public/index.html','utf8');
 const scripts={};
-for(const name of ['desktop','environments','ai','codex','connectors','agents','chat-render','agent-chat'])scripts[name]=await readFile('app/public/'+name+'.js','utf8');
+for(const name of ['desktop','environments','ai','codex','connectors','agents','chat-render','agent-chat','host-swap'])scripts[name]=await readFile('app/public/'+name+'.js','utf8');
 function nodesFromHtml(){
   const nodes=new Map();
   for(const id of html.matchAll(/\bid="([^"]+)"/g))nodes.set(id[1],new Element(id[1]));
@@ -48,7 +48,7 @@ test('Bureau 2.0 : lancement, fenêtres centrées, réduction, restauration, par
     const controls=['min','max','close'].map(action=>{const b=new Element();b.dataset.action=action;return b;});
     w.selectors={'[data-action]':controls,'[data-action=max]':[controls[1]],'.titlebar':[new Element()]};wins.push(w);
   }
-  assert.equal(wins.length,14);
+  assert.equal(wins.length,15);
   const desktop=$('desktop');desktop.clientWidth=1280;desktop.clientHeight=794;
   const top=new Element();top.style.height='54px';desktop.selectors={'.top':[top]};
   const settings=['system','updates','about'].map(id=>{const b=new Element();b.dataset.settings=id;return b;});
@@ -346,4 +346,30 @@ test('Connecteur de compte GitHub : création, vérification et exploration des 
   assert.ok(requests.some(r=>r.path.endsWith('/repositories?page=2')));
   await actions.children.find(b=>b.textContent==='Modifier').listeners.get('click')();
   assert.equal(vm.runInContext('connectorInputs.token.value',ctx),'');
+});
+
+test('Swap hôte : consultation des sources, désactivation, démarrage et resize dans la fenêtre',async()=>{
+  const {$}=nodesFromHtml(),requests=[];
+  const data={configured:true,busy:false,canManage:true,memoryTotalKiB:8388608,memoryAvailableKiB:4194304,swapTotalKiB:1048572,swapFreeKiB:1048000,diskAvailableKiB:20000000,filesystem:'ext2/ext3',managedSizeMiB:0,sources:[{source:'/swapfile',path:'/swapfile',active:true,configured:true,boot:true,kind:'file',sizeKiB:1048576,usedKiB:200},{source:'UUID=abc',path:'/dev/sda2',active:false,configured:true,boot:false,kind:'partition'}]};
+  const ctx=vm.createContext({$,confirm:()=>true,
+    el:(tag,cls,text)=>{const n=new Element('',cls||'');n.tag=tag;n.textContent=text||'';return n;},
+    commandButton:(label,fn)=>{const b=new Element();b.textContent=label;b.addEventListener('click',fn);return b;},
+    envApi:async(path,body)=>{requests.push({path,body});return structuredClone(data);}
+  });
+  vm.runInContext(scripts['host-swap'],ctx);
+  await $('hostSwap').onShow();
+  assert.equal($('hostSwapSources').children.length,2);
+  assert.equal($('hostSwapStats').children.length,3);
+  const row=$('hostSwapSources').children[0],partition=$('hostSwapSources').children[1];
+  assert.ok(!partition.children[1].children.some(b=>b.textContent==='Supprimer'||b.textContent==='Taille…'));
+  await row.children[1].children.find(b=>b.textContent==='Désactiver').listeners.get('click')();
+  assert.equal(JSON.stringify(requests.find(r=>r.body?.action==='active').body),JSON.stringify({action:'active',source:'/swapfile',enabled:false}));
+  await $('hostSwapSources').children[0].children[1].children.find(b=>b.textContent==='Taille…').listeners.get('click')();
+  $('hostSwapSize').value='2';
+  await $('hostSwapForm').listeners.get('submit')({preventDefault(){}});
+  assert.equal(requests.find(r=>r.body?.action==='resize').body.sizeMiB,2048);
+  data.canManage=false;await $('hostSwap').onShow();
+  assert.equal($('hostSwapApply').disabled,true);
+  assert.ok($('hostSwapSources').children[0].children[1].children.every(b=>b.disabled));
+  data.configured=false;await $('hostSwap').onShow();assert.equal($('hostSwapSetup').hidden,false);assert.equal($('hostSwapDetails').hidden,true);
 });

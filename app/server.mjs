@@ -14,6 +14,7 @@ import { createClaudeAccounts } from './claude-accounts.mjs';
 import { createCodexAccounts } from './codex-accounts.mjs';
 import { createAgents } from './agents.mjs';
 import { createConnectors } from './connectors.mjs';
+import { createHostSwap } from './host-swap.mjs';
 import { pipeline } from 'node:stream/promises';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -31,6 +32,7 @@ const shared = await createSharedFiles(dataDir,process.env.POWERPILOT_HOST_DIR);
 const docker = new Docker(process.env.POWERPILOT_TEST_DOCKER_PORT ? {host:'127.0.0.1',port:Number(process.env.POWERPILOT_TEST_DOCKER_PORT),protocol:'http'} : {socketPath:'/var/run/docker.sock'});
 const environments=createEnvironments(docker,{sharedPath:shared.hostPath,dataDir});
 const ssh = await createSshManager(dataDir,require('ssh2'),{hostAddress:process.env.POWERPILOT_HOST_SSH_HOST||'host.docker.internal'});
+const hostSwap=createHostSwap(ssh);
 const sharedMounts=await createSharedMounts(dataDir,ssh,{port:Number(process.env.POWERPILOT_SHARE_PORT||2222),scriptsDir:here});
 const ai=await createAiAccounts(dataDir);
 const claude=createClaudeAccounts(environments,ssh);
@@ -186,7 +188,7 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/connectors.js','/assets/agent-chat.js','/assets/chat-render.js','/assets/marked.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css','/assets/workbench.js','/assets/workbench.css'].includes(path)){
+    if(req.method==='GET'&&['/assets/environments.js','/assets/host-swap.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/connectors.js','/assets/agent-chat.js','/assets/chat-render.js','/assets/marked.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css','/assets/workbench.js','/assets/workbench.css'].includes(path)){
       res.writeHead(200,{...headers,'Content-Type':path.endsWith('.css')?'text/css; charset=utf-8':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
@@ -328,6 +330,13 @@ const server = http.createServer(async (req, res) => {
       if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
       const body=await readJson(req);
       return json(res,200,await sharedMounts[mountAction[2]](mountAction[1],body));
+    }
+    if(path==='/api/environments/host/swap'){
+      if(req.method==='GET')return json(res,200,await hostSwap.status());
+      if(req.method==='POST'){
+        if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
+        return json(res,200,await hostSwap.apply(await readJson(req)));
+      }
     }
     if(path==='/api/environments'){
       if(req.method==='GET') return json(res,200,await environments.list());

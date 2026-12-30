@@ -138,6 +138,17 @@ Le serveur hôte doit déjà disposer d’un service SSH accessible depuis le r�
 
 Le bouton **Réinitialiser** retire seulement le profil et ferme ses terminaux ; l’entrée Machine hôte reste disponible pour être configurée de nouveau. Il est impossible de créer deux profils Machine hôte. Les conteneurs Linux et les autres connexions SSH restent indépendants.
 
+### Mémoire et swap de la machine hôte (0.13.3)
+
+Dans **Environnements → Machine hôte → Swap**, consulte la RAM disponible, l’espace disque, la swap totale et utilisée, toutes les zones actives du noyau Linux et celles déclarées dans `/etc/fstab`. Ce n’est pas la swap du conteneur Web.
+
+- **Activer / Désactiver** un espace de swap existant (fichier ou périphérique/partition). La désactivation est refusée si la RAM disponible ne suffit pas à absorber la swap utilisée avec une marge de 256 Mio ; le noyau peut également refuser.
+- **Démarrage** : activer/désactiver la prise en charge par `/etc/fstab` sans changer l’état actif actuel. Les options existantes telles que la priorité restent en place. Les services qui génèrent leur propre swap (comme zram) restent responsables de leur configuration externe à fstab.
+- **Taille… / Supprimer** : redimensionner ou retirer un fichier swap existant identifié, appartenant à root, de mode 0600 et sans liens. Un redimensionnement préserve le chemin, les options fstab et l’état actif précédent ; le nouvel espace est préparé avant le remplacement et l’ancien fichier est conservé jusqu’à validation. Les partitions peuvent être activées/désactivées, mais ne sont jamais formatées ni repartitionnées par PowerPilot.
+- **Ajouter un fichier de swap** : crée un fichier supplémentaire de 0,5 à 64 Gio sur ext4/XFS, dans `/var/lib/powerpilot-ai-swap/`, activé et persistant. Les espaces existants sont conservés. Le même formulaire permet d’ajuster la taille de ce fichier.
+
+Les opérations utilisent la connexion SSH déjà configurée de la machine hôte, avec son empreinte vérifiée. Consultation possible sans privilèges ; modification réservée à root ou sudo non interactif. Aucun nouveau port, conteneur privilégié ou changement de sudoers n’est nécessaire. La gestion des fichiers swap exige suffisamment d’espace disque pour le remplacement et une réserve de 256 Mio. Les chemins complexes avec espaces/échappements et le redimensionnement sur Btrfs ne sont pas pris en charge. Les modifications de swap active peuvent affecter les performances : évite de redimensionner un serveur très chargé.
+
 ## Connexions SSH distantes
 
 Un environnement distant est une connexion vers une machine existante, et non un conteneur géré par PowerPilot AI. Le serveur PowerPilot AI doit pouvoir joindre cette machine sur son port SSH (réseau local, VPN ou adresse publique avec règles de pare-feu adaptées). Aucun logiciel PowerPilot AI n’est installé sur la machine distante, sauf l’installation facultative de SSHFS pour le partage.

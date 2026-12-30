@@ -78,6 +78,7 @@ test('interface, API système et persistance après redémarrage', async () => {
     const css=await request(base+'/assets/desktop.css');
     assert.match(css.headers.get('content-type'),/^text\/css/);
     assert.match(desktop,/id="aiAccounts"/);
+    assert.match(desktop,/id="hostSwap"/);assert.equal((await request(base+'/assets/host-swap.js')).status,200);
     assert.match(desktop,/id="connectors"/);
     assert.equal((await request(base+'/assets/connectors.js')).status,200);
     const postConnector=(path,body)=>request(base+'/api/connectors'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});

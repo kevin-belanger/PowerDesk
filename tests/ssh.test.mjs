@@ -39,7 +39,9 @@ async function sshServer(hostKey){
         if(info.command==='stdio-test'){stream.on('data',data=>stream.write(data));stream.on('end',()=>{stream.exit(0);stream.end();});return;}
         stream.on('data',data=>input+=data);
         stream.on('end',()=>{
-          if(info.command==='failure'){stream.stderr.write('échec simulé');stream.exit(1);}
+          if(info.command.includes('sh -s -- status')&&input.includes('/proc/swaps')){stream.write('memory\t8388608\t4194304\t1048572\t1048572\ndisk\t20000000\text2/ext3\nmanage\t1\nswap\t/swapfile\tfile\t1048572\t0\t-2\nfstab\t/swapfile\t/swapfile\tsw\tfile\t1048576\n');stream.exit(0);}
+          else if(info.command.includes("sh -s -- 'active'")&&input.includes('/proc/swaps')){stream.write('ok\n');stream.exit(0);}
+          else if(info.command==='failure'){stream.stderr.write('échec simulé');stream.exit(1);}
           else {stream.write(input);stream.exit(0);}
           stream.end();
         });
@@ -132,6 +134,7 @@ test('API authentifiée, export privé protégé et machine hôte par SSH WebSoc
   try{
     await once(child.stdout,'data');
     assert.equal((await api('/api/ssh-keys')).status,401);
+    assert.equal((await api('/api/environments/host/swap')).status,401);
     const login=await api('/api/login',{password:adminPassword});assert.equal(login.status,200);cookie=login.headers.get('set-cookie').split(';')[0];
     assert.equal((await api('/api/ssh-keys',{name:'interdit',mode:'generate'},{Origin:'https://other.invalid'})).status,403);
     const key=await ok('/api/ssh-keys',{name:'Test',mode:'generate'});
@@ -141,6 +144,7 @@ test('API authentifiée, export privé protégé et machine hôte par SSH WebSoc
     assert.equal((await api('/api/ssh-keys/'+key.id+'/export',{password:'incorrect'})).status,403);
     assert.match((await ok('/api/ssh-keys/'+key.id+'/export',{password:adminPassword})).privateKey,/BEGIN OPENSSH PRIVATE KEY/);
     const initial=await ok('/api/remote-environments');
+    assert.deepEqual(await ok('/api/environments/host/swap'),{configured:false,busy:false});
     assert.deepEqual(initial,[{id:'host',name:'Machine hôte',kind:'host',state:'unconfigured',host:'127.0.0.1',port:22}]);
     assert.equal((await ok('/api/remote-environments/host/rename',{name:'VPS principal'})).name,'VPS principal');
     // Une requête host ne peut pas substituer un hôte arbitraire fourni par le navigateur.
@@ -150,6 +154,11 @@ test('API authentifiée, export privé protégé et machine hôte par SSH WebSoc
     const remote=await ok('/api/remote-environments',profile);
     assert.equal(remote.name,'VPS principal');assert.equal(remote.kind,'host');assert.equal(remote.host,'127.0.0.1');
     assert.equal((await ok('/api/remote-environments'))[0].id,remote.id);
+    const swap=await ok('/api/environments/host/swap');assert.equal(swap.configured,true);assert.equal(swap.sources[0].source,'/swapfile');assert.equal(swap.canManage,true);
+    assert.equal((await api('/api/environments/host/swap',{action:'apply',sizeMiB:511})).status,400);
+    assert.equal((await api('/api/environments/host/swap',{action:'active',source:'/swapfile',enabled:false},{Origin:'https://other.invalid'})).status,403);
+    assert.equal((await ok('/api/environments/host/swap',{action:'active',source:'/swapfile',enabled:false})).configured,true);
+
     const duplicate=await api('/api/remote-environments',profile);assert.equal(duplicate.status,409);
     // La machine hôte persiste comme les autres profils, sans exposer ses identifiants.
     const reopened=await createSshManager(dir,ssh2,{hostAddress:'127.0.0.1'});
