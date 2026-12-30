@@ -204,7 +204,7 @@ const server = http.createServer(async (req, res) => {
         if(action==='remove'&&req.method==='POST')return json(res,200,await agents.removeAccount(id));
         if(action!=='status'&&req.method==='POST')return json(res,200,await agents[action](id,own.token));
       }
-      const conversation=/^\/api\/agents\/conversations\/([a-f0-9-]{36})(?:\/(send|stop|edit|remove|branch|files|diff|download|upload|attach-shared))?$/.exec(path);
+      const conversation=/^\/api\/agents\/conversations\/([a-f0-9-]{36})(?:\/(send|stop|edit|remove|branch|switch-engine|files|diff|download|upload|attach-shared))?$/.exec(path);
       if(conversation){
         const [,id,action]=conversation;
         if(!action&&req.method==='GET')return json(res,200,agents.getConversation(id));
@@ -212,6 +212,7 @@ const server = http.createServer(async (req, res) => {
         if(action==='stop'&&req.method==='POST')return json(res,200,await agents.stop(id));
         if(action==='edit'&&req.method==='POST')return json(res,200,await agents.editConversation(id,await readJson(req)));
         if(action==='remove'&&req.method==='POST')return json(res,200,await agents.removeConversation(id));
+        if(action==='switch-engine'&&req.method==='POST')return json(res,200,await agents.switchEngine(id,await readJson(req)));
         if(action==='branch'&&req.method==='POST')return json(res,201,await agents.branchConversation(id,await readJson(req)));
         if(action==='files'&&req.method==='GET')return json(res,200,await agents.workspace(id,'list',query.get('path')||''));
         if(action==='diff'&&req.method==='GET')return json(res,200,await agents.workspace(id,'diff'));

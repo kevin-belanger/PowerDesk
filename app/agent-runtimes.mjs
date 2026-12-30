@@ -1,15 +1,18 @@
 import {PassThrough} from 'node:stream';
 import {resolve} from 'node:path';
 import {workspaceScript} from './agent-workspace.mjs';
+import {migrationScript} from './agent-migration.mjs';
 
 const label='io.powerpilot.ai-account';
 const image='node:24-bookworm-slim';
 const home='/home/node';
+export const conversationsVolume='powerpilot-ai-conversations';
+const workspaceRoot='/conversations';
 const prefix='export PATH="$HOME/.local/bin:$HOME/.codex/bin:$PATH"; ';
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 export const quote=s=>"'"+String(s).replaceAll("'","'\\''")+"'";
 export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='powerpilot-ai_default',idleMs=900000,now=Date.now}){
-  const preparing=new Map(),leases=new Map(),last=new Map(),errors=new Map(),stopping=new Map(),ready=new Set(),removing=new Set();
+  const preparing=new Map(),leases=new Map(),last=new Map(),errors=new Map(),stopping=new Map(),ready=new Set(),removing=new Set(),layouts=new Map(),layoutReady=new Set();
   let pulling;
   const name=id=>'powerpilot-ai-account-'+id;
   async function owned(id){
@@ -65,8 +68,55 @@ export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='
     if(code!==0)throw fail(422, 'Commande du compte IA en échec (code '+code+').'+(user==='root'&&error?' '+error:''));
     return output;
   }
+  const commonMount=target=>({Type:'volume',Source:conversationsVolume,Target:target});
+  const hasCommon=info=>[workspaceRoot,home+'/conversations'].every(target=>info.Mounts?.some(m=>m.Destination===target&&m.Name===conversationsVolume));
+  async function helper(fn,{oldVolume,shared=false}={}){
+    await pull();
+    const c=await docker.createContainer({
+      Image:image,User:'node',WorkingDir:home,Cmd:['sh','-c','while :; do sleep 3600; done'],
+      Labels:{'io.powerpilot.workspace-helper':'true'},
+      HostConfig:{Init:true,NetworkMode:'none',RestartPolicy:{Name:'no'},Mounts:[
+        commonMount(workspaceRoot),
+        ...(oldVolume?[{Type:'volume',Source:oldVolume,Target:'/old',ReadOnly:true}]:[]),
+        ...(shared&&sharedPath?[{Type:'bind',Source:sharedPath,Target:'/shared',ReadOnly:true}]:[])
+      ]}
+    });
+    try{
+      await c.start();
+      await commandOn(c,'chown node:node '+workspaceRoot,{user:'root'});
+      return await fn(c);
+    }finally{await c.remove({force:true}).catch(e=>console.warn('Nettoyage du volume des conversations : '+e.message));}
+  }
+  async function ensureLayout(id){
+    account(id);
+    if(layoutReady.has(id))return;
+    if(!layouts.has(id)){
+      const task=(async()=>{
+        if(stopping.has(id))await stopping.get(id);
+        const entry=await owned(id);
+        if(entry&&hasCommon(entry.info)){layoutReady.add(id);return;}
+        // Stop the old container before reading its volume. No CLI or supplier
+        // authentication is required for the migration.
+        if(entry?.info.State.Running)await entry.container.stop({t:10});
+        const volume=name(id)+'-home';
+        let present=true;
+        try{await docker.getVolume(volume).inspect();}catch(e){if(e.statusCode===404)present=false;else throw e;}
+        if(entry&&!present)throw fail(409,'Volume historique introuvable : migration annulée.');
+        if(present)await helper(c=>commandOn(c,'node -e '+quote(migrationScript)+' -- '+quote('/old/conversations')+' '+quote(workspaceRoot)+' '+quote(id),{user:'root',timeout:1200000}),{oldVolume:volume});
+        // The former home volume remains untouched (including CLI sessions).
+        if(entry)await entry.container.remove({force:true});
+        ready.delete(id);layoutReady.add(id);
+      })().finally(()=>layouts.delete(id));
+      layouts.set(id,task);
+    }
+    return layouts.get(id);
+  }
+  async function migrate(id){
+    const release=lease(id);try{await ensureLayout(id);}finally{release();}
+  }
   async function provision(id){
     const record=account(id);
+    await ensureLayout(id);
     if(stopping.has(id))await stopping.get(id);
     let entry=await owned(id);
     if(!entry){
@@ -77,6 +127,7 @@ export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='
         Env:['HOME='+home,'TERM=xterm-256color'],Cmd:['sh','-c','while :; do sleep 3600; done'],
         HostConfig:{Init:true,NetworkMode:network,RestartPolicy:{Name:'no'},Mounts:[
           {Type:'volume',Source:name(id)+'-home',Target:home},
+          commonMount(workspaceRoot),commonMount(home+'/conversations'),
           {Type:'bind',Source:resolve(hostDir,'app/agent-mcp-bridge.mjs'),Target:'/powerpilot/mcp-bridge.mjs',ReadOnly:true},
           ...(sharedPath?[{Type:'bind',Source:sharedPath,Target:'/shared'}]:[])
         ]}
@@ -86,7 +137,7 @@ export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='
     if(!entry.info.State.Running)await entry.container.start();
     const c=entry.container;
     if(ready.has(id))return c;
-    await commandOn(c,'if ! command -v curl >/dev/null || ! command -v git >/dev/null || ! command -v setsid >/dev/null; then apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git tar gzip util-linux && rm -rf /var/lib/apt/lists/*; fi; mkdir -p '+home+'/conversations; chown node:node '+home+' '+home+'/conversations',{user:'root',timeout:600000});
+    await commandOn(c,'if ! command -v curl >/dev/null || ! command -v git >/dev/null || ! command -v setsid >/dev/null; then apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git tar gzip util-linux && rm -rf /var/lib/apt/lists/*; fi; mkdir -p '+home+'/conversations; chown node:node '+home+' '+home+'/conversations '+workspaceRoot,{user:'root',timeout:600000});
     // Installateurs officiels, exécutés sous le compte Linux non privilégié.
     const install=record.provider==='codex'?'curl -fsSL https://chatgpt.com/codex/install.sh | sh':'curl -fsSL https://claude.ai/install.sh | bash';
     await commandOn(c,'if ! command -v '+record.provider+' >/dev/null; then '+install+'; fi; command -v '+record.provider,{timeout:600000});
@@ -103,7 +154,7 @@ export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='
   }
   async function status(id){
     account(id);
-    if(preparing.has(id))return {state:'preparing'};
+    if(preparing.has(id)||layouts.has(id))return {state:'preparing'};
     if(errors.has(id))return {state:'error',error:errors.get(id)};
     const entry=await owned(id);
     return {state:entry?.info.State.Running?'running':entry?'sleeping':'new'};
@@ -153,24 +204,33 @@ export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='
   }
   async function workspace(id,conversation,action,relative='',input){
     if(!/^[a-f0-9-]{36}$/.test(conversation))throw fail(400,'Conversation invalide');
-    if(action==='remove'&&!await owned(id)){
-      try{await docker.getVolume(name(id)+'-home').inspect();}
-      catch(e){if(e.statusCode===404)return {};throw e;}
-    }
-    const root=home+'/conversations/'+conversation;
+    if(id)await migrate(id);
+    const root=workspaceRoot+'/'+conversation;
     const script='node -e '+quote(workspaceScript)+' -- '+[root,action,relative].map(quote).join(' ');
-    const raw=await command(id,script,{input,outputLimit:12*1024*1024,timeout:60000});
+    // File access does not require a connected IA account and does not wake one.
+    // Git is installed in the account runtime, not in the minimal helper.
+    if(action==='diff'&&!id)return {text:'Attribue un moteur à cette conversation pour consulter le diff Git.'};
+    const options={input,outputLimit:12*1024*1024,timeout:60000};
+    const raw=action==='diff'?await command(id,script,options):await helper(c=>commandOn(c,script,options),{shared:action==='shared'});
     let result;try{result=JSON.parse(raw);}catch{throw fail(502,'Réponse du dossier de travail illisible.');}
     if(result.error)throw fail(422,result.error);
     return result.data;
   }
+  async function writeContext(id,conversation,documents){
+    const root=home+'/conversations/'+conversation;
+    const script='node -e '+quote(workspaceScript)+' -- '+[root,'context',''].map(quote).join(' ');
+    const raw=await command(id,script,{input:Buffer.from(JSON.stringify(documents)),outputLimit:64000,timeout:60000});
+    let result;try{result=JSON.parse(raw);}catch{throw fail(502,'Écriture du contexte impossible.');}
+    if(result.error)throw fail(422,result.error);
+  }
   async function remove(id){
     account(id);
     if(removing.has(id))throw fail(409,'Suppression du compte IA en cours.');
-    if(preparing.has(id))throw fail(409,'Attends la fin de la préparation du compte.');
+    if(preparing.has(id)||layouts.has(id))throw fail(409,'Attends la fin de la préparation ou de la migration du compte.');
     if(leases.get(id)>0)throw fail(409,'Ferme les terminaux et termine ou annule les opérations de ce compte avant de le supprimer.');
     removing.add(id);
     try{
+      await ensureLayout(id);
       if(stopping.has(id))await stopping.get(id);
       const entry=await owned(id);
       if(entry)await entry.container.remove({force:true}).catch(e=>{if(e.statusCode!==404)throw e;});
@@ -179,21 +239,21 @@ export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='
         if(e.statusCode===409)throw fail(409,'Le volume du compte est encore utilisé. Réessaie après avoir libéré le volume.');
         if(e.statusCode!==404)throw e;
       });
-      ready.delete(id);errors.delete(id);last.delete(id);leases.delete(id);
+      ready.delete(id);layoutReady.delete(id);errors.delete(id);last.delete(id);leases.delete(id);
     }finally{removing.delete(id);}
   }
   async function sweep(ids){
     for(const id of ids){
-      if(removing.has(id)||preparing.has(id)||leases.get(id)>0)continue;
+      if(removing.has(id)||preparing.has(id)||layouts.has(id)||leases.get(id)>0)continue;
       // Après un redémarrage du contrôleur, accorde un délai complet.
       if(!last.has(id)){touch(id);continue;}
       if(now()-last.get(id)<idleMs)continue;
       const entry=await owned(id);
-      if(entry?.info.State.Running&&!removing.has(id)&&!preparing.has(id)&&!leases.get(id)&&now()-last.get(id)>=idleMs){
+      if(entry?.info.State.Running&&!removing.has(id)&&!preparing.has(id)&&!layouts.has(id)&&!leases.get(id)&&now()-last.get(id)>=idleMs){
         const stop=entry.container.stop({t:10});stopping.set(id,stop);
         try{await stop;}finally{stopping.delete(id);}
       }
     }
   }
-  return {ensure,status,command,stdio,terminal,startTurn,stopTurn,sweep,lease,touch,remove,workspace};
+  return {ensure,status,command,stdio,terminal,startTurn,stopTurn,sweep,lease,touch,remove,workspace,migrate,writeContext};
 }

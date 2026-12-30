@@ -38,14 +38,14 @@ async function loadManagedAccounts(){
       }
       if(a.state!=='deleting'){
         const remove=managedAction('Supprimer',async()=>{
-          if(!confirm('Supprimer définitivement « '+a.name+' » ?\n\nToutes les conversations de ce compte ('+count+'), leur historique, leurs fichiers de travail et les identifiants locaux seront perdus. Le conteneur et son volume seront supprimés.\n\nLes autres comptes, les environnements, /shared et ton abonnement ne sont pas supprimés.\n\nCette action est irréversible.'))return;
+          if(!confirm('Supprimer définitivement « '+a.name+' » ?\n\nLes conversations de ce compte ('+count+'), leur historique et leurs fichiers seront conservés, mais n’auront plus de moteur attribué. Les sessions natives, les identifiants locaux, le conteneur et son volume personnel seront supprimés.\n\nLes autres comptes, les environnements, /shared et ton abonnement ne sont pas supprimés.\n\nCette action est irréversible.'))return;
           managedMessage('Suppression du compte…');
           const result=await agentApi(base+'/remove',{});
           managedInfo.delete(a.id);
           await loadManagedAccounts();
           await loadAgentConversations();
           if(!$('agentSetup').hidden)await loadAgentChoices();
-          managedMessage('Compte supprimé, '+result.deletedConversations+' conversation(s) supprimée(s).');
+          managedMessage('Compte supprimé, '+result.preservedConversations+' conversation(s) conservée(s), sans moteur.');
         });
         remove.classList.add('danger');
         if(a.state==='preparing'){remove.disabled=true;remove.title='Attends la fin de la préparation du compte.';}

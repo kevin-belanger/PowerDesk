@@ -12,7 +12,7 @@ const localId='a'.repeat(64),remoteId='ssh-'+'b'.repeat(32),nativeId='01234567-8
 const waitFor=async fn=>{for(let i=0;i<200;i++){const value=await fn();if(value)return value;await delay(10);}throw Error('Timed out');};
 
 test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum, interruption et persistance',async()=>{
-  const dir=await mkdtemp(join(tmpdir(),'powerpilot-agents-'));const runs=[],commands=[],leases=new Set(),removed=[],workspaceCalls=[];let agents,removeError=false;
+  const dir=await mkdtemp(join(tmpdir(),'powerpilot-agents-'));const runs=[],commands=[],leases=new Set(),removed=[],workspaceCalls=[],documents=[],migrations=[];let agents,removeError=false,migrateError=false;
   const engines={
     environments:{list:async()=>[{id:localId,name:'Docker',state:'running'}],command:async(id,cmd)=>{commands.push([id,cmd]);return 'local output';}},
     ssh:{listRemotes:()=>[{id:remoteId,name:'SSH',kind:'remote',state:'running'}],command:async(id,cmd)=>{commands.push([id,cmd]);return 'remote output';}}
@@ -22,6 +22,8 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     status:async()=>({state:'sleeping'}),
     lease:id=>{const key=Symbol(id);leases.add(key);return ()=>leases.delete(key);},
     sweep:async()=>{},
+    migrate:async id=>{if(migrateError)throw Error('Migration indisponible');migrations.push(id);},
+    writeContext:async(id,cid,docs)=>{documents.push({id,cid,docs});},
     workspace:async(...args)=>{workspaceCalls.push(args);return {};},
     remove:async id=>{account(id);if(removeError)throw Error("Volume indisponible");removed.push(id);},
     command:async(id,script)=>{if(script.includes('claude auth status'))return JSON.stringify({loggedIn:true,authMethod:'claude.ai'});if(script.includes('printf installed'))return 'installed';return '';},
@@ -62,6 +64,7 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     await assert.rejects(()=>agents.send(third.id,{text:'Troisième'},'owner'),{status:409});
     await waitFor(()=>runs.length===2);
     await assert.rejects(()=>agents.removeAccount(codex.id),{status:409});
+    await assert.rejects(()=>agents.switchEngine(c.id,{accountId:claude.id}),{status:409});
     await assert.rejects(()=>agents.removeConversation(c.id),{status:409});
     await assert.rejects(()=>agents.editConversation(c.id,{instructions:'Changement'}),{status:409});
     assert.deepEqual(removed,[]);
@@ -103,20 +106,48 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     assert.equal(agents.getConversation(c.id).messages.at(-1).text,'Réponse 2');
     assert.equal((await agents.listAccounts()).length,2);
     assert.equal((await agents.listAccounts()).find(a=>a.id===codex.id).conversationCount,2);
+    await agents.editConversation(c.id,{model:'gpt-test',effort:'high',memory:'Une mémoire durable',draft:'Mon brouillon'});
+    migrateError=true;
+    await assert.rejects(()=>agents.switchEngine(c.id,{accountId:claude.id}),/Migration indisponible/);
+    assert.equal(agents.getConversation(c.id).accountId,codex.id);
+    migrateError=false;
+    const switched=await agents.switchEngine(c.id,{accountId:claude.id});
+    assert.equal(switched.id,c.id);assert.equal(switched.accountId,claude.id);assert.equal(switched.sessionId,null);
+    assert.deepEqual(switched.environmentIds,[localId]);assert.equal(switched.memory,'Une mémoire durable');assert.equal(switched.draft,'Mon brouillon');
+    assert.equal(switched.model,'');assert.equal(switched.effort,'');assert.equal(switched.messages.length,4);
+    assert.equal(switched.messages[1].engine.provider,'codex');assert.equal(switched.engineHistory[0].sessionId,nativeId);
+    assert.deepEqual(migrations,[codex.id]);assert.equal(switched.workspace,agents.getConversation(c.id).workspace);
+    await agents.send(c.id,{text:'Continue avec Claude'},'owner');await waitFor(()=>runs.length===4);
+    const transfer=runs[3];assert.equal(transfer.argv[0],'claude');assert.ok(!transfer.argv.includes('--resume'));assert.ok(!transfer.argv.includes(nativeId));
+    assert.match(transfer.argv.at(-1),/POWERPILOT_CONTEXT/);
+    const docs=documents.findLast(x=>x.id===claude.id&&x.cid===c.id).docs;
+    assert.match(docs['POWERPILOT_CONTEXT.md'],/Premier message/);assert.match(docs['POWERPILOT_CONTEXT.md'],/Réponse 2/);
+    assert.match(docs['MEMORY.md'],/Une mémoire durable/);
+    const history=JSON.parse((await call(transfer,'read_conversation_history',{offset:0,limit:2})).result.content[0].text);
+    assert.equal(history.total,5);assert.equal(history.messages[0].text,'Premier message');assert.equal(history.next,2);
+    assert.equal(JSON.parse((await call(transfer,'read_conversation_history',{messageIndex:1})).result.content[0].text).text,'Réponse 1');
+    assert.equal((await call(transfer,'read_conversation_history',{offset:-1})).result.isError,true);
+    transfer.stdout.write(JSON.stringify({type:'result',session_id:nativeId,result:'Réponse Claude'})+'\n');transfer.finish();
+    await waitFor(()=>agents.getConversation(c.id).status==='sleeping');
+    assert.equal(agents.getConversation(c.id).messages.at(-1).engine.provider,'claude');
+    const back=await agents.switchEngine(c.id,{accountId:codex.id});assert.equal(back.sessionId,null);assert.equal(back.engineHistory.length,2);
     removeError=true;
     await assert.rejects(()=>agents.removeAccount(codex.id),/Volume indisponible/);
     assert.equal(agents.listConversations().length,3);
     assert.equal((await agents.listAccounts()).length,2);
     removeError=false;
-    assert.deepEqual(await agents.removeAccount(codex.id),{ok:true,deletedConversations:2});
+    assert.deepEqual(await agents.removeAccount(codex.id),{ok:true,preservedConversations:2,deletedConversations:0});
     assert.deepEqual(removed,[codex.id]);
-    assert.throws(()=>agents.getConversation(c.id),{status:404});
-    assert.throws(()=>agents.getConversation(third.id),{status:404});
+    assert.equal(agents.getConversation(c.id).accountId,null);assert.equal(agents.getConversation(c.id).status,'unassigned');
+    assert.equal(agents.getConversation(c.id).messages.length,6);assert.equal(agents.getConversation(third.id).status,'unassigned');
+    await assert.rejects(()=>agents.send(c.id,{text:'Sans moteur'},'owner'),{status:409});
+    await agents.workspace(c.id,'list');assert.deepEqual(workspaceCalls.at(-1),[null,c.id,'list','',undefined]);
     assert.equal(agents.getConversation(d.id).accountId,claude.id);
     await assert.rejects(()=>agents.createConversation({accountId:codex.id,name:'Impossible'}),{status:404});
     agents.close();agents=await createAgents(dir,options);
     assert.deepEqual((await agents.listAccounts()).map(a=>a.id),[claude.id]);
-    assert.deepEqual(agents.listConversations().map(c=>c.id),[d.id]);
+    assert.equal(agents.listConversations().length,3);
+    assert.equal((await agents.switchEngine(c.id,{accountId:claude.id})).accountId,claude.id);
     assert.doesNotMatch(await readFile(join(dir,'agents/state.json'),'utf8'),new RegExp(first.token));
   }finally{agents?.close();await rm(dir,{recursive:true,force:true});}
 });
@@ -131,13 +162,14 @@ test('Conteneur IA : volume persistant, réseau privé, non-root, veille et rév
     async remove(options){assert.equal(options.force,true);exists=false;running=false;},
     async exec(options){return {async start(){const stream=new PassThrough();setImmediate(()=>{stream.write('ok');stream.end();});return stream;},async inspect(){return {ExitCode:0};}};}
   };
-  const docker={getContainer:()=>container,getVolume:name=>({async remove(){if(!volumeExists)throw Object.assign(Error("missing"),{statusCode:404});removedVolumes.push(name);volumeExists=false;}}),getImage:()=>({inspect:async()=>{}}),createContainer:async options=>{config=options;exists=true;volumeExists=true;return container;},modem:{demuxStream:(stream,stdout)=>stream.pipe(stdout,{end:false})}};
+  const docker={getContainer:()=>container,getVolume:name=>({async inspect(){if(!volumeExists)throw Object.assign(Error('missing'),{statusCode:404});return {};},async remove(){if(!volumeExists)throw Object.assign(Error("missing"),{statusCode:404});removedVolumes.push(name);volumeExists=false;}}),getImage:()=>({inspect:async()=>{}}),createContainer:async options=>{config=options;exists=true;volumeExists=true;return container;},modem:{demuxStream:(stream,stdout)=>stream.pipe(stdout,{end:false})}};
   const runtime=createAgentRuntimes(docker,{account:x=>{assert.equal(x,id);return {id,provider:'codex'};},hostDir:'/srv/powerpilot',sharedPath:'/srv/powerpilot/data/shared',now:()=>clock,idleMs:100});
   await runtime.ensure(id);
   assert.equal(started,1);assert.equal(config.User,'node');
   assert.equal(config.HostConfig.NetworkMode,'powerpilot-ai_default');
   assert.equal(config.Labels['io.powerpilot.environment'],undefined);
   assert.ok(config.HostConfig.Mounts.some(m=>m.Type==='volume'&&m.Target==='/home/node'));
+  assert.deepEqual(config.HostConfig.Mounts.filter(m=>m.Source==='powerpilot-ai-conversations').map(m=>m.Target),['/conversations','/home/node/conversations']);
   assert.ok(config.HostConfig.Mounts.some(m=>m.Target==='/powerpilot/mcp-bridge.mjs'&&m.ReadOnly));
   assert.ok(config.HostConfig.Mounts.some(m=>m.Target==='/shared'));
   const release=runtime.lease(id);await assert.rejects(()=>runtime.remove(id),{status:409});assert.equal(exists,true);clock=200;await runtime.sweep([id]);assert.equal(stopped,0);

@@ -9,6 +9,16 @@ async function existing(base,value){const dest=await fs.realpath(path.join(base,
 async function main(){
   if(action==='remove'){const st=await fs.lstat(root).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));if(st&&(!st.isDirectory()||await fs.realpath(root)!==root))throw Error('Dossier incompatible');if(st)await fs.rm(root,{recursive:true,force:true});return {};}
   await fs.mkdir(path.dirname(root),{recursive:true});if(await fs.realpath(path.dirname(root))!==path.dirname(root))throw Error('Dossier de travail incompatible');await fs.mkdir(root,{recursive:true});if(await fs.realpath(root)!==root)throw Error('Dossier de travail incompatible');
+  if(action==='context'){
+    const parts=[];let size=0;for await(const chunk of process.stdin){size+=chunk.length;if(size>2*1024*1024)throw Error('Contexte trop volumineux');parts.push(chunk);}
+    const docs=JSON.parse(Buffer.concat(parts).toString('utf8'));
+    for(const [filename,value] of Object.entries(docs)){
+      if(!['AGENTS.md','CLAUDE.md','MEMORY.md','POWERPILOT_CONTEXT.md'].includes(filename)||typeof value!=='string')throw Error('Document de contexte invalide');
+      const tmp=path.join(root,'.context-'+require('node:crypto').randomUUID());
+      try{await fs.writeFile(tmp,value,{flag:'wx',mode:0o600});await fs.rename(tmp,path.join(root,filename));}finally{await fs.rm(tmp,{force:true});}
+    }
+    await fs.rm(path.join(root,'.powerpilot-turn.pid'),{force:true});return {};
+  }
   if(action==='diff'){
     const check=spawnSync('git',['-C',root,'rev-parse','--is-inside-work-tree'],{encoding:'utf8',timeout:5000});
     if(check.status!==0)return {text:'Ce dossier ne fait pas partie d’un dépôt Git.'};

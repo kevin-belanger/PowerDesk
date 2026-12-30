@@ -2,15 +2,18 @@ import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {createInterface} from 'node:readline';
-import {createAgentRuntimes,quote} from './agent-runtimes.mjs';
+import {createAgentRuntimes} from './agent-runtimes.mjs';
 import {createCodexAccounts} from './codex-accounts.mjs';
 import {createClaudeAccounts} from './claude-accounts.mjs';
 import {bounded,configOf,conversationConfig,summarizeActivity,nativeActivity,usageFrom} from './agent-conversation.mjs';
+
+import {contextDocuments,promptWithContext,historyPage} from './agent-context.mjs';
 
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 const name=(value,max=80)=>{if(typeof value!=='string'||!value.trim()||value.length>max)throw fail(400,'Nom invalide');return value.trim();};
 const sessionId=value=>typeof value==='string'&&/^[a-f0-9-]{36}$/i.test(value);
 const tools=[
+  {name:'read_conversation_history',description:'Lit les messages conservés de cette conversation PowerPilot, y compris ceux des anciens moteurs. Pagination par offset (0 par défaut), limite de 1 à 15. Pour lire intégralement un message abrégé, indique messageIndex et charOffset.',inputSchema:{type:'object',properties:{offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:15},messageIndex:{type:'integer',minimum:0},charOffset:{type:'integer',minimum:0}},additionalProperties:false}},
   {name:'list_environments',description:'Liste les environnements PowerPilot autorisés pour cette conversation.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
   {name:'execute_command',description:'Exécute une commande shell dans un environnement PowerPilot autorisé. Utilise son identifiant exact, obtenu avec list_environments.',inputSchema:{type:'object',properties:{environmentId:{type:'string'},command:{type:'string'}},required:['environmentId','command'],additionalProperties:false}}
 ];
@@ -29,7 +32,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
   const conversation=id=>{const row=state.conversations.find(c=>c.id===id);if(!row)throw fail(404,'Conversation introuvable');return row;};
   const runtime=runtimeFactory(docker,{account,sharedPath,hostDir,idleMs});
   const codex=createCodexAccounts(runtime,ssh,{version}),claude=createClaudeAccounts(runtime,ssh);
-  const jobs=new Map(),tokens=new Map(),authChecks=new Map(),deleting=new Set(),removingConversations=new Set(),fileOps=new Map();
+  const jobs=new Map(),tokens=new Map(),authChecks=new Map(),deleting=new Set(),removingConversations=new Set(),fileOps=new Map(),switching=new Map();
   function availableAccount(id){
     const row=account(id);
     if(deleting.has(id))throw fail(409,'Suppression du compte IA en cours.');
@@ -39,27 +42,32 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
   const interrupted=state.conversations.filter(c=>c.status==='running');
   if(interrupted.length)await mutate(s=>{for(const c of s.conversations)if(c.status==='running'){c.status='interrupted';c.error='Le serveur a redémarré. La session peut être reprise.';}});
   // Annule un éventuel processus orphelin sans réveiller un compte arrêté.
-  for(const c of interrupted)await runtime.stopTurn?.(c.accountId,c.id).catch(e=>console.error('Reprise IA : '+e.message));
+  for(const c of interrupted.filter(c=>c.accountId))await runtime.stopTurn?.(c.accountId,c.id).catch(e=>console.error('Reprise IA : '+e.message));
   const timer=setInterval(()=>runtime.sweep(state.accounts.filter(a=>!deleting.has(a.id)).map(a=>a.id)).catch(e=>console.error('Veille IA : '+e.message)),30000);timer.unref();
   async function allowedEnvironments(ids){
     const local=await environments.list().catch(()=>[]);
     return [...local,...ssh.listRemotes()].filter(e=>ids.includes(e.id)&&e.state!=='unconfigured');
   }
-  const view=c=>{const {seed,...publicConversation}=c;return {...publicConversation,...configOf(c),provider:account(c.accountId).provider,accountName:account(c.accountId).name,
-    status:jobs.has(c.id)?'running':c.status,partial:jobs.get(c.id)?.partial||'',
+  const engineOf=c=>state.accounts.find(a=>a.id===c.accountId);
+  const attribution=a=>({accountId:a.id,provider:a.provider,name:a.name});
+  const view=c=>{const {seed,...publicConversation}=c;return {...publicConversation,...configOf(c),provider:engineOf(c)?.provider||null,accountName:engineOf(c)?.name||'Aucun moteur',
+    status:jobs.has(c.id)?'running':switching.has(c.id)?'switching':c.status,partial:jobs.get(c.id)?.partial||'',
     activity:[...(c.activity||[]),...(jobs.get(c.id)?.activity||[])].slice(-150),usage:jobs.get(c.id)?.usage||c.usage||null,
     workspace:'/home/node/conversations/'+c.id};};
-  const usableConversation=id=>{const c=conversation(id);availableAccount(c.accountId);if(removingConversations.has(id))throw fail(409,'Suppression de la conversation en cours.');return c;};
+  const usableConversation=id=>{const c=conversation(id);if(c.accountId)availableAccount(c.accountId);if(switching.has(id))throw fail(409,'Changement de moteur en cours.');if(removingConversations.has(id))throw fail(409,'Suppression de la conversation en cours.');return c;};
   async function validateEnvironments(value){
     const ids=Array.isArray(value)?[...new Set(value)]:[];
     if(ids.length>100||ids.some(id=>typeof id!=='string'||!/^(?:[a-f0-9]{64}|ssh-[a-f0-9]{32})$/.test(id)))throw fail(400,'Environnements invalides');
     if((await allowedEnvironments(ids)).length!==ids.length)throw fail(400,'Un environnement sélectionné n’existe plus.');
     return ids;
   }
-  const promptWithContext=(c,prompt)=>{
-    const context=c.seed&&!c.sessionId?'Historique textuel d’une branche PowerPilot (référence, ne rejoue pas les commandes) :\n'+c.seed+'\n\n':'';
-    return context?context+'Nouveau message :\n'+prompt:prompt;
-  };
+  function retireEngine(row,a,reason){
+    if(!a)return;
+    const engine=attribution(a);
+    for(const m of row.messages)if(m.role==='assistant'&&!m.engine)m.engine=engine;
+    row.engineHistory=[...(row.engineHistory||[]),{...engine,sessionId:row.sessionId||null,model:row.model||'',effort:row.effort||'',at:Date.now(),messageCount:row.messages.length,reason}];
+    row.sessionId=null;row.model='';row.effort='';row.usage=null;row.error='';
+  }
   const updateConversation=(id,fn)=>mutate(s=>fn(s.conversations.find(c=>c.id===id)));
   async function authStatus(id,owner){
     const provider=availableAccount(id).provider;
@@ -71,16 +79,16 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
   async function run(c,prompt,job,owner){
     const a=account(c.accountId),token=randomBytes(32).toString('hex');
     const release=runtime.lease(a.id);
-    tokens.set(token,{allowed:c.environmentIds,job,token});job.token=token;
+    tokens.set(token,{allowed:c.environmentIds,job,token,conversationId:c.id});job.token=token;
     summarizeActivity(job,{label:'Préparation du moteur',state:'running',key:'prepare'},token);
-    let nativeId=c.sessionId,answer='',stderr='',failure='',exitCode;
+    let nativeId=c.sessionId,answer='',stderr='',failure='',exitCode,contextReady=false;
     try{
       const info=await authStatus(a.id,owner);
       if(job.cancelled)throw Error('Interrompu.');
       if(!info.connected||info.method!==(a.provider==='codex'?'chatgpt':'claude.ai'))throw Error('Connecte ce compte à un abonnement dans Comptes IA.');
       const cwd='/home/node/conversations/'+c.id;
-      const instructions='Tu es un agent PowerPilot AI. Ton dossier de travail est '+cwd+'. Le dossier /shared est partagé. Pour agir sur les environnements externes, utilise le serveur MCP powerpilot : list_environments puis execute_command. Seuls les environnements autorisés sont disponibles.\n\n'+c.instructions+'\n'+(c.memory?'Mémoire de la conversation :\n'+c.memory+'\n':'');
-      await runtime.command(a.id,'mkdir -p '+quote(cwd)+' && rm -f '+quote(cwd+'/.powerpilot-turn.pid')+' && printf %s '+quote(instructions)+' > '+quote(cwd+'/AGENTS.md')+' && printf %s '+quote(instructions)+' > '+quote(cwd+'/CLAUDE.md')+' && printf %s '+quote(c.memory||'')+' > '+quote(cwd+'/MEMORY.md'));
+      // Persist a portable handoff before invoking a new or resumed CLI session.
+      await runtime.writeContext(a.id,c.id,contextDocuments(c,cwd));contextReady=true;
       if(job.cancelled)throw Error('Interrompu.');
       let argv;
       if(a.provider==='codex'){
@@ -129,11 +137,12 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
         await updateConversation(c.id,row=>{
           row.status=job.cancelled?'interrupted':failure?'error':'sleeping';
           row.error=job.cancelled?'Tour interrompu.':failure.replaceAll(token,'[masqué]').slice(0,2000);
-          if(answer||job.partial)row.messages.push({role:'assistant',text:(answer||job.partial).replaceAll(token,'[masqué]').slice(0,200000),at:Date.now()});
+          if(answer||job.partial)row.messages.push({role:'assistant',text:(answer||job.partial).replaceAll(token,'[masqué]').slice(0,200000),at:Date.now(),engine:attribution(a)});
           row.activity=[...(row.activity||[]),...job.activity.map(a=>a.state==='running'?{...a,state:job.cancelled?'interrupted':failure?'error':'completed'}:a)].slice(-150);
           if(job.usage)row.usage=job.usage;
           row.updatedAt=Date.now();
         });
+        if(contextReady)await runtime.writeContext(a.id,c.id,contextDocuments(conversation(c.id),'/home/node/conversations/'+c.id)).catch(e=>console.warn('Contexte portable : '+e.message));
       }finally{jobs.delete(c.id);release();}
     }
   }
@@ -150,17 +159,18 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
       await mutate(s=>s.accounts.push(a));runtime.ensure(a.id).catch(()=>{});return a;
     },
     async removeAccount(id){
-      availableAccount(id);
+      const a=availableAccount(id);
+      if([...switching.values()].some(t=>t.from===id||t.to===id))throw fail(409,'Changement de moteur en cours.');
       if([...jobs.values()].some(j=>j.accountId===id)||state.conversations.some(c=>c.accountId===id&&(removingConversations.has(c.id)||fileOps.get(c.id))))throw fail(409,'Interromps les opérations de ce compte avant de le supprimer.');
       if(authChecks.has(id))throw fail(409,'Attends la fin de la vérification du compte.');
       deleting.add(id);
       try{
         await runtime.remove(id);
         return await mutate(s=>{
-          const deletedConversations=s.conversations.filter(c=>c.accountId===id).length;
-          s.conversations=s.conversations.filter(c=>c.accountId!==id);
+          const attached=s.conversations.filter(c=>c.accountId===id);
+          for(const c of attached){retireEngine(c,a,'account-removed');c.accountId=null;c.status='unassigned';c.updatedAt=Date.now();}
           s.accounts=s.accounts.filter(a=>a.id!==id);
-          return {ok:true,deletedConversations};
+          return {ok:true,preservedConversations:attached.length,deletedConversations:0};
         });
       }finally{deleting.delete(id);}
     },
@@ -170,7 +180,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
     poll:(id,owner)=>codex.poll(id,owner),cancelLogin:(id,owner)=>codex.cancel(id,owner),
     async logout(id){if([...jobs.values()].some(j=>j.accountId===id))throw fail(409,'Interromps les conversations avant de déconnecter ce compte.');return (availableAccount(id).provider==='codex'?codex:claude).logout(id);},
     terminal(id){availableAccount(id);return runtime.terminal(id);},
-    listConversations(search=''){const q=String(search).slice(0,160).toLowerCase().trim();return state.conversations.filter(c=>!q||[c.name,c.project,c.instructions,...c.messages.map(m=>m.text)].some(t=>String(t||'').toLowerCase().includes(q))).map(c=>({id:c.id,name:c.name,accountId:c.accountId,status:jobs.has(c.id)?'running':c.status,updatedAt:c.updatedAt,project:c.project||'',pinned:!!c.pinned,archived:!!c.archived,provider:account(c.accountId).provider,accountName:account(c.accountId).name,messageCount:c.messages.length}));},
+    listConversations(search=''){const q=String(search).slice(0,160).toLowerCase().trim();return state.conversations.filter(c=>!q||[c.name,c.project,c.instructions,...c.messages.map(m=>m.text)].some(t=>String(t||'').toLowerCase().includes(q))).map(c=>({id:c.id,name:c.name,accountId:c.accountId,status:jobs.has(c.id)?'running':switching.has(c.id)?'switching':c.status,updatedAt:c.updatedAt,project:c.project||'',pinned:!!c.pinned,archived:!!c.archived,provider:engineOf(c)?.provider||null,accountName:engineOf(c)?.name||'Aucun moteur',messageCount:c.messages.length}));},
     getConversation:id=>view(conversation(id)),
     async createConversation(body){
       availableAccount(body.accountId);
@@ -196,6 +206,23 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
       }
       return updateConversation(id,row=>{usableConversation(id);if(jobs.has(id)&&['memory','model','effort','instructions','environmentIds'].some(k=>Object.hasOwn(changes,k)))throw fail(409,'Conversation active.');Object.assign(row,changes);return view(row);});
     },
+    async switchEngine(id,body){
+      const c=usableConversation(id),target=availableAccount(body.accountId);
+      if(c.accountId===target.id)return view(c);
+      if(jobs.has(id)||fileOps.get(id))throw fail(409,'Termine ou interromps la tâche et les opérations de fichiers avant de changer de moteur.');
+      switching.set(id,{from:c.accountId,to:target.id});
+      try{
+        // Migrate the outgoing workspace before changing ownership. No authentication
+        // or model call is needed, even if its subscription no longer works.
+        if(c.accountId)await runtime.migrate(c.accountId);
+        await updateConversation(id,row=>{
+          const a=engineOf(row);availableAccount(target.id);
+          retireEngine(row,a,'engine-changed');
+          row.accountId=target.id;row.status='sleeping';row.updatedAt=Date.now();
+        });
+      }finally{switching.delete(id);}
+      return view(conversation(id));
+    },
     async removeConversation(id){
       const c=usableConversation(id);if(jobs.has(id)||fileOps.get(id))throw fail(409,'Interromps d’abord cette conversation et attends la fin des opérations de fichiers.');
       removingConversations.add(id);
@@ -208,7 +235,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
       if(!Number.isInteger(end)||end<0||end>c.messages.length)throw fail(400,'Position invalide.');
       const messages=structuredClone(c.messages.slice(0,end));
       const seed=messages.map(m=>m.role+': '+m.text).join('\n\n').slice(-60000);
-      const branch={...c,...configOf(c),id:randomUUID(),name:name(body.name||('Branche · '+c.name).slice(0,80)),sessionId:null,messages,seed,activity:[],usage:null,pinned:false,archived:false,draft:'',autoTitle:false,status:'sleeping',error:'',updatedAt:Date.now()};
+      const branch={...c,...configOf(c),id:randomUUID(),name:name(body.name||('Branche · '+c.name).slice(0,80)),sessionId:null,messages,seed,activity:[],usage:null,pinned:false,archived:false,draft:'',autoTitle:false,engineHistory:[],status:c.accountId?'sleeping':'unassigned',error:'',updatedAt:Date.now()};
       await mutate(s=>{usableConversation(id);s.conversations.push(branch);});return view(branch);
     },
     async workspace(id,action,path='',input){
@@ -222,6 +249,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
     async quota(id){if(availableAccount(id).provider!=='codex')throw fail(422,'Quota direct indisponible pour ce fournisseur.');return codex.quota(id);},
     async send(id,body,owner){
       const c=usableConversation(id),prompt=body.text;
+      if(!c.accountId)throw fail(409,'Choisis un moteur IA pour poursuivre cette conversation.');
       if(c.archived)throw fail(409,'Restaure la conversation archivée avant d’envoyer un message.');
       if(fileOps.get(id))throw fail(409,'Attends la fin des opérations de fichiers.');
       if(typeof prompt!=='string'||!prompt.trim()||prompt.length>30000)throw fail(400,'Message invalide (maximum 30 000 caractères).');
@@ -251,6 +279,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
       if(method!=='tools/call')return error(-32601,'Méthode inconnue');
       const content=(text,isError=false)=>result({content:[{type:'text',text}],isError});
       try{
+        if(params?.name==='read_conversation_history')return content(JSON.stringify(historyPage(conversation(permission.conversationId),params.arguments||{})));
         if(params?.name==='list_environments'){const result=JSON.stringify((await allowedEnvironments(permission.allowed)).map(e=>({id:e.id,name:e.name,state:e.state,kind:e.kind||'docker'})));summarizeActivity(permission.job,{label:'Environnements autorisés',result,state:'completed'},token);return content(result);}
         if(params?.name==='execute_command'){
           const {environmentId,command}=params.arguments||{};

@@ -1,7 +1,8 @@
 // Conversation manager and independent chat windows.
 const chatWindows=new Map();
 let agentConversations=[],agentListTimer=null,agentListGeneration=0,agentSearchGeneration=0,agentSearchIds=null,agentShareTarget=null,agentManagerSignature='';
-const chatStates={sleeping:'En veille',running:'En cours',interrupted:'Interrompue',error:'Erreur'};
+const chatStates={sleeping:'En veille',running:'En cours',interrupted:'Interrompue',error:'Erreur',unassigned:'Sans moteur',switching:'Transfert en cours'};
+const engineLabel=provider=>provider==='claude'?'Claude Code':provider==='codex'?'Codex':'Aucun moteur';
 const chatPath=(c,action)=>'/conversations/'+c+(action?'/'+action:'');
 let toastTimer;
 function chatToast(message,notify=false){
@@ -9,7 +10,7 @@ function chatToast(message,notify=false){
   if(notify&&typeof Notification!=='undefined'&&Notification.permission==='granted')try{new Notification('PowerPilot AI',{body:message});}catch{}
 }
 function chatDownload(name,content,type='text/markdown;charset=utf-8'){const href=URL.createObjectURL(new Blob([content],{type})),a=chatNode('a');a.href=href;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),2000);}
-function chatExport(c){chatDownload((c.name||'conversation').replace(/[\\/:*?"<>|]/g,'_')+'.md','# '+c.name+'\n\n'+c.messages.map(m=>'## '+(m.role==='user'?'Utilisateur':'Agent')+'\n\n'+m.text).join('\n\n'));}
+function chatExport(c){chatDownload((c.name||'conversation').replace(/[\\/:*?"<>|]/g,'_')+'.md','# '+c.name+'\n\n'+c.messages.map(m=>'## '+(m.role==='user'?'Utilisateur':m.engine?.name||'Agent')+'\n\n'+m.text).join('\n\n'));}
 function chatError(e){chatToast(e.message||String(e));}
 async function editChat(id,changes){const result=await agentApi(chatPath(id,'edit'),changes);const current=chatWindows.get(id);if(current)renderChatRecord(current,result);await loadAgentConversations();return result;}
 async function deleteChat(id,name){
@@ -30,12 +31,13 @@ function renderConversationManager(){
     const heading=chatNode('h2','conversation-group',name);list.append(heading);
     for(const c of items){
       const card=chatNode('article','conversation-card'),info=chatNode('button','conversation-open');info.type='button';
-      info.append(chatNode('strong','',c.name),chatNode('small','',c.accountName+' · '+(c.provider==='claude'?'Claude Code':'Codex')+' · '+(chatStates[c.status]||c.status)+' · '+(c.messageCount||0)+' messages'));
+      info.append(chatNode('strong','',c.name),chatNode('small','',(c.accountId?c.accountName+' · '+engineLabel(c.provider):'Aucun moteur')+' · '+(chatStates[c.status]||c.status)+' · '+(c.messageCount||0)+' messages'));
       info.addEventListener('click',()=>openChat(c.id).catch(chatError));
       const actions=chatNode('div','conversation-actions');actions.append(
         managerAction(c.pinned?'Désépingler':'Épingler',()=>editChat(c.id,{pinned:!c.pinned})),
         managerAction('Renommer',async()=>{const value=prompt('Nom de la conversation',c.name);if(value?.trim())await editChat(c.id,{name:value.trim()});}),
         managerAction(c.archived?'Restaurer':'Archiver',()=>editChat(c.id,{archived:!c.archived})),
+        managerAction('Changer de moteur',async()=>{const chat=await openChat(c.id);if(chat.panel!=='engine')toggleChatPanel(chat,'engine');}),
         managerAction('Exporter',async()=>chatExport(await agentApi(chatPath(c.id)))),
         managerAction('Supprimer',()=>deleteChat(c.id,c.name))
       );card.append(info,actions);list.append(card);
@@ -72,7 +74,7 @@ function chatUI(id,record){
   w.innerHTML=`
     <div class="titlebar"><div class="window-title"><span>◈</span><span data-role="title"></span></div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
     <div class="chat-shell">
-      <header class="chat-top"><div class="chat-identity"><strong data-role="name"></strong><small data-role="identity"></small></div><span class="chat-state" data-role="state"></span><button class="chat-button" data-role="activityToggle">Activité</button><button class="chat-button" data-role="filesToggle">Fichiers</button><button class="chat-button" data-role="configToggle">Réglages</button><button class="chat-button" data-role="manager">Conversations</button></header>
+      <header class="chat-top"><div class="chat-identity"><strong data-role="name"></strong><small data-role="identity"></small></div><span class="chat-state" data-role="state"></span><button class="chat-button" data-role="engineToggle">Moteur</button><button class="chat-button" data-role="activityToggle">Activité</button><button class="chat-button" data-role="filesToggle">Fichiers</button><button class="chat-button" data-role="configToggle">Réglages</button><button class="chat-button" data-role="manager">Conversations</button></header>
       <div class="chat-middle">
         <div class="chat-main"><div class="chat-transcript" data-role="transcript" aria-live="off"></div><button class="chat-jump chat-button" data-role="jump" hidden>↓ Dernier message</button>
           <div class="chat-compose"><div class="chat-feedback" data-role="feedback" role="status"></div><form data-role="form" class="chat-compose-form"><textarea data-role="prompt" aria-label="Message" placeholder="Écris ton message…" maxlength="30000" rows="3"></textarea><div class="chat-compose-tools"><button type="button" class="chat-button" data-role="attach">＋ Fichier</button><button type="button" class="chat-button" data-role="shared">/shared</button><input data-role="upload" type="file" multiple hidden><span data-role="model" class="small-copy"></span><span class="toolbar-spacer"></span><button type="button" class="button secondary" data-role="stop" hidden>Interrompre</button><button type="submit" class="button" data-role="send">Envoyer ↑</button></div></form></div>
@@ -89,7 +91,7 @@ function chatUI(id,record){
   r('jump').addEventListener('click',()=>jumpChat(chat));
   r('transcript').addEventListener('scroll',()=>r('jump').hidden=chatAtBottom(chat));
   r('panelClose').addEventListener('click',()=>{chat.panel='';r('panel').hidden=true;});
-  for(const [role,panel] of [['activityToggle','activity'],['filesToggle','files'],['configToggle','config']])r(role).addEventListener('click',()=>toggleChatPanel(chat,panel));
+  for(const [role,panel] of [['engineToggle','engine'],['activityToggle','activity'],['filesToggle','files'],['configToggle','config']])r(role).addEventListener('click',()=>toggleChatPanel(chat,panel));
   r('prompt').addEventListener('input',()=>{chat.draftDirty=true;clearTimeout(chat.draftTimer);chat.draftTimer=setTimeout(()=>saveChatDraft(chat).catch(e=>chatFeedback(chat,e.message)),600);});
   r('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();r('form').requestSubmit();}});
   r('prompt').addEventListener('paste',e=>{const files=[...(e.clipboardData?.files||[])];if(files.length){e.preventDefault();uploadChatFiles(chat,files);}});
@@ -116,6 +118,8 @@ function saveChatDraft(chat){
 }
 async function sendChat(chat,override){
   const text=override??chat.r('prompt').value;if(!text.trim()||chat.sending||chat.record.status==='running')return;
+  if(!chat.record.accountId){if(chat.panel!=='engine')toggleChatPanel(chat,'engine');return;}
+  if(chat.record.status==='switching')return;
   chat.sending=true;clearTimeout(chat.draftTimer);chat.r('send').disabled=true;
   try{
     await chat.draftPromise.catch(()=>{});await agentApi(chatPath(chat.id,'send'),{text});
@@ -131,19 +135,19 @@ async function makeBranch(chat,index,{draft='',send=false}={}){
 }
 function renderChatRecord(chat,c){
   if(!chatWindows.has(chat.id))return;
-  chat.record=c;const r=chat.r;
+  const previousAccount=chat.record.accountId;chat.record=c;const r=chat.r;
   r('title').textContent=c.name;r('name').textContent=c.name;chat.w.setAttribute('aria-label',c.name);chat.w.dataset.status=chatStates[c.status]||c.status;
-  r('identity').textContent=(c.accountName||'Compte IA')+' · '+(c.provider==='claude'?'Claude Code':'Codex')+(c.project?' · '+c.project:'');r('state').textContent=chatStates[c.status]||c.status;r('state').dataset.state=c.status;
-  r('model').textContent=c.model||'Modèle par défaut';r('send').disabled=chat.sending||c.status==='running'||c.archived;r('prompt').disabled=!!c.archived;r('stop').hidden=c.status!=='running';
+  r('identity').textContent=(c.accountId?c.accountName+' · '+engineLabel(c.provider):'Aucun moteur attribué')+(c.project?' · '+c.project:'');r('state').textContent=chatStates[c.status]||c.status;r('state').dataset.state=c.status;
+  r('model').textContent=c.accountId?(c.model||'Modèle par défaut'):'Choisir un moteur';r('send').disabled=chat.sending||!c.accountId||['running','switching'].includes(c.status)||c.archived;r('prompt').disabled=!!c.archived;r('stop').hidden=c.status!=='running';
   if(chat.initial){r('prompt').value=c.draft||'';chat.initial=false;}
-  const signature=JSON.stringify([c.messages,c.partial,c.status,c.error,c.archived]);
+  const signature=JSON.stringify([c.messages,c.partial,c.status,c.error,c.archived,c.accountId]);
   if(chat.signature!==signature){
     const bottom=chatAtBottom(chat)||!chat.signature;const transcript=r('transcript'),scrollTop=transcript.scrollTop;transcript.replaceChildren();
     if(!c.messages.length)transcript.append(chatNode('div','chat-welcome','Commence une conversation avec ton agent.'));
     const messages=c.messages||[];
     for(let i=0;i<messages.length;i++){
       const m=messages[i],box=chatNode('article','chat-message '+m.role),header=chatNode('div','chat-message-head'),actions=chatNode('div','chat-message-actions');
-      header.append(chatNode('strong','',m.role==='user'?'Toi':c.provider==='claude'?'Claude':'Codex'),chatNode('small','',m.at?new Date(m.at).toLocaleString('fr-CA',{dateStyle:'short',timeStyle:'short'}):''));
+      header.append(chatNode('strong','',m.role==='user'?'Toi':m.engine?.name|| (c.accountId?engineLabel(c.provider):'Agent')),chatNode('small','',m.at?new Date(m.at).toLocaleString('fr-CA',{dateStyle:'short',timeStyle:'short'}):''));
       box.append(header,renderChatMarkdown(m.text,chat.id));actions.append(managerAction('Copier',()=>chatCopy(m.text)),managerAction('Branche',()=>makeBranch(chat,i+1)));
       if(m.role==='assistant')actions.append(managerAction('Mémoriser',async()=>{if(confirm('Ajouter cette réponse à la mémoire permanente de cette conversation ?'))await editChat(chat.id,{memory:(chat.record.memory+'\n\n'+m.text).trim().slice(0,20000)});}));
       if(m.role==='user')actions.append(managerAction('Modifier',()=>makeBranch(chat,i,{draft:m.text})));
@@ -153,10 +157,12 @@ function renderChatRecord(chat,c){
     if(c.partial){const partial=chatNode('article','chat-message assistant');partial.append(chatNode('strong','','Agent · réponse en cours'),renderChatMarkdown(c.partial,chat.id));transcript.append(partial);}
     if(c.status==='running')transcript.append(chatNode('div','chat-working','●  Agent en cours…'));
     if(c.error){const box=chatNode('div','chat-error',c.error);const previous=messages.findLastIndex(x=>x.role==='user');if(previous>=0&&c.status!=='running')box.append(managerAction('Réessayer dans une branche',async()=>{if(confirm('Réessayer ce message dans une nouvelle branche ?'))await makeBranch(chat,previous,{draft:messages[previous].text,send:true});}));transcript.append(box);}
+    if(!c.accountId)transcript.append(chatNode('div','chat-error','L’historique et les fichiers sont conservés. Attribue un moteur pour poursuivre.'),managerAction('Choisir un moteur',()=>{if(chat.panel!=='engine')toggleChatPanel(chat,'engine');}));
     if(c.archived)transcript.append(chatNode('div','chat-error','Conversation archivée.'),managerAction('Restaurer',()=>editChat(chat.id,{archived:false})));
     chat.signature=signature;if(bottom)jumpChat(chat);else {transcript.scrollTop=scrollTop;r('jump').hidden=false;}
   }
   if(chat.panel==='activity')renderActivity(chat);
+  if(previousAccount!==c.accountId){if(chat.panel==='config')renderChatConfig(chat);if(chat.panel==='engine'&&!chat.changingEngine)renderEnginePanel(chat);}
   updateDock();
 }
 async function refreshChat(chat){
@@ -168,10 +174,38 @@ async function refreshChat(chat){
 }
 function toggleChatPanel(chat,panel){
   if(chat.panel===panel&&!chat.r('panel').hidden){chat.panel='';chat.r('panel').hidden=true;return;}
-  chat.panel=panel;chat.r('panel').hidden=false;chat.r('panelTitle').textContent={activity:'Journal d’activité',files:'Dossier de travail',config:'Configuration'}[panel];
+  chat.panel=panel;chat.r('panel').hidden=false;chat.r('panelTitle').textContent={activity:'Journal d’activité',files:'Dossier de travail',config:'Configuration',engine:'Changer de moteur'}[panel];
   if(panel==='activity'){chat.activitySignature='';renderActivity(chat);}
   if(panel==='files')loadChatFiles(chat,'');
   if(panel==='config')renderChatConfig(chat);
+  if(panel==='engine')renderEnginePanel(chat);
+}
+async function renderEnginePanel(chat){
+  const c=chat.record,panel=chat.r('panelContent');
+  panel.replaceChildren(chatNode('p','small-copy','Moteur actuel : '+(c.accountId?c.accountName+' · '+engineLabel(c.provider):'Aucun')));
+  panel.append(chatNode('p','small-copy','Change de compte ou de fournisseur sans perdre les messages, les fichiers, les instructions et les environnements autorisés. Le prochain message ouvre une nouvelle session native.'));
+  const select=chatField(panel,'Nouveau moteur','','select'),placeholder=chatNode('option','','Choisir un compte IA');placeholder.value='';select.append(placeholder);
+  try{
+    const accounts=await agentApi('/accounts');if(chat.panel!=='engine'||chat.record.accountId!==c.accountId)return;
+    for(const a of accounts.filter(a=>a.id!==c.accountId&&a.state!=='deleting')){const option=chatNode('option','',a.name+' · '+engineLabel(a.provider));option.value=a.id;select.append(option);}
+    const apply=chatButton('Changer de moteur',async()=>{
+      if(!select.value||chat.changingEngine)return;
+      if(!confirm('Changer le moteur de cette conversation ? Les fichiers et l’historique restent en place. La prochaine réponse utilise une nouvelle session native.'))return;
+      chat.changingEngine=true;apply.disabled=true;
+      try{
+        await saveChatDraft(chat).catch(()=>{});
+        const record=await agentApi(chatPath(chat.id,'switch-engine'),{accountId:select.value});
+        renderChatRecord(chat,record);await loadAgentConversations();chatFeedback(chat,'Moteur changé. Envoie ton prochain message pour poursuivre.');chatToast('Moteur changé.');
+      }catch(e){chatFeedback(chat,e.message);}
+      finally{chat.changingEngine=false;if(chat.panel==='engine')renderEnginePanel(chat);}
+    },'button');
+    const enable=()=>apply.disabled=!select.value||['running','switching'].includes(chat.record.status)||chat.changingEngine;
+    select.addEventListener('change',enable);enable();panel.append(apply);
+    if(accounts.every(a=>a.id===c.accountId||a.state==='deleting'))panel.append(chatNode('p','small-copy','Aucun autre compte IA disponible.'));
+    if(['running','switching'].includes(c.status))panel.append(chatNode('p','small-copy','Attends la fin du tour ou interromps-le, puis rouvre ce panneau.'));
+    panel.append(chatButton('Gérer les comptes IA',()=>openApp('aiAccounts')));
+    if(c.engineHistory?.length){panel.append(chatNode('h3','','Moteurs précédents'));for(const item of c.engineHistory.slice().reverse())panel.append(chatNode('p','small-copy',item.name+' · '+engineLabel(item.provider)+' — '+new Date(item.at).toLocaleString('fr-CA')));}
+  }catch(e){if(chat.panel==='engine')panel.append(chatNode('p','chat-error',e.message));}
 }
 function renderActivity(chat){
   const c=chat.record,signature=JSON.stringify([c.activity,c.usage]);if(signature===chat.activitySignature)return;chat.activitySignature=signature;
@@ -237,19 +271,20 @@ async function previewChatFile(chat,path){
     const a=chatNode('a','button secondary','Télécharger');a.href=url;a.download=path.split('/').at(-1);panel.append(a);
   }catch(e){panel.append(chatNode('p','chat-error',e.message));}
 }
-function openChatTerminal(chat){const c=chat.record;openTerminal({id:'ai-'+c.accountId,name:c.name},'mkdir -p '+c.workspace+' && cd '+c.workspace);}
+function openChatTerminal(chat){const c=chat.record;if(!c.accountId){chatFeedback(chat,'Choisis un moteur pour ouvrir le terminal.');return;}openTerminal({id:'ai-'+c.accountId,name:c.name},'mkdir -p '+c.workspace+' && cd '+c.workspace);}
 function chatField(panel,label,value,tag='input'){const wrap=chatNode('label','chat-field',label),field=chatNode(tag);field.value=value||'';wrap.append(field);panel.append(wrap);return field;}
 async function renderChatConfig(chat){
   const c=chat.record,panel=chat.r('panelContent');panel.replaceChildren();
-  panel.append(chatNode('p','small-copy','Compte : '+c.accountName),chatNode('p','small-copy',c.workspace));
+  panel.append(chatNode('p','small-copy','Compte : '+c.accountName),chatNode('p','small-copy',c.workspace),chatButton('Changer de moteur',()=>toggleChatPanel(chat,'engine')));
   const name=chatField(panel,'Nom',c.name),project=chatField(panel,'Projet',c.project),model=chatField(panel,'Modèle (vide = défaut du moteur)',c.model),effort=chatField(panel,'Effort de raisonnement','','select');
   for(const [v,label] of [['','Par défaut'],['low','Faible'],['medium','Moyen'],['high','Élevé'],['xhigh','Très élevé'],...(c.provider==='codex'?[['minimal','Minimal']]:[['max','Maximal']])]){const option=chatNode('option','',label);option.value=v;effort.append(option);}effort.value=c.effort||'';
+  model.disabled=effort.disabled=!c.accountId;
   const instructions=chatField(panel,'Instructions',c.instructions,'textarea'),memory=chatField(panel,'Mémoire persistante',c.memory,'textarea');
   panel.append(chatNode('h3','','Environnements autorisés'));const allowed=chatNode('div','chat-allowed');panel.append(allowed);
   const envs=await Promise.all([envApi('/api/environments').catch(()=>[]),envApi('/api/remote-environments').catch(()=>[])]);
   if(chat.panel!=='config')return;
   const permitted=new Set(c.environmentIds||[]);for(const item of envs.flat().filter(e=>e.state!=='unconfigured')){const label=chatNode('label'),check=chatNode('input');check.type='checkbox';check.value=item.id;check.checked=permitted.has(item.id);label.append(check,document.createTextNode(item.name));allowed.append(label);}
-  const save=chatButton('Enregistrer les réglages',async()=>{try{await editChat(chat.id,{name:name.value,project:project.value,model:model.value.trim(),effort:effort.value,instructions:instructions.value,memory:memory.value,environmentIds:[...allowed.querySelectorAll('input:checked')].map(x=>x.value)});chatFeedback(chat,'Réglages enregistrés.');}catch(e){chatFeedback(chat,e.message);}},'button');
+  const save=chatButton('Enregistrer les réglages',async()=>{try{await editChat(chat.id,{name:name.value,project:project.value,...(c.accountId?{model:model.value.trim(),effort:effort.value}:{}),instructions:instructions.value,memory:memory.value,environmentIds:[...allowed.querySelectorAll('input:checked')].map(x=>x.value)});chatFeedback(chat,'Réglages enregistrés.');}catch(e){chatFeedback(chat,e.message);}},'button');
   panel.append(save,chatButton('Terminal du dossier',()=>openChatTerminal(chat)),managerAction('Exporter la conversation',()=>chatExport(chat.record)),managerAction('Nouveau contexte · réglages et mémoire seulement',()=>makeBranch(chat,0)),managerAction('Résumer la conversation',()=>{chat.r('prompt').value='Résume notre conversation, les décisions, tâches en cours et informations utiles.';chat.r('prompt').focus();}),managerAction('Nouveau contexte (branche textuelle)',()=>makeBranch(chat,c.messages.length)));
   if(c.provider==='codex')panel.append(managerAction('Charger le catalogue Codex',async()=>{
     const models=await agentApi('/accounts/'+c.accountId+'/models');

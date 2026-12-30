@@ -132,7 +132,7 @@ test('Intégrations avancées : retour vers le CLI choisi avec le nouvel environ
       else body=accounts;
     }
     else if(path==='/api/agents/accounts/account1/remove'){
-      accounts.splice(0);body={ok:true,deletedConversations:2};
+      accounts.splice(0);body={ok:true,preservedConversations:2,deletedConversations:0};
     }
     else if(path==='/api/agents/conversations')body=[];
     else if(path.includes('/status'))body={installed:false,connected:false};
@@ -182,7 +182,7 @@ test('Intégrations avancées : retour vers le CLI choisi avec le nouvel environ
   const card=$('managedAccounts').children[0],button=card.children.at(-1).children.find(b=>b.textContent==='Supprimer');
   assert.ok(button);assert.ok(card.children.some(n=>n.textContent==='2 conversations'));
   await button.listeners.get('click')();
-  assert.match(confirmation,/Toutes les conversations de ce compte \(2\)/);
+  assert.match(confirmation,/Les conversations de ce compte \(2\)/);
   assert.equal(accounts.length,1);
   confirmDelete=true;await button.listeners.get('click')();
   assert.equal(accounts.length,0);
