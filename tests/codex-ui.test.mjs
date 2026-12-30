@@ -45,6 +45,9 @@ test('Interface Chromium : connexion Codex sans tunnel, copie du code, résultat
     await page.goto('http://127.0.0.1:'+server.address().port);
     await page.locator('#startButton').click();
     await page.locator('#startMenu [data-open=aiAccounts]').click();
+    assert.equal(await page.locator('#aiAccounts [data-ai-mode]').count(),0);
+    await page.locator('#aiAccounts [data-open=advancedIntegrations]').click();
+    assert.equal(await page.locator('#advancedIntegrations').isVisible(),true);
     await page.locator('[data-ai-mode=codex]').click();
     await page.locator('#codexNewEnvironment').click();
     await page.locator('#envName').fill('Créé depuis Codex');

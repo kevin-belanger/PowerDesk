@@ -77,6 +77,8 @@ test('interface, API système et persistance après redémarrage', async () => {
     const css=await request(base+'/assets/desktop.css');
     assert.match(css.headers.get('content-type'),/^text\/css/);
     assert.match(desktop,/id="aiAccounts"/);
+    assert.match(desktop,/id="advancedIntegrations"/);
+    assert.doesNotMatch(desktop,/id="managedPlacement"/);
     assert.equal((await request(base+'/assets/ai.js')).status,200);
     assert.equal((await request(base+'/assets/codex.js')).status,200);
     assert.match(desktop,/id="aiCodex"/);

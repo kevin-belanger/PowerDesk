@@ -37,33 +37,24 @@ async function loadManagedAccounts(){
       box.append(actions);list.append(box);
     }
     if(accounts.some(a=>a.state==='preparing')){
-      managedRefreshTimer=setTimeout(()=>{if(!$('aiAccounts').hidden&&aiMode==='managed')loadManagedAccounts();},2000);
+      managedRefreshTimer=setTimeout(()=>{if(!$('aiAccounts').hidden)loadManagedAccounts();},2000);
     }
   }catch(e){managedMessage(e.message);}
   finally{managedBusy=false;}
 }
-function updateManagedPlacement(){
-  const dedicated=$('managedPlacement').value==='dedicated';
-  $('managedNameField').hidden=!dedicated;$('managedName').disabled=!dedicated;$('managedName').required=dedicated;
-  $('managedCreateSubmit').textContent=dedicated?'Créer le compte et installer':'Choisir un environnement';
-  $('managedPlacementHelp').textContent=dedicated?'Un conteneur est créé automatiquement et réservé au compte IA.':'Installe ou connecte le CLI dans une machine Linux de ton choix. Les conversations PowerPilot utilisent uniquement les comptes dédiés.';
-}
-$('managedPlacement').addEventListener('change',updateManagedPlacement);
+$('aiRefresh').addEventListener('click',loadManagedAccounts);
 $('managedNew').addEventListener('click',()=>{
-  $('managedCreateStatus').textContent='';updateManagedPlacement();openApp('accountCreate');
+  $('managedCreateStatus').textContent='';openApp('accountCreate');
 });
 $('managedCreateCancel').addEventListener('click',()=>closeApp('accountCreate'));
 $('managedCreate').addEventListener('submit',async e=>{
   e.preventDefault();if(managedCreateBusy)return;
   const provider=$('managedProvider').value;
-  if($('managedPlacement').value==='environment'){
-    closeApp('accountCreate',{completed:true});openApp('aiAccounts');await setAiMode(provider);return;
-  }
   managedCreateBusy=true;const btn=$('managedCreateSubmit');btn.disabled=true;
   $('managedCreateStatus').textContent='Création du compte…';
   try{
     await agentApi('/accounts',{name:$('managedName').value,provider});$('managedName').value='';
-    closeApp('accountCreate',{completed:true});openApp('aiAccounts');await setAiMode('managed');
+    closeApp('accountCreate',{completed:true});openApp('aiAccounts');await loadManagedAccounts();
     managedMessage('Installation lancée en arrière-plan.');
     if(!$('agentSetup').hidden)loadAgentChoices();
   }catch(e){$('managedCreateStatus').textContent=e.message;}finally{managedCreateBusy=false;btn.disabled=false;}
@@ -188,7 +179,7 @@ async function loadAgentChoices(){
     $('agentSetupStatus').textContent=!accounts.length?'Crée et connecte d’abord un compte dédié dans Comptes IA.':'Les accès MCP sont facultatifs.';
   }catch(e){if(request===agentChoicesGeneration)$('agentSetupStatus').textContent=e.message;}
 }
-$('agentOpenAccounts').addEventListener('click',()=>{openApp('aiAccounts');setAiMode('managed');});
+$('agentOpenAccounts').addEventListener('click',()=>openApp('aiAccounts'));
 $('agentNewEnvironment').addEventListener('click',()=>beginEnvironmentCreation({origin:'agentSetup',context:'Le nouvel environnement sera disponible dans les accès de la conversation.',onCreated:()=>loadAgentChoices()}));
 $('agentReloadChoices').addEventListener('click',loadAgentChoices);
 $('agentCancelCreate').addEventListener('click',()=>closeApp('agentSetup'));

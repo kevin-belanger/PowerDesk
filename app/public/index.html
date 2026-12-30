@@ -192,16 +192,24 @@
   <section class="window" id="aiAccounts" hidden data-width="1000" data-height="700" data-icon="✳" aria-label="Comptes IA">
     <div class="titlebar"><div class="window-title"><span>✳</span>Comptes IA</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
     <div class="content">
-      <div class="hero"><div><h1>Comptes IA</h1><p>Gère les abonnements et les connexions des moteurs IA</p></div><button class="button secondary" id="aiRefresh">Actualiser</button></div>
-      <div class="env-modes" aria-label="Fournisseur"><button class="selected" data-ai-mode="managed" aria-pressed="true">Dédiés aux agents</button><button data-ai-mode="codex" aria-pressed="false">Codex sur Linux</button><button data-ai-mode="claude" aria-pressed="false">Claude sur Linux</button><button data-ai-mode="openai" aria-pressed="false">OAuth direct</button></div>
-      <div class="env-panel" id="aiManaged">
-        <div class="section"><div><h2>Comptes dédiés</h2><p class="small-copy">Un conteneur est créé automatiquement par compte. Ces comptes alimentent l’application Agents.</p></div><button type="button" class="button" id="managedNew">+ Ajouter un compte</button></div>
+      <div class="hero"><div><h1>Comptes IA</h1><p>Abonnements utilisés par les conversations de PowerPilot AI.</p></div><button class="button" id="managedNew">+ Ajouter un compte</button></div>
+      <div class="app-toolbar"><button type="button" class="button secondary" id="aiRefresh">Actualiser</button><button type="button" class="button secondary" data-open="advancedIntegrations">Intégrations avancées</button></div>
+      <div id="aiManaged">
         <div id="managedAccounts"></div>
 
         <div class="ai-account" id="managedLogin" hidden><strong>Autorisation ChatGPT</strong><p>Entre le code sur le site officiel.</p><div class="codex-code" id="managedCode"></div><div class="ai-actions"><a class="button" id="managedLink" target="_blank" rel="noopener noreferrer">Continuer avec ChatGPT ↗</a><button class="button secondary" id="managedCopy">Copier</button><button class="button secondary" id="managedCancel">Annuler</button></div></div>
         <p class="ai-status" id="managedStatus" role="status"></p>
       </div>
-      <div class="env-panel" id="aiCodex" hidden>
+    </div>
+  </section>
+  <section class="window" id="advancedIntegrations" hidden data-width="1000" data-height="700" data-icon="⌘" aria-label="Intégrations avancées">
+    <div class="titlebar"><div class="window-title"><span>⌘</span>Intégrations avancées</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
+    <div class="content">
+      <div class="hero"><div><h1>Intégrations avancées</h1><p>Clients IA sur Linux et connexion directe expérimentale.</p></div><button class="button secondary" id="advancedRefresh">Actualiser</button></div>
+      <p class="small-copy">Ces intégrations ne sont pas utilisées par l’application Agents. Pour créer une conversation gérée, utilise un compte IA dédié.</p>
+      <div class="app-toolbar"><button type="button" class="button secondary" data-open="aiAccounts">Comptes IA des agents</button></div>
+      <div class="env-modes" aria-label="Type d’intégration"><button class="selected" data-ai-mode="codex" aria-pressed="true">Codex sur Linux</button><button data-ai-mode="claude" aria-pressed="false">Claude Code sur Linux</button><button data-ai-mode="openai" aria-pressed="false">ChatGPT · OAuth direct</button></div>
+      <div class="env-panel" id="aiCodex">
         <h2>ChatGPT avec Codex</h2><p style="font-size:12px;margin:8px 0">Connecte ton abonnement par code temporaire, directement depuis PowerPilot AI. Aucun tunnel SSH supplémentaire. Codex conserve la connexion dans le compte Linux sélectionné.</p>
         <div class="target-picker"><label>Environnement<select id="codexTarget"></select></label><button type="button" id="codexNewEnvironment" class="button">+ Nouvel environnement</button></div>
         <div class="ai-account" id="codexAccount"><p>Choisis un environnement existant ou crée-en un.</p></div>
@@ -237,14 +245,14 @@
       </div>
     </div>
   </section>
-  <section class="window" id="accountCreate" hidden data-width="740" data-height="530" data-icon="✳" aria-label="Nouveau compte IA">
+  <section class="window" id="accountCreate" hidden data-width="660" data-height="420" data-icon="✳" aria-label="Nouveau compte IA">
     <div class="titlebar"><div class="window-title"><span>✳</span>Nouveau compte IA</div><div class="controls"><button type="button" data-action="min" aria-label="Réduire" title="Réduire">−</button><button type="button" data-action="max" aria-label="Agrandir" title="Agrandir">□</button><button type="button" data-action="close" aria-label="Fermer" title="Fermer">×</button></div></div>
     <div class="content">
-      <div class="hero"><div><h1>Nouveau compte IA</h1><p>Choisis où installer le moteur et connecter ton abonnement.</p></div></div>
+      <div class="hero"><div><h1>Nouveau compte IA</h1><p>Connecte un abonnement pour tes agents.</p></div></div>
               <form id="managedCreate" class="ai-form">
-          <label id="managedNameField">Nom du compte<input id="managedName" required maxlength="80" placeholder="Mon compte ChatGPT"></label>
+          <label>Nom du compte<input id="managedName" required maxlength="80" placeholder="Mon compte ChatGPT"></label>
           <label>Fournisseur<select id="managedProvider"><option value="codex">ChatGPT · Codex</option><option value="claude">Claude Code</option></select></label>
-          <label>Installation<select id="managedPlacement"><option value="dedicated">Conteneur dédié automatique (Agents)</option><option value="environment">Environnement Linux existant ou nouveau</option></select></label><p id="managedPlacementHelp" class="small-copy">Un conteneur est créé automatiquement et réservé au compte IA.</p>
+          <p class="small-copy">Un conteneur est créé automatiquement pour ce compte et réutilisé par ses conversations.</p>
           <div class="ai-actions"><button class="button" type="submit" id="managedCreateSubmit">Créer le compte et installer</button><button class="button secondary" type="button" id="managedCreateCancel">Annuler</button></div>
         </form>
       <p id="managedCreateStatus" class="ai-status" role="status"></p>
@@ -294,7 +302,8 @@
     </div>
     <div class="start-group"><h2>Infrastructure</h2>
       <button data-open="environments" data-search="environnements docker linux conteneurs serveurs ssh"><span class="start-icon">▣</span><span><strong>Environnements</strong><small>Machines locales et distantes</small></span></button>
-      <button data-open="aiAccounts" data-search="comptes ia codex claude chatgpt abonnements"><span class="start-icon">✳</span><span><strong>Comptes IA</strong><small>Abonnements et connexions</small></span></button>
+      <button data-open="aiAccounts" data-search="comptes ia codex claude chatgpt abonnements"><span class="start-icon">✳</span><span><strong>Comptes IA</strong><small>Abonnements des agents</small></span></button>
+      <button data-open="advancedIntegrations" data-search="intégrations avancées clients cli linux codex claude oauth direct"><span class="start-icon">⌘</span><span><strong>Intégrations avancées</strong><small>Clients Linux et OAuth direct</small></span></button>
       <button data-open="sshKeys" data-search="clés ssh trousseau certificat cle"><span class="start-icon">⚿</span><span><strong>Clés SSH</strong><small>Générer, importer, exporter</small></span></button>
     </div>
     <div class="start-group"><h2>Paramètres système</h2>

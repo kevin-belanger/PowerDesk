@@ -15,12 +15,13 @@ Le bureau conserve quatre raccourcis de travail : Agents, Terminal, Fichiers par
 | Environnements | Recherche et liste des environnements, création Docker ou connexion SSH dans une fenêtre distincte, consultation de l'état, démarrage, arrêt, redémarrage, renommage, suppression ou retrait, terminal, configuration de la machine hôte. |
 | Montages partagés | Chemin partagé local, statut du bind mount et du lien hôte, configuration SFTP, installation SSHFS, montage et démontage distants ; accessible depuis Environnements et Fichiers partagés. |
 | Clés SSH | Trousseau indépendant : génération, importation, renommage, copie et export public, export privé et suppression ; accessible également depuis les formulaires SSH. |
-| Comptes IA | Comptes dédiés aux agents, connexions Codex et Claude Code dans un environnement Linux, OAuth direct, installation et authentification, vérification de connexion et tests disponibles selon le mode. |
+| Comptes IA | Comptes exclusivement dédiés aux agents : création du conteneur dédié, installation, authentification, vérification et accès au terminal. |
+| Intégrations avancées | Installation et connexion des clients Codex et Claude Code dans les environnements Linux, OAuth direct expérimental (modèles et tests). |
 | Paramètres | État du système, ressources, informations sur PowerPilot AI, version et gestion des mises à jour ; raccourci de mise à jour dans Démarrer. |
 
 Les fenêtres s'ouvrent centrées et plus grandes, restent redimensionnables et se maximisent par double-clic sur leur barre de titre. La barre des tâches affiche les fenêtres ouvertes : cliquer sur la fenêtre active la réduit, puis cliquer de nouveau la restaure. Fermer une fenêtre ne revient pas à la réduire. En particulier, fermer le Terminal ferme ses sessions.
 
-Dans **Comptes IA → Nouveau compte**, choisis le fournisseur et le mode d'intégration. Le mode dédié crée automatiquement un conteneur réservé aux conversations gérées. Le mode Linux permet de choisir un environnement existant ou d'en créer un sans quitter le parcours : après la création, le nouvel environnement est sélectionné automatiquement. Les connexions natives dans un environnement Linux ne deviennent pas des comptes dédiés aux Agents.
+Dans **Comptes IA → Ajouter un compte**, choisis le fournisseur et le nom du compte. Un conteneur réservé aux conversations gérées est créé automatiquement. Dans **Intégrations avancées** (accessible depuis Démarrer ou Comptes IA), les modes Linux permettent de choisir un environnement existant ou d'en créer un sans quitter le parcours : le nouvel environnement est sélectionné automatiquement. Les connexions Linux et OAuth direct ne sont pas utilisées par les Agents.
 
 Dans le terminal, sélectionne du texte puis appuie sur **Entrée** pour le copier sans envoyer de retour à la ligne au shell. Sans sélection, Entrée conserve son comportement habituel.
 
@@ -157,11 +158,11 @@ Le service SFTP, les données et les montages distants sont indépendants du ser
 
 ### Comptes dédiés (recommandé)
 
-1. Ouvre **Comptes IA → Dédiés aux agents** et crée un compte Codex ou Claude Code. Le téléchargement de l’image Linux et l’installation officielle se font en arrière-plan.
+1. Ouvre **Comptes IA → Ajouter un compte** et crée un compte Codex ou Claude Code. Le téléchargement de l’image Linux et l’installation officielle se font en arrière-plan.
 2. Pour Codex, clique sur **Connecter** et saisis le code temporaire sur le site officiel (la connexion par code doit être activée dans les paramètres ChatGPT). Pour Claude Code, termine `claude auth login` dans le terminal ouvert par PowerPilot.
 3. Clique sur **Vérifier la connexion**. Le moteur doit être connecté à un abonnement ChatGPT ou Claude ; les conversations gérées ne sélectionnent pas de fournisseur API payant séparément.
 
-Un conteneur Docker interne et un volume nommé sont créés par compte. Le CLI s’exécute sous l’utilisateur non-root `node`. Le volume `powerpilot-ai-account-<id>-home` conserve les identifiants natifs, les sessions et les fichiers de travail, indépendamment des mises à jour Compose. Les comptes ne figurent pas dans les environnements ordinaires et ne reçoivent pas le socket Docker ni le coffre SSH. Les fichiers de `/shared` restent accessibles selon les permissions Linux (UID 1000 pour le compte dédié). Les anciens modes de connexion restent disponibles dans les autres onglets, mais ils ne sont pas utilisés par les nouvelles conversations.
+Un conteneur Docker interne et un volume nommé sont créés par compte. Le CLI s’exécute sous l’utilisateur non-root `node`. Le volume `powerpilot-ai-account-<id>-home` conserve les identifiants natifs, les sessions et les fichiers de travail, indépendamment des mises à jour Compose. Les comptes ne figurent pas dans les environnements ordinaires et ne reçoivent pas le socket Docker ni le coffre SSH. Les fichiers de `/shared` restent accessibles selon les permissions Linux (UID 1000 pour le compte dédié). Les autres modes de connexion restent disponibles dans Intégrations avancées, mais ils ne sont pas utilisés par les nouvelles conversations.
 
 ### Conversations
 
@@ -176,14 +177,14 @@ Le serveur MCP commun est relié aux deux CLI via un pont stdio. Il expose `list
 
 Cette première version fournit les conversations interactives, sans planification autonome, profils d’agents réutilisables ni gestion complète de suppression des comptes et des sessions. Les historiques ChatGPT et Claude Web ne sont pas importés.
 
-### Connexions historiques
+### Intégrations avancées
 
 ### ChatGPT · Codex (ancien mode, sans tunnel)
 
 Le mode historique Codex par environnement utilise le [serveur officiel Codex](https://learn.chatgpt.com/docs/app-server), en JSONL sur l’entrée et la sortie standard d’une commande Docker ou SSH. Aucun port réseau supplémentaire n’est ouvert et PowerPilot AI ne lit pas les jetons enregistrés par Codex.
 
 1. Dans **ChatGPT → Paramètres → Sécurité**, active la connexion par code (device code). Pour un espace de travail administré, cette option peut dépendre de l’administrateur.
-2. Ouvre **Comptes IA → Codex sur Linux**. Choisis un conteneur démarré, la machine hôte configurée ou un environnement distant.
+2. Ouvre **Intégrations avancées → Codex sur Linux**. Choisis un conteneur démarré, la machine hôte configurée ou un environnement distant.
 3. Si Codex est absent, clique sur **Installer Codex**. L’installateur officiel est lancé dans le terminal de cet environnement. Après installation, reviens dans Comptes IA et actualise. Mets Codex à jour si sa version est trop ancienne pour le mode par code.
 4. Clique sur **Connecter ChatGPT**. PowerPilot affiche un code temporaire et un lien OpenAI. Ouvre ce lien, entre uniquement ton propre code et accepte la connexion. PowerPilot affiche automatiquement le résultat. Les tentatives peuvent être annulées ; elles expirent après dix minutes dans PowerPilot.
 5. **Vérifier la connexion et le quota** consulte les limites Codex via le serveur officiel, sans envoyer de demande de génération. **Déconnecter** utilise la déconnexion officielle Codex.
@@ -201,7 +202,7 @@ PowerPilot AI utilise le flux officiel [Sign in with ChatGPT pour outils open so
    ssh -N -L 1455:127.0.0.1:8085 utilisateur@IP_DU_VPS
    ```
 
-2. Dans **Comptes IA → OAuth direct**, choisis un nom, vérifie le port local et prépare la connexion.
+2. Dans **Intégrations avancées → ChatGPT · OAuth direct**, choisis un nom, vérifie le port local et prépare la connexion.
 3. Clique sur **Continuer avec ChatGPT**. Termine la connexion sur le site officiel. Le navigateur revient à l’adresse locale via le tunnel ; retourne dans PowerPilot AI.
 4. Charge les modèles, choisis-en un et clique sur **Tester (quota)**. La requête est envoyée seulement à ta demande. Tu peux gérer l’utilisation sur [ChatGPT](https://chatgpt.com/settings/usage).
 5. Tu peux renommer, reconnecter, déconnecter ou retirer les comptes. Si la révocation distante échoue, les jetons locaux sont quand même effacés ; vérifie les autorisations dans ChatGPT.
@@ -210,7 +211,7 @@ Les jetons sont conservés dans `data/ai/accounts.enc`, chiffrés avec AES-256-G
 
 ### Claude Code
 
-Dans **Comptes IA → Claude sur Linux**, choisis un environnement démarré ou une connexion SSH configurée. PowerPilot AI vérifie l’état d’authentification de la [CLI officielle Claude Code](https://code.claude.com/docs/en/cli-reference).
+Dans **Intégrations avancées → Claude Code sur Linux**, choisis un environnement démarré ou une connexion SSH configurée. PowerPilot AI vérifie l’état d’authentification de la [CLI officielle Claude Code](https://code.claude.com/docs/en/cli-reference).
 
 - **Installer dans le terminal** lance l’installateur officiel dans l’environnement choisi. Bash, curl, accès Internet et suffisamment de mémoire sont nécessaires.
 - **Connexion Claude Code** lance `claude auth login` dans son terminal. Suis la procédure proposée par Claude Code ; tous ses modes d’authentification restent accessibles.

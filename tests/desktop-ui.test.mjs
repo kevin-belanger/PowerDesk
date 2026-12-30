@@ -34,7 +34,7 @@ class Element{
 }
 const html=await readFile('app/public/index.html','utf8');
 const scripts={};
-for(const name of ['desktop','environments','ai','codex'])scripts[name]=await readFile('app/public/'+name+'.js','utf8');
+for(const name of ['desktop','environments','ai','codex','agents'])scripts[name]=await readFile('app/public/'+name+'.js','utf8');
 function nodesFromHtml(){
   const nodes=new Map();
   for(const id of html.matchAll(/\bid="([^"]+)"/g))nodes.set(id[1],new Element(id[1]));
@@ -48,7 +48,7 @@ test('Bureau 2.0 : lancement, fenêtres centrées, réduction, restauration, par
     const controls=['min','max','close'].map(action=>{const b=new Element();b.dataset.action=action;return b;});
     w.selectors={'[data-action]':controls,'[data-action=max]':[controls[1]],'.titlebar':[new Element()]};wins.push(w);
   }
-  assert.equal(wins.length,12);
+  assert.equal(wins.length,13);
   const desktop=$('desktop');desktop.clientWidth=1280;desktop.clientHeight=794;
   const top=new Element();top.style.height='54px';desktop.selectors={'.top':[top]};
   const settings=['system','updates','about'].map(id=>{const b=new Element();b.dataset.settings=id;return b;});
@@ -63,7 +63,7 @@ test('Bureau 2.0 : lancement, fenêtres centrées, réduction, restauration, par
   const opened=[],window=new Element();let terminalClosed=0;
   const ctx=vm.createContext({document:doc,window,requestAnimationFrame:fn=>fn(),
     loadEnvironments:()=>opened.push('environments'),loadSshKeys:()=>opened.push('sshKeys'),loadNote:()=>opened.push('note'),
-    loadShared:()=>opened.push('shared'),loadAiAccounts:()=>opened.push('aiAccounts'),loadAgentConversations:()=>opened.push('agents'),
+    loadShared:()=>opened.push('shared'),loadManagedAccounts:()=>opened.push('aiAccounts'),loadAdvancedIntegrations:()=>opened.push('advancedIntegrations'),loadAgentConversations:()=>opened.push('agents'),
     loadSharedMounts:()=>opened.push('mounts'),loadAgentChoices:()=>opened.push('agentSetup'),
     refreshUpdate:()=>opened.push('updates'),refresh:()=>opened.push('system'),
     resizeTerminal(){},currentSession:()=>null,sessions:new Map(),closeTerminal:()=>terminalClosed++,
@@ -92,50 +92,58 @@ test('Bureau 2.0 : lancement, fenêtres centrées, réduction, restauration, par
   assert.equal(groups[0].hidden,true);assert.equal(groups[1].hidden,false);assert.equal(groups[2].hidden,true);
   doc.listeners.get('click')({target:groups[1].selectors['[data-open]'][0]});
   assert.equal(start.hidden,true);assert.equal(run('active'),'sshKeys');
+  run("openApp('aiAccounts');openApp('advancedIntegrations')");
+  assert.ok(opened.includes('aiAccounts'));assert.ok(opened.includes('advancedIntegrations'));
+  assert.equal($('taskbar').children.filter(b=>['aiAccounts','advancedIntegrations'].includes(b.dataset.open)).length,2);
   desktop.clientWidth=390;desktop.clientHeight=694;window.listeners.get('resize')();
   assert.equal($('sshKeys').style.width,'374px');
 });
-test('Comptes IA : un même formulaire de création revient vers Codex et Claude avec le nouvel environnement sélectionné',async()=>{
+test('Intégrations avancées : retour vers le CLI choisi avec le nouvel environnement et création dédiée indépendante',async()=>{
   const {nodes,$}=nodesFromHtml();
   const local=[{id:'a'.repeat(64),name:'Ubuntu',image:'ubuntu:24.04',state:'running'}],remote=[];
   let seq=0;
-  const requests=[],opened=[],closed=[];
-  for(const id of ['environments','aiAccounts','environmentCreate'])$(id).hidden=true;
+  const requests=[],opened=[],closed=[],accounts=[];
+  for(const id of ['environments','aiAccounts','environmentCreate','advancedIntegrations','accountCreate','agentSetup'])$(id).hidden=true;
   const document=new Element();document.createElement=()=>new Element();
-  const modes=['managed','codex','claude','openai'].map(mode=>{const b=new Element();b.dataset.aiMode=mode;return b;});
+  const modes=['codex','claude','openai'].map(mode=>{const b=new Element();b.dataset.aiMode=mode;return b;});
   document.selectors={'[data-ai-mode]':modes};
   $('envMemory').value='1024';$('envCpus').value='1';$('envImage').value='ubuntu:24.04';
   const fetch=async(path,options)=>{
-    requests.push([path,options?.method]);
+    requests.push([path,options?.method,options?.body]);
     let body={};
     if(path==='/api/environments'){
       if(options?.method==='POST'){const input=JSON.parse(options.body);body={id:('bc'[seq++]).repeat(64),...input,state:'running'};local.push(body);}
       else body=local;
     }else if(path==='/api/remote-environments')body=remote;
+    else if(path==='/api/agents/accounts'){
+      if(options?.method==='POST'){body={id:'account1',...JSON.parse(options.body),state:'preparing'};accounts.push(body);}
+      else body=accounts;
+    }
     else if(path.includes('/status'))body={installed:false,connected:false};
     return {ok:true,status:200,json:async()=>body};
   };
   const ctx=vm.createContext({$,document,fetch,location:{protocol:'http:',hostname:'localhost',host:'localhost',port:''},
     window:new Element(),ResizeObserver:class{observe(){}},requestAnimationFrame:fn=>fn(),
     openApp:id=>{opened.push(id);$(id).hidden=false;},closeApp:id=>{closed.push(id);$(id).hidden=true;},
-    sshBusy:false,setSshMode(){},loadManagedAccounts(){},navigator:{clipboard:{writeText:async()=>{}}},
+    sshBusy:false,setSshMode(){},navigator:{clipboard:{writeText:async()=>{}}},
     prompt(){},confirm:()=>true,setTimeout:()=>0,clearTimeout(){},WebSocket:class{static OPEN=1;}
   });
-  for(const name of ['environments','ai','codex'])vm.runInContext(scripts[name],ctx);
-  await vm.runInContext("setAiMode('codex')",ctx);
+  for(const name of ['environments','ai','codex','agents'])vm.runInContext(scripts[name],ctx);
+  await vm.runInContext("setAdvancedMode('codex')",ctx);
   $('codexNewEnvironment').listeners.get('click')();
   assert.equal($('environmentCreate').hidden,false);
   $('envName').value='Depuis Codex';
   await $('envCreate').listeners.get('submit')({preventDefault(){}});
   assert.equal($('environmentCreate').hidden,true);assert.equal($('codexTarget').value,'b'.repeat(64));
-  assert.equal(vm.runInContext('aiMode',ctx),'codex');
-  await vm.runInContext("setAiMode('claude')",ctx);
+  assert.equal(vm.runInContext('advancedMode',ctx),'codex');
+  await vm.runInContext("setAdvancedMode('claude')",ctx);
   $('claudeNewEnvironment').listeners.get('click')();
   $('envName').value='Depuis Claude';
   await $('envCreate').listeners.get('submit')({preventDefault(){}});
   assert.equal($('environmentCreate').hidden,true);assert.equal($('claudeTarget').value,'c'.repeat(64));
-  assert.equal(vm.runInContext('aiMode',ctx),'claude');
+  assert.equal(vm.runInContext('advancedMode',ctx),'claude');
   assert.equal(closed.length,2);
+  assert.ok(opened.includes('advancedIntegrations'));assert.ok(!opened.includes('aiAccounts'));
   assert.equal(requests.filter(([path,method])=>path==='/api/environments'&&method==='POST').length,2);
   // Le même mécanisme est utilisé par le formulaire SSH, à partir de son objet retourné.
   $('claudeNewEnvironment').listeners.get('click')();
@@ -144,6 +152,15 @@ test('Comptes IA : un même formulaire de création revient vers Codex et Claude
   await vm.runInContext(`completeEnvironmentCreation(${JSON.stringify(ssh)})`,ctx);
   assert.equal($('claudeTarget').value,ssh.id);
   assert.equal(vm.runInContext('envCreation',ctx),null);
+  // Les comptes dédiés ne modifient pas l'onglet des intégrations avancées.
+  $('managedNew').listeners.get('click')();
+  $('managedName').value='Compte Claude';$('managedProvider').value='claude';
+  await $('managedCreate').listeners.get('submit')({preventDefault(){}});
+  assert.equal($('accountCreate').hidden,true);
+  assert.equal($('aiAccounts').hidden,false);
+  assert.equal(vm.runInContext('advancedMode',ctx),'claude');
+  assert.deepEqual(accounts,[{id:'account1',name:'Compte Claude',provider:'claude',state:'preparing'}]);
+  assert.equal(requests.filter(([path,method])=>path==='/api/agents/accounts'&&method==='POST').length,1);
 });
 test('HTML : identifiants uniques, formulaires séparés et ressources du bureau',async()=>{
   const unique=new Set();
@@ -156,4 +173,11 @@ test('HTML : identifiants uniques, formulaires séparés et ressources du bureau
   assert.match(html,/\/assets\/desktop\.css/);
   assert.equal((html.match(/class="shortcut"/g)||[]).length,4);
   assert.match(html,/data-open="sshKeys"/);
+  assert.match(html,/data-open="advancedIntegrations"/);
+  const managed=html.match(/<section class="window" id="aiAccounts"[^>]*>[\s\S]*?<\/section>/)[0];
+  const advanced=html.match(/<section class="window" id="advancedIntegrations"[^>]*>[\s\S]*?<\/section>/)[0];
+  assert.doesNotMatch(managed,/data-ai-mode=|id="aiCodex"|id="aiOpenai"|id="aiClaude"/);
+  assert.match(managed,/id="managedNew"/);
+  assert.equal((advanced.match(/data-ai-mode=/g)||[]).length,3);
+  assert.doesNotMatch(html,/id="managedPlacement"/);
 });

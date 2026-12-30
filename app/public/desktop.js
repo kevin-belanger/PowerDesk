@@ -72,7 +72,8 @@ function onAppShown(id){
   else if(id==='sshKeys')loadSshKeys();
   else if(id==='mounts')loadSharedMounts();
   else if(id==='shared')loadShared();
-  else if(id==='aiAccounts')loadAiAccounts();
+  else if(id==='aiAccounts')loadManagedAccounts();
+  else if(id==='advancedIntegrations')loadAdvancedIntegrations();
   else if(id==='agents')loadAgentConversations();
   else if(id==='agentSetup')loadAgentChoices();
   else if(id==='settings')selectSettings(settingsSection);

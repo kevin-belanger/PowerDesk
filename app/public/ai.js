@@ -1,4 +1,4 @@
-let aiMode='managed',aiAttempt=null,aiPoll=null,aiWorking=false,aiHostPort=8085,claudeItems=[],claudeGeneration=0;
+let advancedMode='codex',aiAttempt=null,aiPoll=null,aiWorking=false,aiHostPort=8085,claudeItems=[],claudeGeneration=0;
 const aiBase='/api/ai';
 async function aiApi(path,body){
   const r=await fetch(aiBase+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -146,21 +146,21 @@ async function inspectClaude(){
   }catch(e){if(generation===claudeGeneration){box.replaceChildren(el('p','',e.message));box.append(action('Terminal',()=>openTerminal(item)),action('Actualiser',inspectClaude));}}
 }
 $('claudeTarget').addEventListener('change',inspectClaude);
-function loadAiAccounts(preferredId){return aiMode==='managed'?loadManagedAccounts():aiMode==='openai'?loadOpenai():aiMode==='claude'?loadClaude(preferredId):loadCodex(preferredId);}
-function setAiMode(mode,preferredId){
-  aiMode=mode;
+function loadAdvancedIntegrations(preferredId){return advancedMode==='openai'?loadOpenai():advancedMode==='claude'?loadClaude(preferredId):loadCodex(preferredId);}
+function setAdvancedMode(mode,preferredId){
+  advancedMode=mode;
   document.querySelectorAll('[data-ai-mode]').forEach(b=>{const selected=b.dataset.aiMode===mode;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));});
-  $('aiManaged').hidden=mode!=='managed';$('aiOpenai').hidden=mode!=='openai';$('aiClaude').hidden=mode!=='claude';$('aiCodex').hidden=mode!=='codex';
-  return loadAiAccounts(preferredId);
+  $('aiOpenai').hidden=mode!=='openai';$('aiClaude').hidden=mode!=='claude';$('aiCodex').hidden=mode!=='codex';
+  return loadAdvancedIntegrations(preferredId);
 }
 function createEnvironmentForAi(provider){
   beginEnvironmentCreation({
-    origin:'aiAccounts',
+    origin:'advancedIntegrations',
     context:'L’environnement créé sera sélectionné dans la connexion '+(provider==='codex'?'Codex':'Claude Code')+'.',
-    onCreated:item=>setAiMode(provider,item.id)
+    onCreated:item=>setAdvancedMode(provider,item.id)
   });
 }
-$('aiRefresh').addEventListener('click',()=>loadAiAccounts());
-document.querySelectorAll('[data-ai-mode]').forEach(b=>b.addEventListener('click',()=>setAiMode(b.dataset.aiMode)));
+$('advancedRefresh').addEventListener('click',()=>loadAdvancedIntegrations());
+document.querySelectorAll('[data-ai-mode]').forEach(b=>b.addEventListener('click',()=>setAdvancedMode(b.dataset.aiMode)));
 $('claudeNewEnvironment').addEventListener('click',()=>createEnvironmentForAi('claude'));
 updateAiTunnel();
