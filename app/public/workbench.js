@@ -146,7 +146,7 @@ function renderWorkbenchContext(){
   const signature=JSON.stringify([view,p,tasks,runs,record?.accountId,record?.status,record?.effectiveResources]);if(signature===wb.contextSignature)return;wb.contextSignature=signature;
   const root=$('wbContext');root.replaceChildren();
   root.append(wbNode('h2','','Contexte'));
-  if(p){root.append(wbButton(p.name,()=>wbProjectNav(p.id),true));const links=wbNode('div','wb-context-links');for(const t of ['Ressources','Fichiers','Instructions','Tâches','Agents'])links.append(wbButton(t,()=>wbProjectNav(p.id,t)));root.append(links);}
+  if(p){root.append(wbButton(p.name,()=>wbProjectNav(p.id),true));const links=wbNode('div','wb-context-links');for(const t of ['Ressources','Fichiers','Instructions','Tâches','Agents'])links.append(wbButton(t==='Fichiers'?'Fichiers du projet':t,()=>wbProjectNav(p.id,t)));root.append(links);}
   else if(record?.kind!=='agent'&&record){root.append(wbNode('h3','','Conversation indépendante'),wbButton('Rattacher à un projet',()=>{const chat=chatWindows.get(record.id);if(chat&&chat.panel!=='config')toggleChatPanel(chat,'config');}));}
   else root.append(wbNode('p','wb-muted','Ressources et exécutions associées au travail en cours.'));
   if(record?.effectiveResources){const resources=record.effectiveResources;const links=wbNode('div','wb-context-links');links.append(wbButton(resources.environmentIds.length+' environnement(s)',()=>{const chat=chatWindows.get(record.id);if(chat&&chat.panel!=='environments')toggleChatPanel(chat,'environments');}),wbButton(resources.connectorGrants.length+' connecteur(s)',()=>{const chat=chatWindows.get(record.id);if(chat&&chat.panel!=='connectors')toggleChatPanel(chat,'connectors');}));root.append(links);}
@@ -269,11 +269,12 @@ async function wbFiles(root,p,path=wb.filePath){
   root.append(box);toolbar.append(wbButton('↑ Parent',()=>{wb.filePath=path.split('/').slice(0,-1).join('/');renderWorkbenchView();}),wbButton('Actualiser',()=>renderWorkbenchView()),wbButton('+ Dossier',async()=>{const name=prompt('Nom du dossier');if(name){await agentApi('/projects/'+p.id+'/file-action',{action:'mkdir',path:filePath(name)});renderWorkbenchView();}}));
   const input=wbNode('input');input.type='file';input.multiple=true;input.hidden=true;toolbar.append(wbButton('Téléverser',()=>input.click(),true),input);
   input.addEventListener('change',async()=>{try{for(const f of input.files){if(f.size>8*1024*1024)throw Error('Maximum 8 Mio par fichier.');const res=await fetch('/api/agents/projects/'+p.id+'/upload?path='+encodeURIComponent(filePath(f.name)),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:f});if(!res.ok)throw Error((await res.json()).error||'Échec du téléversement.');}renderWorkbenchView();}catch(e){wbStatus(e.message);}});
-  box.append(toolbar,wbNode('p','small-copy','/ '+path),wbNode('p','wb-muted','Chargement des fichiers…'));
+  const title=wbNode('h3','','Dossier du projet'),description=wbNode('p','small-copy','Espace commun aux conversations et agents : documentation, ressources et livrables partagés.');
+  box.append(title,description,toolbar,wbNode('p','small-copy','/ '+path),wbNode('p','wb-muted','Chargement des fichiers…'));
   try{
     const files=await agentApi('/projects/'+p.id+'/files?path='+encodeURIComponent(path));
     if(wb.view.type!=='project'||wb.view.id!==p.id||wb.projectTab!=='Fichiers'||request!==wb.fileGeneration)return;
-    box.replaceChildren(toolbar,wbNode('p','small-copy','/ '+path));
+    box.replaceChildren(title,description,toolbar,wbNode('p','small-copy','/ '+path));
     if(!files.length)box.append(wbEmpty('Dossier vide.'));
     for(const f of files.slice().sort((a,b)=>Number(b.type==='directory')-Number(a.type==='directory')||a.name.localeCompare(b.name))){
       const full=filePath(f.name),row=wbNode('div','wb-row'),info=wbNode('div','wb-row-info'),open=wbButton((f.type==='directory'?'▱ ':'▤ ')+f.name,async()=>{if(f.type==='directory'){wb.filePath=full;renderWorkbenchView();}else{
@@ -293,7 +294,7 @@ async function wbResources(root,p){
   toolbar.append(wbButton('+ Créer ou connecter un environnement',()=>beginEnvironmentCreation({origin:'workbench',context:'Nouvel environnement partagé par '+p.name,onCreated:async item=>{
     await attachCreatedResource(item,{projectId:p.id});wbProjectNav(p.id,'Ressources');
   }}),true),wbButton('Inventaire',()=>openApp('environments')),wbButton('Connecteurs',()=>openApp('connectors')),wbButton('Actualiser',async()=>{await refreshWorkbench({render:false});renderWorkbenchView();}));
-  section.append(wbNode('p','small-copy','Ces accès sont hérités par les conversations du projet. Les conversations peuvent avoir leurs propres accès ou exclusions. Retirer un accès ne supprime pas la ressource.'),toolbar);
+  section.append(wbNode('p','small-copy','Ces accès sont hérités par les conversations du projet. Les conversations peuvent avoir leurs propres accès ou exclusions. Retirer un accès ne supprime pas la ressource. Les environnements sont des espaces de travail distincts du dossier du projet.'),toolbar);
   const capacity=wbNode('div','resource-capacity');section.append(capacity);root.append(section);renderHostCapacity(capacity);
   try{
     const catalog=await resourceApi();

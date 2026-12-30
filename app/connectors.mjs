@@ -81,7 +81,7 @@ function publicRecord(c){
   return {id:c.id,name:c.name,kind:c.kind,config,readOnly:!!c.readOnly,connected:c.kind==='google'?!!c.token?.refresh_token:true,hasSecret:!!(bearer||password||clientSecret||token||c.kind==='rclone'),createdAt:c.createdAt};
 }
 const readGoogle=tool=>tool.readOnly||/^(?:list_|search_|get_|read_|export_|download_|batch_get_)/.test(tool.remoteName);
-export async function createConnectors(dataDir,{docker,hostDir,version='0.14.0',fetcher=fetch,runner=createConnectorRunner(docker,{hostDir,dataDir})}={}){
+export async function createConnectors(dataDir,{docker,hostDir,version='0.14.1',fetcher=fetch,runner=createConnectorRunner(docker,{hostDir,dataDir})}={}){
   const folder=resolve(dataDir,'connectors'),file=resolve(folder,'state.json');
   await mkdir(folder,{recursive:true,mode:0o700});
   // Interrupted helpers cannot resume; clear staged credentials/files after restart.

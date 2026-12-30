@@ -9,7 +9,7 @@ import {bounded,configOf,conversationConfig,summarizeActivity,nativeActivity,usa
 
 import {contextDocuments,promptWithContext,historyPage} from './agent-context.mjs';
 import {migrateWorkbench,newProject,linkProject,projectOf,editProject,projectView,taskRecord,taskOf,taskView,taskBlocked,isAgent,activeAgent,updateRunTask} from './agent-workbench.mjs';
-import {effectiveResources,resourceAssociations,resourceInstruction,unique} from './agent-resources.mjs';
+import {effectiveResources,resourceAssociations,resourceInstruction,workspaceGuide,unique} from './agent-resources.mjs';
 import {inspectLocalResources,inspectRemoteResources,checkCreationCapacity} from './host-resources.mjs';
 import {options as environmentOptions,images} from './environments.mjs';
 import {createApprovalQueue} from './connector-approvals.mjs';
@@ -30,7 +30,7 @@ const tools=[
 const scopeSchema={type:'string',enum:['conversation','project']};
 const purposeSchema={type:'string',minLength:1,maxLength:1000};
 const resourceTools=[
-  {name:'get_work_context',description:'Identité de la conversation, projet et instructions, dossier, accès effectifs et tâches du contexte.',inputSchema:{type:'object',properties:{}}},
+  {name:'get_work_context',description:'Identité de la conversation, projet, espaces de travail persistants, guide des ressources, accès effectifs et tâches du contexte.',inputSchema:{type:'object',properties:{}}},
   {name:'list_available_environments',description:'Découvre les environnements, même non autorisés, leurs usages, ressources, projets et conversations. Le catalogue ne donne aucun accès. '+resourceInstruction,inputSchema:{type:'object',properties:{}}},
   {name:'get_host_resources',description:'Capacités actuelles du serveur Docker local (hostId local, par défaut) ou d’une connexion SSH autorisée. Les limites des conteneurs ne sont pas des réservations.',inputSchema:{type:'object',properties:{hostId:{type:'string'}}}},
   {name:'request_environment_access',description:'Demande une autorisation explicite pour un environnement existant adapté au travail. '+resourceInstruction,inputSchema:{type:'object',properties:{environmentId:{type:'string'},purpose:purposeSchema,scope:scopeSchema},required:['environmentId','purpose']}},
@@ -275,7 +275,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
     });}catch(e){jobs.delete(id);throw e;}
     run(c,prompt,job,owner).catch(e=>console.error('Conversation IA : '+e.message));return {accepted:true};
   }
-  const agentPrompt=(t,note='')=>('Exécute cette tâche de manière autonome. Vérifie le résultat, enregistre les livrables dans le dossier du projet s’il existe, sinon dans ton dossier de travail. Termine par un compte rendu factuel, les tests ou vérifications et les limites. Si tu délègues, consulte l’état des agents et ne déclare pas leurs tâches terminées sans résultat.\n\nObjectif : '+t.title+'\n'+t.description+'\nLivrables : '+t.deliverables+(note?'\n\nConsigne de reprise : '+note:'')).slice(0,30000);
+  const agentPrompt=(t,note='')=>('Exécute cette tâche de manière autonome. Vérifie le résultat, enregistre les livrables dans l’espace de travail le plus adapté et indique leur emplacement pour faciliter la reprise ou le partage avec le projet. Termine par un compte rendu factuel, les tests ou vérifications et les limites. Si tu délègues, consulte l’état des agents et ne déclare pas leurs tâches terminées sans résultat.\n\nObjectif : '+t.title+'\n'+t.description+'\nLivrables : '+t.deliverables+(note?'\n\nConsigne de reprise : '+note:'')).slice(0,30000);
   function scopedTasks(c){return state.tasks.filter(t=>c.projectId?t.projectId===c.projectId:!t.projectId&&(t.sourceConversationId===c.id||t.id===c.taskId));}
   const api={
     resourceMetadata,
@@ -476,7 +476,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
       const {id,method,params}=message||{};
       const result=value=>({jsonrpc:'2.0',id,result:value});
       const error=(code,message)=>({jsonrpc:'2.0',id,error:{code,message}});
-      if(method==='initialize')return result({protocolVersion:params?.protocolVersion||'2024-11-05',capabilities:{tools:{}},instructions:resourceInstruction,serverInfo:{name:'powerpilot',version}});
+      if(method==='initialize')return result({protocolVersion:params?.protocolVersion||'2024-11-05',capabilities:{tools:{}},instructions:workspaceGuide+'\n\n'+resourceInstruction,serverInfo:{name:'powerpilot',version}});
       if(id===undefined)return null;
       if(method==='ping')return result({});
       if(method==='tools/list')return result({tools:[...tools,...resourceTools,...(connectors?[...connectorTools,...connectorResourceTools]:[]),...workTools.filter(t=>!t.name.includes('project_file')||conversation(permission.conversationId).projectId)]});
@@ -491,7 +491,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
         if(toolName==='get_work_context'){
           const p=projectContext(caller);
           return json({conversation:{id:caller.id,name:caller.name,kind:caller.kind||'conversation',instructions:caller.instructions||'',workspace:'/home/node/conversations/'+caller.id},project:p?{id:p.id,name:p.name,description:p.description,instructions:p.instructions,workspace:'/conversations/'+p.id}:null,
-            ...access(),environments:(await environmentCatalog()).environments.filter(e=>access().environmentIds.includes(e.id)),connectors:connectors?.available(access().connectorGrants)||[],tasks:visible.map(t=>taskView(state,t))});
+            workspaceGuide,sharedWorkspace:sharedPath?'/shared':null,...access(),environments:(await environmentCatalog()).environments.filter(e=>access().environmentIds.includes(e.id)),connectors:connectors?.available(access().connectorGrants)||[],tasks:visible.map(t=>taskView(state,t))});
         }
         if(toolName==='list_available_environments'){const catalog=await environmentCatalog();return json({...catalog,environments:catalog.environments.map(e=>({...e,authorized:access().environmentIds.includes(e.id)}))});}
         if(toolName==='get_host_resources')return json(await hostResources(args.hostId??'local',caller));

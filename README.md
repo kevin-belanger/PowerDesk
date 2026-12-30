@@ -26,6 +26,20 @@ Dans **Comptes IA → Ajouter un compte**, choisis le fournisseur et le nom du c
 
 Dans le terminal, sélectionne du texte puis appuie sur **Entrée** pour le copier sans envoyer de retour à la ligne au shell. Sans sélection, Entrée conserve son comportement habituel.
 
+## Espaces de travail et ressources (0.14.1)
+
+Les agents choisissent leurs espaces de travail selon la tâche ; aucune association n'impose un environnement principal.
+
+| Espace | Utilisation habituelle |
+| --- | --- |
+| Dossier de conversation | Dépôts Git, scripts, pièces jointes et fichiers de travail ; volume persistant indépendant du moteur. |
+| Dossier de projet | Documentation, ressources, décisions et livrables communs aux conversations et agents. |
+| Environnement Docker / SSH | Système de fichiers indépendant, développement, tests, services ou déploiement selon les accès autorisés. |
+| `/shared` | Échange de fichiers entre les environnements où il est monté. |
+| Connecteurs | Accès aux services et données externes. |
+
+Le shell natif fonctionne dans le conteneur du moteur ; les commandes MCP peuvent agir dans les environnements autorisés. Les dossiers du projet et de la conversation ne sont pas montés automatiquement dans les environnements de travail. Le connecteur Git clone par défaut dans le contexte de la conversation. L'agent peut y travailler, utiliser un environnement distinct ou les combiner. Le guide est disponible dans `AGENTS.md`, `CLAUDE.md` et le MCP (`get_work_context`), sans changement de droits ni de stockage.
+
 ## Ressources contextualisées (0.14.0)
 
 - **Environnements** : nom, utilité modifiable, état, limites CPU/RAM, projets et conversations associés. Les liens ouvrent le projet ou la discussion ; l'inventaire distingue une conversation active d'une commande MCP effectivement en cours. Les capacités du serveur sont visibles dans l'inventaire et le formulaire de création.

@@ -8,6 +8,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {spawnSync} from 'node:child_process';
 import {createAgents} from '../app/agents.mjs';
 import {workspaceScript} from '../app/agent-workspace.mjs';
+import {contextDocuments,promptWithContext} from '../app/agent-context.mjs';
+import {workspaceGuide} from '../app/agent-resources.mjs';
 
 const waitFor=async fn=>{for(let i=0;i<300;i++){const value=fn();if(value)return value;await delay(10);}throw Error('Timed out');};
 const nativeId='01234567-89ab-4def-8123-456789abcdef',allowed='a'.repeat(64),forbidden='b'.repeat(64);
@@ -49,7 +51,7 @@ test('Espace IA : migration du projet texte, instructions partagées, rattacheme
     const independent=await service.createConversation({accountId});assert.equal(independent.projectId,null);assert.equal(independent.autoTitle,true);
     await service.editConversation(independent.id,{projectId:project.id});assert.equal(service.getConversation(independent.id).projectId,project.id);
     await service.send(independent.id,{text:'Premier message'},'owner');await waitFor(()=>runs[0]);
-    assert.match(docs[0].value['AGENTS.md'],/Règles communes/);assert.match(docs[0].value['AGENTS.md'],new RegExp(project.id));
+    assert.match(docs[0].value['AGENTS.md'],/Règles communes/);assert.ok(docs[0].value['AGENTS.md'].includes(workspaceGuide));assert.equal(docs[0].value['AGENTS.md'],docs[0].value['CLAUDE.md']);assert.match(docs[0].value['AGENTS.md'],new RegExp(project.id));
     assert.ok(files.some(a=>a[0]===null&&a[1]===project.id&&a[2]==='list'));
     await assert.rejects(()=>service.editConversation(independent.id,{projectId:null}),{status:409});
     runs[0].success();await waitFor(()=>service.getConversation(independent.id).status==='sleeping');
@@ -149,10 +151,11 @@ test('Ressources contextualisées : héritage, exclusions, découverte, créatio
     await service.editConversation(peer.id,{excludedEnvironmentIds:[allowed],connectorGrants:[{id:connectorId,mode:'read'}]});
     assert.deepEqual(service.getConversation(peer.id).effectiveResources,{environmentIds:[],connectorGrants:[{id:connectorId,mode:'read'}]});
     await service.send(chat.id,{text:'Travail'},'owner');await waitFor(()=>runs.length===1);
-    const run=runs[0],call=async(name,args={})=>(await service.mcp('Bearer '+run.token,{id:1,method:'tools/call',params:{name,arguments:args}})).result;
+    const run=runs[0],initialized=await service.mcp('Bearer '+run.token,{id:1,method:'initialize',params:{}});assert.ok(initialized.result.instructions.includes(workspaceGuide));
+    const call=async(name,args={})=>(await service.mcp('Bearer '+run.token,{id:1,method:'tools/call',params:{name,arguments:args}})).result;
     const value=async(name,args)=>{const result=await call(name,args);assert.equal(result.isError,false,result.content[0].text);return JSON.parse(result.content[0].text);};
     const approval=async(action,fields={})=>{const pending=await waitFor(()=>service.getConversation(chat.id).approvals[0]);service.answerApproval(chat.id,{id:pending.id,action,content:fields});return pending;};
-    const context=await value('get_work_context');assert.equal(context.project.id,project.id);assert.equal(context.conversation.id,chat.id);assert.deepEqual(context.environmentIds,[allowed]);assert.deepEqual(context.connectors,[]);
+    const context=await value('get_work_context');assert.equal(context.project.id,project.id);assert.equal(context.conversation.id,chat.id);assert.equal(context.workspaceGuide,workspaceGuide);assert.equal(context.sharedWorkspace,null);assert.deepEqual(context.environmentIds,[allowed]);assert.deepEqual(context.connectors,[]);
     const catalog=await value('list_available_environments');assert.equal(catalog.environments.find(e=>e.id===allowed).authorized,true);const busy=catalog.environments.find(e=>e.id===forbidden);assert.equal(busy.authorized,false);assert.equal(busy.description,'Production indépendante');assert.equal(busy.conversations[0].id,other.id);assert.equal(busy.memory,2048);assert.equal(catalog.environments.find(e=>e.id===allowed).conversations[0].status,'running');
     assert.ok(!JSON.stringify(catalog).includes('secret-user'));assert.ok(!JSON.stringify(catalog).includes('secret-password'));
     assert.ok(!JSON.stringify(await value('list_available_connectors')).includes('secret-token'));
@@ -200,4 +203,16 @@ test('Ressources contextualisées : héritage, exclusions, découverte, créatio
     service.close();service=await createAgents(dir,options);
     assert.deepEqual(service.getProject(project.id).environmentIds,[allowed]);assert.equal(service.getConversation(peer.id).excludedEnvironmentIds[0],allowed);assert.equal((await service.resources()).environments.find(e=>e.id===forbidden).description,'Production indépendante');
   }finally{service?.close();await rm(dir,{recursive:true,force:true});}
+});
+
+test('Guide de travail souple : conversation indépendante, projet et session native',()=>{
+  const c={id:'conversation-id',name:'Exemple',messages:[],instructions:'Consigne personnalisée'};
+  const docs=contextDocuments(c,'/home/node/conversations/conversation-id');
+  assert.equal(docs['AGENTS.md'],docs['CLAUDE.md']);
+  assert.ok(docs['AGENTS.md'].includes(workspaceGuide));
+  for(const phrase of ['Choisis librement','changement de moteur','shell natif','pas montés automatiquement','espace d’échange global','Consigne personnalisée'])assert.ok(docs['AGENTS.md'].includes(phrase),phrase);
+  assert.ok(!docs['AGENTS.md'].includes('Dossier commun :'));
+  const project=contextDocuments({...c,projectContext:{id:'project-id',name:'Projet',instructions:'Instructions communes'}},'/home/node/conversations/conversation-id');
+  assert.ok(project['AGENTS.md'].includes('/conversations/project-id'));assert.ok(project['AGENTS.md'].includes('Instructions communes'));
+  assert.match(promptWithContext({...c,sessionId:'session'},'Bonjour'),/Choisis le lieu de travail adapté/);
 });
