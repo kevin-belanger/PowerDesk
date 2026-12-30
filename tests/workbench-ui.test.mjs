@@ -82,3 +82,16 @@ test('Interface unifiée : création rapide, projets repliables, messages non lu
   assert.ok(pane.children.some(row=>row.classList.contains('wb-row')));
   await $('wbContextToggle').click();assert.equal($('workbench').classList.contains('wb-context-hidden'),true);
 });
+
+
+test('Navigation à gauche, contexte à droite : grille et tiroirs mobiles',async()=>{
+  const css=await readFile('app/public/workbench.css','utf8');
+  assert.match(css,/\.wb-sidebar\{grid-column:1;grid-row:1/);
+  assert.match(css,/\.wb-context\{grid-column:3;grid-row:1/);
+  assert.match(css,/#workbench\.wb-sidebar-hidden\{grid-template-columns:0 minmax\(0,1fr\) 235px\}/);
+  assert.match(css,/#workbench\.wb-context-hidden\{grid-template-columns:285px minmax\(0,1fr\) 0\}/);
+  assert.match(css,/\.wb-sidebar\{left:0;right:auto\}\.wb-context\{right:0;left:auto\}/);
+  const toolbar=html.match(/<header class="wb-toolbar">[^]*?<\/header>/)[0];
+  assert.ok(toolbar.indexOf('wbSidebarToggle')<toolbar.indexOf('wbBreadcrumb'));
+  assert.ok(toolbar.indexOf('wbContextToggle')>toolbar.indexOf('wbBreadcrumb'));
+});

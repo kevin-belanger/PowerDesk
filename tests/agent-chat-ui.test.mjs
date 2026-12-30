@@ -68,7 +68,8 @@ test('Agents dans Chromium : navigation, ressources, brouillons, images, survol 
     await page.locator('#wbConversations button').filter({hasText:'Conversation 1'}).click();
     const one=page.locator('#chat-'+ids[0]);await one.locator('.chat-code').waitFor();
     assert.equal(await page.locator('#wbTabs').count(),0);assert.equal(await one.locator('[data-role=detach]').count(),0);
-    assert.ok((await page.locator('#wbSidebar').boundingBox()).x>(await page.locator('.wb-main').boundingBox()).x);
+    assert.ok((await page.locator('#wbSidebar').boundingBox()).x<(await page.locator('.wb-main').boundingBox()).x);
+    assert.ok((await page.locator('#wbContext').boundingBox()).x>(await page.locator('.wb-main').boundingBox()).x);
     const assistant=one.locator('.chat-message.assistant').first(),meta=assistant.locator('.chat-message-meta');
     await page.mouse.move(5,5);assert.equal(await meta.evaluate(n=>getComputedStyle(n).opacity),'0');
     const before=await assistant.boundingBox();await assistant.hover();await page.waitForFunction(()=>getComputedStyle(document.querySelector('.chat-message-meta')).opacity==='1');assert.deepEqual(await assistant.boundingBox(),before);

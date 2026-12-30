@@ -1,11 +1,11 @@
 /* PowerPilot: the workspace is the application surface; system windows float above it. */
 #desktop{background:#111c28}
-#workbench{position:absolute;inset:54px 0 0;display:grid;grid-template-columns:235px minmax(0,1fr) 285px;background:#101b27;overflow:hidden}
-#workbench.wb-sidebar-hidden{grid-template-columns:235px minmax(0,1fr) 0}
-#workbench.wb-context-hidden{grid-template-columns:0 minmax(0,1fr) 285px}
+#workbench{position:absolute;inset:54px 0 0;display:grid;grid-template-columns:285px minmax(0,1fr) 235px;background:#101b27;overflow:hidden}
+#workbench.wb-sidebar-hidden{grid-template-columns:0 minmax(0,1fr) 235px}
+#workbench.wb-context-hidden{grid-template-columns:285px minmax(0,1fr) 0}
 #workbench.wb-sidebar-hidden.wb-context-hidden{grid-template-columns:0 minmax(0,1fr) 0}
 .wb-sidebar,.wb-context{min-width:0;overflow:auto;scrollbar-width:thin;background:#142231;padding:15px 13px;display:flex;flex-direction:column;gap:12px;border-right:1px solid #2b3d4e}
-.wb-sidebar{grid-column:3;grid-row:1;border-right:0;border-left:1px solid #2b3d4e}.wb-context{grid-column:1;grid-row:1;border-left:0;border-right:1px solid #2b3d4e;padding:18px 15px;gap:13px}
+.wb-sidebar{grid-column:1;grid-row:1;border-left:0;border-right:1px solid #2b3d4e}.wb-context{grid-column:3;grid-row:1;border-right:0;border-left:1px solid #2b3d4e;padding:18px 15px;gap:13px}
 .wb-sidebar-hidden .wb-sidebar,.wb-context-hidden .wb-context{visibility:hidden;padding:0;border:0;overflow:hidden}
 .wb-side-top{display:flex;gap:7px;align-items:center}.wb-new{flex:1;justify-content:flex-start;font-size:13px;padding:10px 12px}
 .wb-icon{border:1px solid transparent;color:#a9c0d1;background:transparent;border-radius:6px;font-weight:600;min-width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;font-size:16px}
@@ -75,8 +75,8 @@
 .wb-embedded .chat-panel{width:min(365px,53%)}
 .wb-file-preview{background:#0e1925;border:1px solid #344b5d;padding:10px;border-radius:7px}
 .wb-file-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;font-size:12px;line-height:1.4}
-@media(max-width:1150px){#workbench{grid-template-columns:215px minmax(0,1fr) 260px}#workbench.wb-context-hidden{grid-template-columns:0 minmax(0,1fr) 260px}#workbench.wb-sidebar-hidden{grid-template-columns:215px minmax(0,1fr) 0}}
-@media(max-width:760px){#workbench,#workbench.wb-context-hidden,#workbench.wb-sidebar-hidden,#workbench.wb-sidebar-hidden.wb-context-hidden{grid-template-columns:minmax(0,1fr)}.wb-sidebar,.wb-context{position:absolute;top:0;bottom:0;z-index:5;width:min(300px,84vw);box-shadow:0 10px 30px #0009}.wb-main{grid-column:1}.wb-sidebar{right:0;left:auto}.wb-context{left:0;right:auto}.wb-sidebar-hidden .wb-sidebar,.wb-context-hidden .wb-context{display:none}.wb-pane{padding:18px 13px}.wb-row{align-items:flex-start;flex-direction:column;gap:7px}.wb-row .wb-actions{justify-content:flex-start}.wb-toolbar{gap:4px}.wb-toolbar .wb-icon{min-width:28px}.wb-embedded .chat-panel{width:min(100%,340px)}}
+@media(max-width:1150px){#workbench{grid-template-columns:260px minmax(0,1fr) 215px}#workbench.wb-context-hidden{grid-template-columns:260px minmax(0,1fr) 0}#workbench.wb-sidebar-hidden{grid-template-columns:0 minmax(0,1fr) 215px}}
+@media(max-width:760px){#workbench,#workbench.wb-context-hidden,#workbench.wb-sidebar-hidden,#workbench.wb-sidebar-hidden.wb-context-hidden{grid-template-columns:minmax(0,1fr)}.wb-sidebar,.wb-context{position:absolute;top:0;bottom:0;z-index:5;width:min(300px,84vw);box-shadow:0 10px 30px #0009}.wb-main{grid-column:1}.wb-sidebar{left:0;right:auto}.wb-context{right:0;left:auto}.wb-sidebar-hidden .wb-sidebar,.wb-context-hidden .wb-context{display:none}.wb-pane{padding:18px 13px}.wb-row{align-items:flex-start;flex-direction:column;gap:7px}.wb-row .wb-actions{justify-content:flex-start}.wb-toolbar{gap:4px}.wb-toolbar .wb-icon{min-width:28px}.wb-embedded .chat-panel{width:min(100%,340px)}}
 
 .wb-project-group{display:flex;flex-direction:column;min-width:0;gap:2px}
 .wb-project-head{display:flex;align-items:center;min-width:0;gap:2px}
