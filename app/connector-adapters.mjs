@@ -31,6 +31,7 @@ export function validateArguments(schema,args){
   for(const key of schema.required||[])if(!Object.hasOwn(args,key))throw fail(400,'Argument requis : '+key);
   for(const [key,value] of Object.entries(args)){
     const p=schema.properties?.[key];if(!p)throw fail(400,'Argument inconnu : '+key);
+    if(p.enum&&!p.enum.includes(value))throw fail(400,'Choix invalide : '+key);
     if(p.type==='string'&&(typeof value!=='string'||value.length>(p.maxLength||1000)||value.includes('\0')))throw fail(400,'Argument invalide : '+key);
     if(p.type==='integer'&&(!Number.isInteger(value)||value<p.minimum||value>p.maximum))throw fail(400,'Argument invalide : '+key);
     if(p.type==='boolean'&&typeof value!=='boolean')throw fail(400,'Argument invalide : '+key);

@@ -262,11 +262,11 @@ Dans **Intégrations avancées → Claude Code sur Linux**, choisis un environne
 
 PowerPilot AI n’extrait pas et ne réutilise pas les jetons privés de Claude Code. Les fournisseurs API à facturation distincte restent hors de cette intégration.
 
-## Connecteurs (0.13.1)
+## Connecteurs (0.13.2)
 
 Dans **Démarrer → Connecteurs**, ajoute, modifie, teste et supprime tes connexions. **Outils** affiche le catalogue et les paramètres des opérations disponibles. Les identifiants sont enregistrés côté serveur dans `data/connectors/`, jamais dans les conteneurs des comptes IA. Ce répertoire est privé et contient des secrets : protège ses sauvegardes. Aucun port supplémentaire n’est exposé.
 
-Dans **Agents → Nouvelle conversation** ou **Réglages**, attribue chaque connecteur avec **Aucun accès**, **Lecture seule** ou **Lecture et écriture**. Par défaut, aucune connexion n’est autorisée. La lecture seule globale du connecteur prime sur l’autorisation de la conversation. Ces choix suivent la conversation lors d’un changement de moteur. Les outils PowerPilot `list_connectors`, `list_connector_tools` (pagination et recherche) et `call_connector_tool` donnent uniquement accès aux connecteurs autorisés. Les annotations lecture seule des serveurs externes sont utilisées pour filtrer les opérations ; les outils de classification inconnue sont masqués en lecture seule. Le journal indique le fournisseur, l’opération et son état, sans copier les arguments ni les résultats du connecteur. Pour les envois SMTP, suppressions Rclone et push Git, une confirmation locale est requise.
+Dans **Agents → Nouvelle conversation** ou **Réglages**, attribue chaque connecteur avec **Aucun accès**, **Lecture seule** ou **Lecture et écriture**. Par défaut, aucune connexion n’est autorisée. La lecture seule globale du connecteur prime sur l’autorisation de la conversation. Ces choix suivent la conversation lors d’un changement de moteur. Les outils PowerPilot `list_connectors`, `list_connector_tools` (pagination et recherche) et `call_connector_tool` donnent uniquement accès aux connecteurs autorisés. Les annotations lecture seule des serveurs externes sont utilisées pour filtrer les opérations ; les outils de classification inconnue sont masqués en lecture seule. Le journal indique le fournisseur, l’opération et son état, sans copier les arguments ni les résultats du connecteur. Pour les envois SMTP, suppressions Rclone, push Git et opérations d’écriture GitHub, une confirmation locale est requise.
 
 ### Google Workspace
 
@@ -289,6 +289,25 @@ PowerPilot appelle directement les [serveurs MCP officiels de Google](https://de
 ### Serveur MCP externe
 
 Ajoute l’URL **Streamable HTTP** (HTTPS de préférence), éventuellement un jeton Bearer fourni par le serveur. Le serveur doit être accessible depuis le contrôleur PowerPilot. Les serveurs HTTP avec sessions et réponses JSON/SSE sont pris en charge. Les transports stdio distants, SSE historique séparé, OAuth dynamique générique et certaines autres formes d’interaction ne sont pas inclus dans cette version. Configure uniquement des serveurs dont tu as confiance.
+
+### Compte GitHub (0.13.2)
+
+Le connecteur **GitHub (compte)** permet de connecter un seul jeton à plusieurs dépôts, sans recréer de connecteur. Il utilise l’API REST officielle GitHub pour les ressources et réutilise les helpers Git HTTPS pour les échanges de code.
+
+1. Crée un [jeton d’accès personnel GitHub](https://github.com/settings/tokens) avec les dépôts autorisés et les permissions nécessaires. Un jeton à permissions fines est préférable lorsque possible : Metadata pour la consultation, Contents pour les commits et releases, Issues et Pull requests pour leur gestion, et les droits de création/administration si tu veux créer ou modifier des dépôts. Certaines organisations exigent une approbation ou un SSO ; PowerPilot ne contourne pas ces restrictions.
+2. Dans **Connecteurs**, choisis **GitHub (compte)**, donne un nom au connecteur et colle le jeton. Clique sur **Tester** pour vérifier le compte, puis sur **Dépôts** pour consulter les dépôts accessibles par pages. Le nombre d’outils indique ce que PowerPilot expose, pas une vérification de chaque permission GitHub.
+3. Dans les réglages de la conversation ou de l’agent autonome, autorise ce connecteur en lecture ou en écriture. Le jeton reste dans le coffre côté serveur.
+
+Les 27 outils MCP couvrent :
+
+- Identité, organisations, liste paginée des dépôts, métadonnées et branches.
+- Création de dépôts personnels ou d'organisation (privés par défaut), modification de la description, branche par défaut et archivage.
+- Issues : consultation, création, modification, fermeture/réouverture et commentaires.
+- Pull requests : consultation, extraits du diff, création, modification et fusion avec vérification du SHA de tête pour éviter de fusionner un commit différent.
+- Releases : consultation, création avec tag, brouillons et publication/modification des brouillons.
+- Git : `remote_refs`, `clone`, `fetch`, `push` avec un argument `repository` au format `propriétaire/dépôt`. Le dossier local par défaut est `repositories/propriétaire--dépôt` (sauf noms longs) dans le contexte de chaque conversation. Les identifiants ne sont pas copiés dans Git ; les commits se font avec Git natif et le push via MCP. Fetch/push vérifient que l’URL origin du dossier correspond au dépôt demandé.
+
+En lecture seule, seuls les outils qui ne changent pas GitHub sont exposés (clone et fetch peuvent modifier des fichiers locaux). Toute écriture sur GitHub requiert une confirmation avant exécution, et les règles de GitHub restent applicables. L'intégration par compte ne couvre pas encore GitLab/Forgejo, la suppression de dépôts, les binaires de release ou les workflows Actions ; conserve le connecteur Git générique pour les autres hôtes.
 
 ### Git (0.13.1)
 

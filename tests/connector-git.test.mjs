@@ -76,6 +76,10 @@ test('Git HTTPS réel : authentification, clone, fetch, push confirmé et non de
     const approve=async request=>{assert.match(request.message,/feature/);return {action:'accept',content:{choice:'allow'}};};
     assert.equal((await run('push',{branch:'feature'},write,{approve})).ok,true);
     assert.equal((await git(bare,'show','feature:feature.txt')).stdout,'feature');
+    await git(checkout,'remote','set-url','origin','https://example.com/other.git');
+    await assert.rejects(()=>run('push',{branch:'feature'},write,{approve}),{status:422});
+    await git(checkout,'remote','set-url','origin',url);
+
     await git(seed,'checkout','main');await writeFile(join(seed,'README.md'),'remote\n');await git(seed,'commit','-am','remote');await git(seed,'push',bare,'main');
     assert.equal((await run('fetch')).ok,true);
     assert.equal((await git(checkout,'show','origin/main:README.md')).stdout,'remote\n');

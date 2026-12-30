@@ -198,7 +198,8 @@ const server = http.createServer(async (req, res) => {
       if(req.method==='POST'&&!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
       if(path==='/api/connectors'&&req.method==='GET')return json(res,200,connectors.list());
       if(path==='/api/connectors'&&req.method==='POST')return json(res,201,await connectors.create(await readJson(req)));
-      const action=/^\/api\/connectors\/([a-f0-9-]{36})\/(edit|remove|test|connect|disconnect|catalog)$/.exec(path);
+      const action=/^\/api\/connectors\/([a-f0-9-]{36})\/(edit|remove|test|connect|disconnect|catalog|repositories)$/.exec(path);
+      if(action&&action[2]==='repositories'&&req.method==='GET')return json(res,200,await connectors.repositories(action[1],Number(query.get('page')||1)));
       if(action&&action[2]==='catalog'&&req.method==='GET')return json(res,200,await connectors.catalog(action[1]));
       if(action&&req.method==='POST'&&action[2]!=='catalog'){
         const [,id,operation]=action,body=await readJson(req);

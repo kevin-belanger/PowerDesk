@@ -62,6 +62,8 @@ case "$action" in
         fi
         [ -d "$root/.git" ] && [ ! -L "$root/.git" ]
         [ "$(git_safe -C "$root" rev-parse --show-toplevel)" = "$root" ]
+        # Never publish to a different repository by accidentally selecting a local folder.
+        [ "$(git_safe -C "$root" remote get-url origin)" = "$url" ]
         case "$action" in
             local-fetch)
                 git_safe -C "$root" fetch --no-tags --no-recurse-submodules -- "$exchange/remote.git" '+refs/heads/*:refs/remotes/origin/*' 'refs/tags/*:refs/tags/*'

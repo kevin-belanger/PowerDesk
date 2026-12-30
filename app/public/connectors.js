@@ -1,5 +1,5 @@
 const connectorApi=(path='',body)=>envApi('/api/connectors'+path,body);
-const connectorKinds={google:'Google Workspace',mcp:'MCP HTTP',rclone:'Stockage Rclone',mail:'Courriel IMAP / SMTP',git:'Git'};
+const connectorKinds={google:'Google Workspace',mcp:'MCP HTTP',rclone:'Stockage Rclone',mail:'Courriel IMAP / SMTP',git:'Git (dépôt)',github:'GitHub (compte)'};
 const googleLabels={gmail:'Gmail',drive:'Google Drive',calendar:'Google Agenda',docs:'Google Docs',sheets:'Google Sheets',slides:'Google Slides',tasks:'Google Tasks',chat:'Google Chat'};
 const driveAccessLabels={read:'Lecture seule',limited:'Écriture limitée',full:'Accès complet'};
 const driveAccessHelp={
@@ -41,9 +41,10 @@ async function loadConnectors(){
         },!c.connected));
         if(c.connected)actions.append(connectorAction('Déconnecter',async()=>{if(confirm('Retirer les jetons Google de PowerPilot ?')){await connectorApi('/'+c.id+'/disconnect',{});await loadConnectors();connectorStatus('Compte déconnecté localement.');}}));
       }
+      if(c.kind==='github')actions.append(connectorAction('Dépôts',()=>showGithubRepositories(c,1)));
       actions.append(connectorAction('Tester',async()=>{
         connectorStatus('Vérification de « '+c.name+' »… La première opération Docker peut télécharger une image.');
-        const result=await connectorApi('/'+c.id+'/test',{});connectorStatus('Connexion vérifiée : '+result.tools+' outils disponibles.'+(c.kind==='git'&&result.result?.defaultBranch?' Branche par défaut : '+result.result.defaultBranch+'.':'')+(result.warnings?.length?' '+result.warnings.join(' ; '):''));
+        const result=await connectorApi('/'+c.id+'/test',{});connectorStatus('Connexion vérifiée : '+result.tools+' outils disponibles.'+(c.kind==='github'&&result.result?.login?' Compte : @'+result.result.login+'.':'')+(c.kind==='git'&&result.result?.defaultBranch?' Branche par défaut : '+result.result.defaultBranch+'.':'')+(result.warnings?.length?' '+result.warnings.join(' ; '):''));
       }),connectorAction('Outils',async()=>{
         connectorStatus('Découverte des outils…');const tools=await connectorApi('/'+c.id+'/catalog');
         const list=el('div','connector-catalog'),header=el('div','section');header.append(el('h2','','Outils · '+c.name),commandButton('Fermer',()=>list.remove()));list.append(header);
@@ -58,6 +59,26 @@ async function loadConnectors(){
       row.append(info,actions);list.append(row);
     }
   }catch(e){if(generation===connectorGeneration)connectorStatus(e.message);}
+}
+async function showGithubRepositories(c,page){
+  connectorStatus('Chargement des dépôts GitHub…');
+  const result=await connectorApi('/'+c.id+'/repositories?page='+page);
+  if(!$('connectorForm').hidden)return;
+  const box=el('div','connector-catalog'),header=el('div','section');
+  header.append(el('h2','','Dépôts · '+c.name),commandButton('Fermer',()=>box.remove()));box.append(header);
+  if(!result.items.length)box.append(el('p','small-copy','Aucun dépôt accessible avec ce jeton sur cette page.'));
+  for(const r of result.items){
+    const row=el('article','connector-card'),info=el('div','connector-info');
+    const name=el('a','',r.repository);name.href='https://github.com/'+String(r.repository).split('/').map(encodeURIComponent).join('/');name.target='_blank';name.rel='noopener noreferrer';
+    info.append(name,el('small','',[(r.private?'Privé':'Public'),r.archived?'Archivé':'',r.defaultBranch,r.permissions?.push?'Écriture':''].filter(Boolean).join(' · ')));
+    if(r.description)info.append(el('p','small-copy',r.description));row.append(info);box.append(row);
+  }
+  const paging=el('div','ai-actions');
+  if(page>1)paging.append(connectorAction('Précédent',()=>showGithubRepositories(c,page-1)));
+  paging.append(el('small','small-copy','Page '+page));
+  if(result.nextPage)paging.append(connectorAction('Suivant',()=>showGithubRepositories(c,result.nextPage)));
+  box.append(paging);$('connectorList').querySelector('.connector-catalog')?.remove();$('connectorList').append(box);
+  connectorStatus(result.items.length+' dépôt(s) sur cette page.');
 }
 function connectorField(root,key,label,{value='',type='text',required=false,placeholder='',options=null,max=1000}={}){
   const wrap=el('label','',label),input=el(options?'select':type==='textarea'?'textarea':'input');
@@ -94,6 +115,11 @@ function renderConnectorFields(){
     updateDriveEditor();
     root.append(el('p','small-copy','Les demandes d’approbation Google apparaissent dans le chat. Modifier les services, le client OAuth ou les permissions nécessite une reconnexion.'));
 
+  }else if(kind==='github'){
+    root.append(el('p','small-copy','Un compte GitHub pour tous les dépôts accessibles à ton jeton. Les agents peuvent consulter les dépôts, cloner, publier du code, et gérer les issues, pull requests et releases sans créer un connecteur par dépôt.'));
+    const link=el('a','button secondary','Créer un jeton GitHub');link.href='https://github.com/settings/tokens';link.target='_blank';link.rel='noopener noreferrer';root.append(link);
+    connectorField(root,'token','Jeton d’accès personnel GitHub',{type:'password',required:!connectorEditing,placeholder:connectorEditing?'Laisser vide pour conserver':'Jeton GitHub',max:8000});
+    root.append(el('p','small-copy','Choisis les dépôts et les permissions nécessaires dans GitHub. La lecture seule de PowerPilot bloque toutes les écritures ; les actions distantes en écriture nécessitent une confirmation.'));
   }else if(kind==='git'){
     root.append(el('p','small-copy','Connecte un dépôt Git HTTPS (GitHub, GitLab, Forgejo ou autre). Pour un dépôt privé, crée un jeton d’accès limité au dépôt et aux droits nécessaires. Le jeton reste dans PowerPilot, jamais dans les conteneurs IA.'));
     connectorField(root,'url','URL HTTPS du dépôt',{value:c.url||'',placeholder:'https://github.com/organisation/depot.git',required:true,max:2000});

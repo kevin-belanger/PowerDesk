@@ -94,6 +94,16 @@ test('interface, API système et persistance après redémarrage', async () => {
     const gitCatalog=await (await request(base+'/api/connectors/'+gitConnection.id+'/catalog')).json();
     assert.deepEqual(gitCatalog.map(t=>t.name),['remote_refs','clone','fetch','push']);
     assert.equal((await postConnector('/'+gitConnection.id+'/remove',{})).status,200);
+    const githubResponse=await postConnector('',{kind:'github',name:'GitHub account',token:'private-github-token'});
+    assert.equal(githubResponse.status,201);const githubConnection=await githubResponse.json();
+    assert.doesNotMatch(JSON.stringify(githubConnection),/private-github-token/);
+    const githubCatalog=await (await request(base+'/api/connectors/'+githubConnection.id+'/catalog')).json();
+    assert.equal(githubCatalog.length,27);
+    assert.ok(githubCatalog.some(t=>t.name==='create_repository')&&githubCatalog.some(t=>t.name==='clone'));
+    assert.equal((await fetch(base+'/api/connectors/'+githubConnection.id+'/repositories')).status,401);
+    assert.equal((await request(base+'/api/connectors/'+githubConnection.id+'/repositories?page=0')).status,400);
+    assert.equal((await postConnector('/'+githubConnection.id+'/remove',{})).status,200);
+
 
 
     assert.match(desktop,/id="advancedIntegrations"/);

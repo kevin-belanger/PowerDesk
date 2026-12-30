@@ -67,7 +67,8 @@ export async function gitAdapter(record,action,args,{runner,folder,workspaceId,s
       catch(e){if(signal?.aborted)throw e;throw fail(422,action==='clone'?'Clonage local impossible dans repositories/'+dir+'. Choisis un dossier inexistant et vérifie la branche.':'Fetch local impossible dans repositories/'+dir+'. Vérifie que le dépôt a été cloné et que les références locales sont compatibles.');}
       return {ok:true,directory:'repositories/'+dir,remote:url,...(branch?{branch}:{}),...(action==='fetch'?{note:'Refs origin mises à jour. Fusionne ou rebase localement si nécessaire.'}:{})};
     }
-    await local('local-bundle',branch);
+    try{await local('local-bundle',branch);}
+    catch(e){if(signal?.aborted)throw e;throw fail(422,'Impossible de préparer la branche locale '+branch+' dans repositories/'+dir+'. Vérifie le dépôt, son URL origin et l’existence du commit.');}
     try{await remote('remote-push',branch,remoteBranch);}
     catch(e){if(signal?.aborted)throw e;throw fail(422,'Push Git refusé ou en échec. Vérifie l’accès en écriture, les protections de branche et l’absence de divergence. Récupère et intègre les changements distants avant de réessayer.');}
     return {ok:true,directory:'repositories/'+dir,branch,remoteBranch,remote:url};

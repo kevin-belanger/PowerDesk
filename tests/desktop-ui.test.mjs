@@ -312,3 +312,38 @@ test('Connecteur Git : configuration HTTPS, jeton masqué, édition et test de l
   await $('connectorForm').listeners.get('submit')({preventDefault(){}});
   assert.equal(requests.find(x=>x.path.endsWith('/edit')).body.clearToken,true);
 });
+
+test('Connecteur de compte GitHub : création, vérification et exploration des dépôts',async()=>{
+  const {$}=nodesFromHtml(),doc=new Element();doc.createElement=()=>new Element();doc.createTextNode=t=>t;
+  $('connectorForm').hidden=true;
+  const rows=[],requests=[];
+  const ctx=vm.createContext({$,document:doc,location:{origin:'https://pilot.example'},confirm:()=>true,
+    el:(tag,cls,text)=>{const n=new Element('',cls||'');n.tag=tag;n.textContent=text||'';return n;},
+    commandButton:(label,fn)=>{const b=new Element();b.textContent=label;b.addEventListener('click',fn);return b;},
+    envApi:async(path,body)=>{
+      requests.push({path,body});
+      if(path==='/api/connectors'&&body){const c={id:'github1',kind:'github',name:body.name,config:{},hasSecret:true,connected:true};rows.push(c);return c;}
+      if(path.endsWith('/test'))return {ok:true,tools:27,result:{login:'pilot'}};
+      if(path.includes('/repositories?page='))return {items:[{repository:'pilot/repo',private:true,defaultBranch:'main',permissions:{push:true}}],nextPage:path.endsWith('=1')?2:null};
+      return rows;
+    }
+  });
+  vm.runInContext(scripts.connectors,ctx);
+  $('connectorNew').listeners.get('click')();$('connectorKind').value='github';$('connectorKind').listeners.get('change')();$('connectorName').value='Mon GitHub';
+  vm.runInContext("connectorInputs.token.value='github-token-test'",ctx);
+  assert.equal(vm.runInContext('connectorInputs.token.type',ctx),'password');
+  await $('connectorForm').listeners.get('submit')({preventDefault(){}});
+  assert.equal(requests.find(x=>x.body?.kind==='github').body.token,'github-token-test');
+  await vm.runInContext('loadConnectors()',ctx);
+  const card=$('connectorList').children[0],actions=card.children[1];
+  await actions.children.find(b=>b.textContent==='Tester').listeners.get('click')();
+  assert.match($('connectorStatus').textContent,/27 outils.*@pilot/);
+  await actions.children.find(b=>b.textContent==='Dépôts').listeners.get('click')();
+  const browser=$('connectorList').children.at(-1);
+  assert.equal(browser.children[1].children[0].children[0].href,'https://github.com/pilot/repo');
+  assert.match(browser.children[1].children[0].children[1].textContent,/Privé.*main.*Écriture/);
+  await browser.children.at(-1).children.find(b=>b.textContent==='Suivant').listeners.get('click')();
+  assert.ok(requests.some(r=>r.path.endsWith('/repositories?page=2')));
+  await actions.children.find(b=>b.textContent==='Modifier').listeners.get('click')();
+  assert.equal(vm.runInContext('connectorInputs.token.value',ctx),'');
+});

@@ -5,6 +5,7 @@ import {createMcpClient} from './connector-mcp.mjs';
 import {createConnectorRunner} from './connector-runner.mjs';
 import {localAdapter,storageTools,mailTools,validateArguments} from './connector-adapters.mjs';
 import {gitConfig,gitTools,gitArguments,gitAdapter} from './connector-git.mjs';
+import {githubConfig,githubTools,githubAdapter} from './connector-github.mjs';
 
 const fail=(status,message)=>Object.assign(Error(message),{status});
 const text=(v,max,label,required=false)=>{if(typeof v!=='string'||v.length>max||/[\x00\r\n]/.test(v)||required&&!v.trim())throw fail(400,label+' invalide.');return v.trim();};
@@ -56,6 +57,7 @@ function mailHost(v){v=text(v,253,'Serveur',true);if(!/^[a-zA-Z0-9.:-]+$/.test(v
 function port(v){const n=Number(v);if(!Number.isInteger(n)||n<1||n>65535)throw fail(400,'Port invalide.');return n;}
 function mode(v){if(!['tls','starttls'].includes(v))throw fail(400,'TLS ou STARTTLS requis.');return v;}
 function configFor(kind,b,prior={}){
+  if(kind==='github')return githubConfig(b,prior);
   if(kind==='git')return gitConfig(b,prior);
   if(kind==='mcp')return {url:endpoint(b.url??prior.url),bearer:secret(b.clearBearer===true?'':b.bearer||prior.bearer||'',8000,'Jeton MCP')};
   if(kind==='google'){
@@ -79,7 +81,7 @@ function publicRecord(c){
   return {id:c.id,name:c.name,kind:c.kind,config,readOnly:!!c.readOnly,connected:c.kind==='google'?!!c.token?.refresh_token:true,hasSecret:!!(bearer||password||clientSecret||token||c.kind==='rclone'),createdAt:c.createdAt};
 }
 const readGoogle=tool=>tool.readOnly||/^(?:list_|search_|get_|read_|export_|download_|batch_get_)/.test(tool.remoteName);
-export async function createConnectors(dataDir,{docker,hostDir,version='0.13.1',fetcher=fetch,runner=createConnectorRunner(docker,{hostDir,dataDir})}={}){
+export async function createConnectors(dataDir,{docker,hostDir,version='0.13.2',fetcher=fetch,runner=createConnectorRunner(docker,{hostDir,dataDir})}={}){
   const folder=resolve(dataDir,'connectors'),file=resolve(folder,'state.json');
   await mkdir(folder,{recursive:true,mode:0o700});
   // Interrupted helpers cannot resume; clear staged credentials/files after restart.
@@ -128,6 +130,7 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.13.1',
     if(c.kind==='rclone')return storageTools;
     if(c.kind==='mail')return mailTools;
     if(c.kind==='git')return gitTools;
+    if(c.kind==='github')return githubTools;
     const cached=cache.get(c.id);if(!force&&cached&&cached.at>Date.now()-120000)return cached.tools;
     const services=c.kind==='google'?c.config.services:[null],tools=[],warnings=[];
     for(const service of services){
@@ -214,8 +217,10 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.13.1',
     },
     cancelOwner(owner){for(const [key,p] of pending)if(p.owner===owner)pending.delete(key);},
     async test(id){if(busy.has(id))throw fail(409,'Connecteur déjà utilisé.');return lock(id,async()=>{const c=get(id);if(['google','mcp'].includes(c.kind)){const tools=await listTools(c,{force:true});return {ok:true,tools:tools.filter(t=>permitted(c,t,'write')).length,warnings:cache.get(id)?.warnings||[]};}
+      if(c.kind==='github'){const result=await githubAdapter(c,'test',{}, {fetcher});return {ok:true,tools:githubTools.filter(t=>permitted(c,t,'write')).length,result};}
       if(c.kind==='git'){const result=await gitAdapter(c,'test',{}, {runner,folder});return {ok:true,tools:gitTools.filter(t=>permitted(c,t,'write')).length,result};}
       const result=await localAdapter(c,'test',{}, {runner,folder});return {ok:true,tools:(c.kind==='mail'?mailTools:storageTools).length,result:c.kind==='mail'?result:undefined};});},
+    async repositories(id,page=1){if(busy.has(id))throw fail(409,'Connecteur déjà utilisé.');return lock(id,async()=>{const c=get(id);if(c.kind!=='github')throw fail(400,'Compte GitHub requis.');if(!Number.isInteger(page)||page<1||page>10000)throw fail(400,'Page invalide.');return githubAdapter(c,'list_repositories',{page,perPage:20},{fetcher});});},
     async catalog(id){if(busy.has(id))throw fail(409,'Connecteur déjà utilisé.');return lock(id,async()=>{const c=get(id);return (await listTools(c)).filter(t=>permitted(c,t,'write')).map(({remoteName,service,...t})=>t);});},
     async tools(id,grants,signal){
       const access=accessFor(id,grants);return lock(id,async()=>{const c=get(id);return (await listTools(c,{signal})).filter(t=>permitted(c,t,access)).map(({remoteName,service,...t})=>t);});
@@ -227,6 +232,10 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.13.1',
         if(signal?.aborted)throw Error('Tour interrompu.');
         const c=get(id),t=(await listTools(c,{signal})).find(t=>t.name===name);
         if(!t||!permitted(c,t,access))throw fail(403,'Cet outil n’est pas autorisé en lecture seule ou n’existe pas.');
+        if(c.kind==='github'){
+          validateArguments(t.inputSchema,args);
+          return {content:[{type:'text',text:JSON.stringify(await githubAdapter(c,name,args,{fetcher,runner,folder,signal,approve,workspaceId}))}],isError:false};
+        }
         if(c.kind==='git'){
           validateArguments(t.inputSchema,args);
           const {dir,branch,remoteBranch}=gitArguments(c,name,args);
