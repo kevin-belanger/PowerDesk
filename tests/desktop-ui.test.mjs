@@ -279,3 +279,36 @@ test('Connecteurs : choix du niveau Drive, priorité de la lecture seule et reco
   await vm.runInContext('loadConnectors()',ctx);
   assert.match($('connectorList').children[0].children[0].children.at(-1).textContent,/Accès complet/);
 });
+
+test('Connecteur Git : configuration HTTPS, jeton masqué, édition et test de la branche',async()=>{
+  const {$}=nodesFromHtml(),doc=new Element();doc.createElement=()=>new Element();doc.createTextNode=t=>t;
+  $('connectorForm').hidden=true;
+  const rows=[],requests=[];
+  const ctx=vm.createContext({$,document:doc,location:{origin:'https://pilot.example'},confirm:()=>true,
+    el:(tag,cls,text)=>{const n=new Element('',cls||'');n.tag=tag;n.textContent=text||'';return n;},
+    commandButton:(label,fn)=>{const b=new Element();b.textContent=label;b.addEventListener('click',fn);return b;},
+    envApi:async(path,body)=>{
+      requests.push({path,body});
+      if(path==='/api/connectors'&&body){const c={id:'git1',kind:'git',name:body.name,config:{url:body.url,username:body.username},readOnly:body.readOnly,hasSecret:true,connected:true};rows.push(c);return c;}
+      if(path.endsWith('/test'))return {ok:true,tools:4,result:{defaultBranch:'main'}};
+      if(path.endsWith('/edit')){rows[0].hasSecret=!body.clearToken;return rows[0];}
+      return rows;
+    }
+  });
+  vm.runInContext(scripts.connectors,ctx);
+  $('connectorNew').listeners.get('click')();$('connectorKind').value='git';$('connectorKind').listeners.get('change')();$('connectorName').value='Git test';
+  vm.runInContext("connectorInputs.url.value='https://example.com/repo.git';connectorInputs.username.value='gituser';connectorInputs.token.value='token-test'",ctx);
+  assert.equal(vm.runInContext('connectorInputs.token.type',ctx),'password');
+  await $('connectorForm').listeners.get('submit')({preventDefault(){}});
+  assert.equal(requests.find(x=>x.body?.kind==='git').body.token,'token-test');
+  await vm.runInContext('loadConnectors()',ctx);
+  const card=$('connectorList').children[0];
+  assert.equal(card.children[0].children.at(-1).textContent,'https://example.com/repo.git');
+  await card.children[1].children.find(b=>b.textContent==='Tester').listeners.get('click')();
+  assert.match($('connectorStatus').textContent,/4 outils.*main/);
+  await card.children[1].children.find(b=>b.textContent==='Modifier').listeners.get('click')();
+  assert.equal(vm.runInContext('connectorInputs.token.value',ctx),'');
+  vm.runInContext('connectorInputs.clearToken.checked=true',ctx);
+  await $('connectorForm').listeners.get('submit')({preventDefault(){}});
+  assert.equal(requests.find(x=>x.path.endsWith('/edit')).body.clearToken,true);
+});

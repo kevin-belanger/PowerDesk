@@ -1,5 +1,5 @@
 const connectorApi=(path='',body)=>envApi('/api/connectors'+path,body);
-const connectorKinds={google:'Google Workspace',mcp:'MCP HTTP',rclone:'Stockage Rclone',mail:'Courriel IMAP / SMTP'};
+const connectorKinds={google:'Google Workspace',mcp:'MCP HTTP',rclone:'Stockage Rclone',mail:'Courriel IMAP / SMTP',git:'Git'};
 const googleLabels={gmail:'Gmail',drive:'Google Drive',calendar:'Google Agenda',docs:'Google Docs',sheets:'Google Sheets',slides:'Google Slides',tasks:'Google Tasks',chat:'Google Chat'};
 const driveAccessLabels={read:'Lecture seule',limited:'Écriture limitée',full:'Accès complet'};
 const driveAccessHelp={
@@ -29,7 +29,7 @@ async function loadConnectors(){
         if(c.config.services.includes('drive'))info.append(el('p','small-copy','Drive : '+driveAccessLabels[c.readOnly?'read':c.config.driveAccess||'limited']));
       }
       if(c.kind==='mail')info.append(el('p','small-copy',c.config.fromAddress));
-      if(c.kind==='mcp')info.append(el('p','small-copy',c.config.url));
+      if(c.kind==='mcp'||c.kind==='git')info.append(el('p','small-copy',c.config.url));
       if(c.kind==='rclone')info.append(el('p','small-copy',c.config.type));
       if(c.kind==='google'){
         actions.append(connectorAction(c.connected?'Reconnecter':'Connecter Google',async()=>{
@@ -43,7 +43,7 @@ async function loadConnectors(){
       }
       actions.append(connectorAction('Tester',async()=>{
         connectorStatus('Vérification de « '+c.name+' »… La première opération Docker peut télécharger une image.');
-        const result=await connectorApi('/'+c.id+'/test',{});connectorStatus('Connexion vérifiée : '+result.tools+' outils disponibles.'+(result.warnings?.length?' '+result.warnings.join(' ; '):''));
+        const result=await connectorApi('/'+c.id+'/test',{});connectorStatus('Connexion vérifiée : '+result.tools+' outils disponibles.'+(c.kind==='git'&&result.result?.defaultBranch?' Branche par défaut : '+result.result.defaultBranch+'.':'')+(result.warnings?.length?' '+result.warnings.join(' ; '):''));
       }),connectorAction('Outils',async()=>{
         connectorStatus('Découverte des outils…');const tools=await connectorApi('/'+c.id+'/catalog');
         const list=el('div','connector-catalog'),header=el('div','section');header.append(el('h2','','Outils · '+c.name),commandButton('Fermer',()=>list.remove()));list.append(header);
@@ -94,6 +94,13 @@ function renderConnectorFields(){
     updateDriveEditor();
     root.append(el('p','small-copy','Les demandes d’approbation Google apparaissent dans le chat. Modifier les services, le client OAuth ou les permissions nécessite une reconnexion.'));
 
+  }else if(kind==='git'){
+    root.append(el('p','small-copy','Connecte un dépôt Git HTTPS (GitHub, GitLab, Forgejo ou autre). Pour un dépôt privé, crée un jeton d’accès limité au dépôt et aux droits nécessaires. Le jeton reste dans PowerPilot, jamais dans les conteneurs IA.'));
+    connectorField(root,'url','URL HTTPS du dépôt',{value:c.url||'',placeholder:'https://github.com/organisation/depot.git',required:true,max:2000});
+    connectorField(root,'username','Identifiant Git (si authentification)',{value:c.username||'',placeholder:'Nom d’utilisateur GitHub / GitLab',max:200});
+    connectorField(root,'token','Jeton d’accès (facultatif pour un dépôt public)',{type:'password',placeholder:connectorEditing?'Laisser vide pour conserver':'',max:8000});
+    if(connectorEditing){const label=el('label','connector-check'),field=el('input');field.type='checkbox';label.append(field,document.createTextNode('Supprimer le jeton existant'));connectorInputs.clearToken=field;root.append(label);}
+    root.append(el('p','small-copy','Lecture : branches, clone, fetch. Écriture : push d’une branche avec confirmation dans le chat. Les commits, fusions et rebases se font localement avec Git.'));
   }else if(kind==='mcp'){
     connectorField(root,'url','URL du serveur MCP Streamable HTTP',{value:c.url||'',placeholder:'https://exemple.com/mcp',required:true,max:2000});
     connectorField(root,'bearer','Jeton Bearer (facultatif)',{type:'password',placeholder:connectorEditing?'Laisser vide pour conserver':'',max:8000});

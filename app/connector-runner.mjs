@@ -13,14 +13,15 @@ export function createConnectorRunner(docker,{hostDir,dataDir}){
     return pulls.get(name);
   }
   const host=file=>resolve(hostDir,'data',resolve(file).slice(resolve(dataDir).length+1));
-  async function run(kind,command,{config,stage,signal}={}){
-    const name=kind==='rclone'?'rclone/rclone:latest':'python:3.13-alpine';
+  async function run(kind,command,{config,stage,signal,writable=false}={}){
+    const git=kind==='git'||kind==='git-workspace',workspace=kind==='git-workspace';
+    const name=kind==='rclone'?'rclone/rclone:latest':git?'alpine/git:latest':'python:3.13-alpine';
     await image(name);
     if(signal?.aborted)throw Error('Opération interrompue.');
-    const mounts=[{Type:'bind',Source:host(stage),Target:'/transfer'},...(config?[{Type:'bind',Source:host(config),Target:'/config'}]:[]),...(kind==='mail'?[{Type:'bind',Source:resolve(hostDir,'app/connector-mail.py'),Target:'/worker.py',ReadOnly:true}]:[])];
-    const c=await docker.createContainer({Image:name,User:String(process.getuid?.()??1000)+':'+String(process.getgid?.()??1000),WorkingDir:'/transfer',
-      Env:['HOME=/tmp','XDG_CACHE_HOME=/tmp'],Cmd:kind==='rclone'?['--config','/config/rclone.conf','--contimeout','10s','--timeout','30s','--retries','1',...command]:['python','/worker.py'],
-      Labels:{'io.powerpilot.connector-helper':'true'},HostConfig:{Init:true,NetworkMode:'bridge',ReadonlyRootfs:true,Tmpfs:{'/tmp':'rw,noexec,nosuid,size=32m'},Mounts:mounts,LogConfig:{Type:'json-file',Config:{'max-size':'5m','max-file':'1'}}}});
+    const mounts=[{Type:'bind',Source:host(stage),Target:workspace?'/exchange':'/transfer',...(workspace?{ReadOnly:!writable}:{})},...(git?[{Type:'bind',Source:resolve(hostDir,'app/connector-git.sh'),Target:'/git-worker.sh',ReadOnly:true}]:[]),...(workspace?[{Type:'volume',Source:'powerpilot-ai-conversations',Target:'/conversations'}]:[]),...(config?[{Type:'bind',Source:host(config),Target:'/config'}]:[]),...(kind==='mail'?[{Type:'bind',Source:resolve(hostDir,'app/connector-mail.py'),Target:'/worker.py',ReadOnly:true}]:[])];
+    const c=await docker.createContainer({Image:name,User:workspace?'1000:1000':String(process.getuid?.()??1000)+':'+String(process.getgid?.()??1000),WorkingDir:workspace?'/exchange':'/transfer',
+      Env:['HOME=/tmp','XDG_CACHE_HOME=/tmp'],...(git?{Entrypoint:['/git-worker.sh']}:{}),Cmd:kind==='rclone'?['--config','/config/rclone.conf','--contimeout','10s','--timeout','30s','--retries','1',...command]:git?command:['python','/worker.py'],
+      Labels:{'io.powerpilot.connector-helper':'true'},HostConfig:{Init:true,NetworkMode:workspace?'none':'bridge',ReadonlyRootfs:true,Tmpfs:{'/tmp':'rw,noexec,nosuid,size=32m'},Mounts:mounts,LogConfig:{Type:'json-file',Config:{'max-size':'5m','max-file':'1'}}}});
     let timer,abort;try{
       await c.start();
       const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Délai du connecteur dépassé.')),90000);if(signal){abort=()=>reject(Error('Opération interrompue.'));signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();}});

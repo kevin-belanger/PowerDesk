@@ -88,6 +88,13 @@ test('interface, API système et persistance après redémarrage', async () => {
     assert.equal(list[0].id,connection.id);assert.doesNotMatch(JSON.stringify(list),/test-secret/);
     assert.equal((await postConnector('/'+connection.id+'/remove',{})).status,200);
     assert.deepEqual(await (await request(base+'/api/connectors')).json(),[]);
+    const gitResponse=await postConnector('',{kind:'git',name:'Git HTTPS',url:'https://example.com/repo.git',username:'tester',token:'private-git-token'});
+    assert.equal(gitResponse.status,201);const gitConnection=await gitResponse.json();
+    assert.doesNotMatch(JSON.stringify(gitConnection),/private-git-token/);
+    const gitCatalog=await (await request(base+'/api/connectors/'+gitConnection.id+'/catalog')).json();
+    assert.deepEqual(gitCatalog.map(t=>t.name),['remote_refs','clone','fetch','push']);
+    assert.equal((await postConnector('/'+gitConnection.id+'/remove',{})).status,200);
+
 
     assert.match(desktop,/id="advancedIntegrations"/);
     assert.doesNotMatch(desktop,/id="managedPlacement"/);

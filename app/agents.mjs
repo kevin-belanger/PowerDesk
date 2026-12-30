@@ -454,7 +454,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
           summarizeActivity(job,{key,label,state:'running'},token);
           const signal=job.controller.signal;
           try{
-            const response=await connectors.call(conn.id,args.tool,args.arguments||{},permission.grants,{signal,
+            const response=await connectors.call(conn.id,args.tool,args.arguments||{},permission.grants,{signal,workspaceId:c.id,
               approve:request=>job.approvals.request(request,signal),
               files:{read:async path=>Buffer.from((await runtime.workspace(c.accountId,c.id,'read',path)).data,'base64'),
                 write:(name,bytes)=>runtime.workspace(c.accountId,c.id,'upload',name,bytes)}

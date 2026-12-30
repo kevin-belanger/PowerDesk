@@ -262,11 +262,11 @@ Dans **Intégrations avancées → Claude Code sur Linux**, choisis un environne
 
 PowerPilot AI n’extrait pas et ne réutilise pas les jetons privés de Claude Code. Les fournisseurs API à facturation distincte restent hors de cette intégration.
 
-## Connecteurs (0.12.2)
+## Connecteurs (0.13.1)
 
 Dans **Démarrer → Connecteurs**, ajoute, modifie, teste et supprime tes connexions. **Outils** affiche le catalogue et les paramètres des opérations disponibles. Les identifiants sont enregistrés côté serveur dans `data/connectors/`, jamais dans les conteneurs des comptes IA. Ce répertoire est privé et contient des secrets : protège ses sauvegardes. Aucun port supplémentaire n’est exposé.
 
-Dans **Agents → Nouvelle conversation** ou **Réglages**, attribue chaque connecteur avec **Aucun accès**, **Lecture seule** ou **Lecture et écriture**. Par défaut, aucune connexion n’est autorisée. La lecture seule globale du connecteur prime sur l’autorisation de la conversation. Ces choix suivent la conversation lors d’un changement de moteur. Les outils PowerPilot `list_connectors`, `list_connector_tools` (pagination et recherche) et `call_connector_tool` donnent uniquement accès aux connecteurs autorisés. Les annotations lecture seule des serveurs externes sont utilisées pour filtrer les opérations ; les outils de classification inconnue sont masqués en lecture seule. Le journal indique le fournisseur, l’opération et son état, sans copier les arguments ni les résultats du connecteur. Pour les envois SMTP et suppressions Rclone, une confirmation locale est requise.
+Dans **Agents → Nouvelle conversation** ou **Réglages**, attribue chaque connecteur avec **Aucun accès**, **Lecture seule** ou **Lecture et écriture**. Par défaut, aucune connexion n’est autorisée. La lecture seule globale du connecteur prime sur l’autorisation de la conversation. Ces choix suivent la conversation lors d’un changement de moteur. Les outils PowerPilot `list_connectors`, `list_connector_tools` (pagination et recherche) et `call_connector_tool` donnent uniquement accès aux connecteurs autorisés. Les annotations lecture seule des serveurs externes sont utilisées pour filtrer les opérations ; les outils de classification inconnue sont masqués en lecture seule. Le journal indique le fournisseur, l’opération et son état, sans copier les arguments ni les résultats du connecteur. Pour les envois SMTP, suppressions Rclone et push Git, une confirmation locale est requise.
 
 ### Google Workspace
 
@@ -289,6 +289,23 @@ PowerPilot appelle directement les [serveurs MCP officiels de Google](https://de
 ### Serveur MCP externe
 
 Ajoute l’URL **Streamable HTTP** (HTTPS de préférence), éventuellement un jeton Bearer fourni par le serveur. Le serveur doit être accessible depuis le contrôleur PowerPilot. Les serveurs HTTP avec sessions et réponses JSON/SSE sont pris en charge. Les transports stdio distants, SSE historique séparé, OAuth dynamique générique et certaines autres formes d’interaction ne sont pas inclus dans cette version. Configure uniquement des serveurs dont tu as confiance.
+
+### Git (0.13.1)
+
+Ajoute un connecteur **Git (dépôt HTTPS)** pour chaque dépôt GitHub, GitLab, Forgejo ou serveur Git HTTPS. Indique l’URL de clonage sans identifiants (par exemple `https://github.com/organisation/depot.git`). Pour un dépôt privé, renseigne ton identifiant Git et un jeton d'accès limité à ce dépôt. Pour un dépôt public, ces champs peuvent rester vides. Un jeton avec les droits d'écriture du fournisseur est nécessaire pour publier des commits.
+
+Clique **Tester** : PowerPilot vérifie l'accès en lecture et affiche la branche par défaut. Autorise ensuite le connecteur dans les réglages d'une conversation ou lors du lancement d'un agent. Le test ne valide pas les droits d'écriture ni ne modifie le dépôt. Le premier appel télécharge l'image Git si nécessaire.
+
+| Outil MCP | Fonction |
+| --- | --- |
+| `remote_refs` | Liste les branches, tags et HEAD du dépôt distant (jusqu'à 500 références). |
+| `clone` | Clone le dépôt dans `repositories/<nom>` du dossier de la conversation. Un nom de dossier et une branche peuvent être précisés. |
+| `fetch` | Met à jour les branches de suivi `origin/*` et récupère les tags sans fusionner ni modifier les fichiers de travail. |
+| `push` | Publie une branche locale vers une branche distante, après approbation explicite. Aucun force-push ou effacement de branche. |
+
+Les agents disposent de Git en natif dans leur conteneur : ils peuvent modifier les fichiers, créer des branches, faire des commits (configurer leur identité Git locale), fusionner ou rebaser. Pour les échanges distants authentifiés, ils utilisent les outils MCP du connecteur, sans récupérer le jeton. Le chemin du dépôt est renvoyé par `clone`. Chaque conversation ou agent a son propre dossier de travail ; les branches servent à échanger les modifications entre eux.
+
+Les identifiants sont conservés côté serveur, comme pour les autres connecteurs. Les helpers Docker sont éphémères : celui qui accède au dépôt distant n'a pas accès au volume des conversations ; celui qui travaille sur la copie locale ne reçoit ni le jeton ni un accès réseau. La lecture seule empêche les push. Les connexions HTTPS vérifient les certificats et n'acceptent pas les redirections ; utilise l'URL exacte du dépôt. Un clone/fetch récupère pour l'instant un miroir temporaire du dépôt avant le transfert local, ce qui peut être coûteux pour de gros dépôts. Les helpers conservent la limite de 90 secondes des connecteurs existants. SSH, Git LFS, sous-modules et API d'hébergement (issues, pull requests) ne sont pas inclus dans cette première intégration.
 
 ### Stockage Rclone
 
