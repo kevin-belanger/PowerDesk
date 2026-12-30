@@ -2,9 +2,27 @@
 // No remote headers, tool results or credentials are written to the activity log.
 const fail=(status,message)=>Object.assign(Error(message),{status});
 const maxResponse=2*1024*1024;
-export async function responseJSON(response,id){
+// Keep diagnostics useful without displaying arbitrary remote messages or credentials.
+async function errorDetails(response){
+  const reader=response.body?.getReader();if(!reader)return '';
+  try{
+    const decoder=new TextDecoder();let body='',size=0;
+    for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>16384)return '';body+=decoder.decode(value,{stream:true});}
+    body+=decoder.decode();
+    const error=JSON.parse(body)?.error,details=new Set();
+    if(Number.isSafeInteger(error?.code))details.add('code '+error.code);
+    const add=value=>{if(typeof value==='string'&&/^[A-Z][A-Z0-9_]{1,79}$/.test(value))details.add(value);};
+    add(error?.status);add(error?.data?.reason);
+    for(const item of Array.isArray(error?.details)?error.details.slice(0,5):[])add(item?.reason);
+    return [...details].join(' · ');
+  }catch{return '';}finally{await reader.cancel().catch(()=>{});}
+}
+export async function responseJSON(response,id,method=''){
   if(response.status===202||response.status===204){if(id!==undefined)throw fail(502,'Le serveur MCP n’a pas renvoyé de résultat.');return null;}
-  if(!response.ok){await response.body?.cancel();throw fail(response.status===401?422:502,'Serveur MCP : HTTP '+response.status+(response.status===401?' (vérifie les identifiants du connecteur).':''));}
+  if(!response.ok){
+    const details=await errorDetails(response);
+    throw fail(response.status===401?422:502,'Serveur MCP : HTTP '+response.status+[method,details].filter(Boolean).map(x=>' · '+x).join('')+(response.status===401?' (vérifie les identifiants du connecteur).':''));
+  }
   const sse=(response.headers.get('content-type')||'').includes('text/event-stream');
   const reader=response.body?.getReader();
   if(!reader)throw fail(502,'Réponse MCP vide.');
@@ -28,17 +46,18 @@ export async function responseJSON(response,id){
     throw fail(502,'Flux MCP terminé sans résultat.');
   }finally{await reader.cancel().catch(()=>{});}
 }
-export function createMcpClient({url,bearer='',google=false,fetcher=fetch,version='0.12.0',signal}){
+export function createMcpClient({url,bearer='',google=false,fetcher=fetch,version='0.12.1',signal}){
   let session='',protocol='2025-03-26',sequence=0,initialized=false;
-  const meta={'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelcontextprotocol/clientInfo':{name:'PowerPilot AI',version},'io.modelcontextprotocol/clientCapabilities':{elicitation:{form:{}}}};
-  const headers=()=>({'Content-Type':'application/json','Accept':'application/json, text/event-stream',...(bearer?{Authorization:'Bearer '+bearer}:{}),...(session?{'Mcp-Session-Id':session}:{}),...(!google&&initialized?{'MCP-Protocol-Version':protocol}:{})});
+  const googleProtocol='2026-07-28';
+  const meta={'io.modelcontextprotocol/protocolVersion':googleProtocol,'io.modelcontextprotocol/clientInfo':{name:'PowerPilot AI',version},'io.modelcontextprotocol/clientCapabilities':{elicitation:{form:{}}}};
+  const headers=(method,params)=>({'Content-Type':'application/json','Accept':'application/json, text/event-stream',...(bearer?{Authorization:'Bearer '+bearer}:{}),...(session?{'Mcp-Session-Id':session}:{}),...(google?{'MCP-Protocol-Version':googleProtocol,'Mcp-Method':method,...(method==='tools/call'?{'Mcp-Name':params.name}:{})}:initialized?{'MCP-Protocol-Version':protocol}:{})});
   const deadline=()=>signal?AbortSignal.any([signal,AbortSignal.timeout(45000)]):AbortSignal.timeout(45000);
   async function rpc(method,params={},notification=false){
     const id=notification?undefined:++sequence;
-    const response=await fetcher(url,{method:'POST',redirect:'error',headers:headers(),body:JSON.stringify({jsonrpc:'2.0',...(notification?{}:{id}),method,params:google?{...params,_meta:meta}:params}),signal:deadline()});
+    const response=await fetcher(url,{method:'POST',redirect:'error',headers:headers(method,params),body:JSON.stringify({jsonrpc:'2.0',...(notification?{}:{id}),method,params:google?{...params,_meta:meta}:params}),signal:deadline()});
     if(!google&&response.headers.get('mcp-session-id'))session=response.headers.get('mcp-session-id');
     if(notification&&response.ok){await response.body?.cancel();return null;}
-    const message=await responseJSON(response,id);
+    const message=await responseJSON(response,id,method);
     if(!message||message.id!==id||message.jsonrpc!=='2.0')throw fail(502,'Réponse JSON-RPC MCP invalide.');
     if(message.error)throw fail(502,'Erreur MCP distante ('+String(message.error.code||'inconnue')+'). '+String(message.error.message||'').slice(0,400));
     if(!Object.hasOwn(message,'result'))throw fail(502,'Résultat MCP absent.');

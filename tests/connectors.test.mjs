@@ -7,6 +7,7 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {spawnSync,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import {createMcpClient} from '../app/connector-mcp.mjs';
 import {createConnectors} from '../app/connectors.mjs';
 import {createApprovalQueue} from '../app/connector-approvals.mjs';
 import {localAdapter} from '../app/connector-adapters.mjs';
@@ -64,6 +65,9 @@ test('Google Workspace : OAuth PKCE, renouvellement, protocole stateless et appr
     }
     assert.equal(url,'https://gmailmcp.googleapis.com/mcp/v1');assert.match(options.headers.Authorization,/^Bearer google-access-/);
     const msg=JSON.parse(options.body);remote.push(msg);
+    const h=new Headers(options.headers);
+    if(h.get('MCP-Protocol-Version')!=='2026-07-28'||h.get('Mcp-Method')!==msg.method||h.get('Mcp-Name')!==(msg.method==='tools/call'?msg.params.name:null))return Response.json({jsonrpc:'2.0',id:msg.id,error:{code:-32020,message:'HeaderMismatch'}},{status:400});
+    assert.equal(h.get('Mcp-Session-Id'),null);
     assert.equal(msg.params._meta['io.modelcontextprotocol/protocolVersion'],'2026-07-28');
     assert.deepEqual(msg.params._meta['io.modelcontextprotocol/clientCapabilities'],{elicitation:{form:{}}});
     let result;
@@ -104,6 +108,13 @@ test('Google Workspace : OAuth PKCE, renouvellement, protocole stateless et appr
     assert.equal(remote.filter(m=>m.method==='tools/call').length,2);
     await service.disconnect(c.id);assert.equal(service.list()[0].connected,false);
   }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('MCP HTTP : diagnostic des erreurs sans exposer les secrets',async()=>{
+  const client=createMcpClient({url:'https://example.com/mcp',google:true,fetcher:async()=>Response.json({error:{code:400,status:'FAILED_PRECONDITION',message:'secret-token',details:[{reason:'SERVICE_DISABLED',metadata:{token:'secret-token'}}]}},{status:400})});
+  await assert.rejects(()=>client.list(),err=>{
+    assert.equal(err.status,502);assert.match(err.message,/HTTP 400 · server\/discover · code 400 · FAILED_PRECONDITION · SERVICE_DISABLED/);assert.doesNotMatch(err.message,/secret-token/);return true;
+  });
 });
 
 test('Approbations : refus, annulation, expiration de la demande',async()=>{

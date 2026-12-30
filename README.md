@@ -241,13 +241,15 @@ Dans **Intégrations avancées → Claude Code sur Linux**, choisis un environne
 
 PowerPilot AI n’extrait pas et ne réutilise pas les jetons privés de Claude Code. Les fournisseurs API à facturation distincte restent hors de cette intégration.
 
-## Connecteurs (0.12.0)
+## Connecteurs (0.12.1)
 
 Dans **Démarrer → Connecteurs**, ajoute, modifie, teste et supprime tes connexions. **Outils** affiche le catalogue et les paramètres des opérations disponibles. Les identifiants sont enregistrés côté serveur dans `data/connectors/`, jamais dans les conteneurs des comptes IA. Ce répertoire est privé et contient des secrets : protège ses sauvegardes. Aucun port supplémentaire n’est exposé.
 
 Dans **Agents → Nouvelle conversation** ou **Réglages**, attribue chaque connecteur avec **Aucun accès**, **Lecture seule** ou **Lecture et écriture**. Par défaut, aucune connexion n’est autorisée. La lecture seule globale du connecteur prime sur l’autorisation de la conversation. Ces choix suivent la conversation lors d’un changement de moteur. Les outils PowerPilot `list_connectors`, `list_connector_tools` (pagination et recherche) et `call_connector_tool` donnent uniquement accès aux connecteurs autorisés. Les annotations lecture seule des serveurs externes sont utilisées pour filtrer les opérations ; les outils de classification inconnue sont masqués en lecture seule. Le journal indique le fournisseur, l’opération et son état, sans copier les arguments ni les résultats du connecteur. Pour les envois SMTP et suppressions Rclone, une confirmation locale est requise.
 
 ### Google Workspace
+
+Depuis la version 0.12.1, le client envoie les en-têtes HTTP obligatoires du protocole MCP 2026-07-28 et affiche la méthode et les codes de diagnostic en cas d’erreur HTTP. Après la mise à jour, utilise **Tester** sans recréer ton connecteur.
 
 1. Dans [Google Cloud – configuration des serveurs MCP Workspace](https://developers.google.com/workspace/guides/configure-mcp-servers), crée un projet et un **client OAuth 2.0 de type Application Web**. Pour ton propre compte, utilise le [mode Personnel](https://support.google.com/cloud/answer/15544987) lorsque disponible. Active les API MCP des services souhaités et choisis le paramètre **Use this client for an AI-powered agent**. Respecte le consentement et les politiques de ton organisation.
 2. Dans les URI de redirection autorisés du client, ajoute l’URL exacte affichée dans la fenêtre Connecteurs, par exemple `https://pilot.example.com/auth/connectors/google/callback`. En accès local via un tunnel, l’URL de retour doit correspondre au navigateur (localhost/127.0.0.1 et port). Pour un serveur public HTTPS, aucun tunnel n’est nécessaire.
