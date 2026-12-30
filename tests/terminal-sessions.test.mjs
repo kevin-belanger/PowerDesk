@@ -32,6 +32,7 @@ test('gestion des sessions de terminal et des raccourcis clavier',async()=>{
     writeln(data){this.output.push(data);}
     hasSelection(){return !!this.selection;}
     getSelection(){return this.selection;}
+    clearSelection(){this.selection='';}
   }
   const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
   let copied='';
@@ -68,6 +69,12 @@ test('gestion des sessions de terminal et des raccourcis clavier',async()=>{
   assert.equal(term.keys(key('c')),false);
   assert.equal(term.keys(key('C',{shiftKey:true})),false);
   assert.equal(copied,'texte');
+  term.selection='sélection Entrée';
+  assert.equal(term.keys(key('Enter',{ctrlKey:false})),false);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(copied,'sélection Entrée');assert.equal(term.selection,'');
+  assert.equal(term.keys(key('Enter',{ctrlKey:false,type:'keyup'})),false);
+  assert.equal(term.keys(key('Enter',{ctrlKey:false})),true);
   run("activateSession('terminal-session-1')");
   assert.equal(run('currentSession().id'),'terminal-session-1');
   assert.equal(run("sessions.get('terminal-session-2').pane.hidden"),true);

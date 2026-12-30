@@ -97,8 +97,8 @@ $('aiCancel').addEventListener('click',async()=>{
 const claudePrefix='export PATH="$HOME/.local/bin:$PATH"; ';
 const claudeInstall=claudePrefix+'if ! command -v curl >/dev/null || ! command -v bash >/dev/null; then if command -v apt-get >/dev/null; then if [ "$(id -u)" = 0 ]; then apt-get update && apt-get install -y curl bash; else sudo apt-get update && sudo apt-get install -y curl bash; fi; elif command -v apk >/dev/null; then apk add --no-cache curl bash; fi; fi; if command -v curl >/dev/null && command -v bash >/dev/null; then curl -fsSL https://claude.ai/install.sh | bash; else echo "Installe curl et bash avant de continuer."; fi';
 function selectedClaude(){return claudeItems.find(item=>item.id===$('claudeTarget').value);}
-async function loadClaude(){
-  const select=$('claudeTarget'),previous=select.value,generation=++claudeGeneration;
+async function loadClaude(preferredId){
+  const select=$('claudeTarget'),previous=preferredId||select.value,generation=++claudeGeneration;
   $('claudeStatus').textContent='Chargement des environnements…';
   const results=await Promise.allSettled([envApi('/api/environments'),envApi('/api/remote-environments')]);
   if(generation!==claudeGeneration)return;
@@ -113,6 +113,11 @@ async function inspectClaude(){
   const item=selectedClaude(),generation=++claudeGeneration,box=$('claudeAccount'),status=$('claudeStatus');
   if(!item)return;
   const base='/claude/'+item.id;
+  if(item.state==='exited'||item.state==='created'){
+    box.replaceChildren(el('p','','Ce conteneur est arrêté.'),commandButton('Démarrer le conteneur',async()=>{
+      try{await envApi('/api/environments/'+item.id+'/start',{});await loadClaude(item.id);}catch(e){status.textContent=e.message;}
+    },true));status.textContent='';return;
+  }
   box.replaceChildren(el('p','','Vérification de Claude Code…'));status.textContent='';
   function action(label,fn,primary=false){const b=commandButton(label,async()=>{
     b.disabled=true;
@@ -141,10 +146,21 @@ async function inspectClaude(){
   }catch(e){if(generation===claudeGeneration){box.replaceChildren(el('p','',e.message));box.append(action('Terminal',()=>openTerminal(item)),action('Actualiser',inspectClaude));}}
 }
 $('claudeTarget').addEventListener('change',inspectClaude);
-function loadAiAccounts(){return aiMode==='managed'?loadManagedAccounts():aiMode==='openai'?loadOpenai():aiMode==='claude'?loadClaude():loadCodex();}
-$('aiRefresh').addEventListener('click',loadAiAccounts);
-document.querySelectorAll('[data-ai-mode]').forEach(button=>button.addEventListener('click',()=>{
-  aiMode=button.dataset.aiMode;document.querySelectorAll('[data-ai-mode]').forEach(b=>{b.classList.toggle('selected',b===button);b.setAttribute('aria-pressed',String(b===button));});
-  $('aiManaged').hidden=aiMode!=='managed';$('aiOpenai').hidden=aiMode!=='openai';$('aiClaude').hidden=aiMode!=='claude';$('aiCodex').hidden=aiMode!=='codex';loadAiAccounts();
-}));
+function loadAiAccounts(preferredId){return aiMode==='managed'?loadManagedAccounts():aiMode==='openai'?loadOpenai():aiMode==='claude'?loadClaude(preferredId):loadCodex(preferredId);}
+function setAiMode(mode,preferredId){
+  aiMode=mode;
+  document.querySelectorAll('[data-ai-mode]').forEach(b=>{const selected=b.dataset.aiMode===mode;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));});
+  $('aiManaged').hidden=mode!=='managed';$('aiOpenai').hidden=mode!=='openai';$('aiClaude').hidden=mode!=='claude';$('aiCodex').hidden=mode!=='codex';
+  return loadAiAccounts(preferredId);
+}
+function createEnvironmentForAi(provider){
+  beginEnvironmentCreation({
+    origin:'aiAccounts',
+    context:'L’environnement créé sera sélectionné dans la connexion '+(provider==='codex'?'Codex':'Claude Code')+'.',
+    onCreated:item=>setAiMode(provider,item.id)
+  });
+}
+$('aiRefresh').addEventListener('click',()=>loadAiAccounts());
+document.querySelectorAll('[data-ai-mode]').forEach(b=>b.addEventListener('click',()=>setAiMode(b.dataset.aiMode)));
+$('claudeNewEnvironment').addEventListener('click',()=>createEnvironmentForAi('claude'));
 updateAiTunnel();

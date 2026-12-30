@@ -2,6 +2,28 @@
 
 Bureau Web autohébergé pour gérer des environnements Linux isolés, avec un terminal interactif et une architecture destinée à accueillir des agents IA.
 
+## Bureau 2.0 (0.9.0)
+
+Le bureau conserve quatre raccourcis de travail : Agents, Terminal, Fichiers partagés et Environnements. Le menu **Démarrer** donne accès à toutes les applications, classées par usage, avec une recherche par nom ou mot-clé.
+
+| Application | Fonctions |
+| --- | --- |
+| Agents | Liste des conversations, création dans une fenêtre dédiée, choix d'un compte IA dédié et des environnements autorisés, instructions, historique, envoi de messages, interruption et état du moteur. |
+| Terminal | Sessions Docker et SSH indépendantes, onglets, ouverture d'une nouvelle session dans le même environnement, accès aux environnements, copie et collage, réduction sans déconnexion. |
+| Fichiers partagés | Explorateur avec arborescence, chemin, navigation, recherche, tri, sélection multiple, création, téléversement, téléchargement, renommage, suppression, copie et déplacement. Accès direct à la configuration des montages. |
+| Bloc-notes | Édition et sauvegarde des notes persistantes. |
+| Environnements | Recherche et liste des environnements, création Docker ou connexion SSH dans une fenêtre distincte, consultation de l'état, démarrage, arrêt, redémarrage, renommage, suppression ou retrait, terminal, configuration de la machine hôte. |
+| Montages partagés | Chemin partagé local, statut du bind mount et du lien hôte, configuration SFTP, installation SSHFS, montage et démontage distants ; accessible depuis Environnements et Fichiers partagés. |
+| Clés SSH | Trousseau indépendant : génération, importation, renommage, copie et export public, export privé et suppression ; accessible également depuis les formulaires SSH. |
+| Comptes IA | Comptes dédiés aux agents, connexions Codex et Claude Code dans un environnement Linux, OAuth direct, installation et authentification, vérification de connexion et tests disponibles selon le mode. |
+| Paramètres | État du système, ressources, informations sur PowerPilot AI, version et gestion des mises à jour ; raccourci de mise à jour dans Démarrer. |
+
+Les fenêtres s'ouvrent centrées et plus grandes, restent redimensionnables et se maximisent par double-clic sur leur barre de titre. La barre des tâches affiche les fenêtres ouvertes : cliquer sur la fenêtre active la réduit, puis cliquer de nouveau la restaure. Fermer une fenêtre ne revient pas à la réduire. En particulier, fermer le Terminal ferme ses sessions.
+
+Dans **Comptes IA → Nouveau compte**, choisis le fournisseur et le mode d'intégration. Le mode dédié crée automatiquement un conteneur réservé aux conversations gérées. Le mode Linux permet de choisir un environnement existant ou d'en créer un sans quitter le parcours : après la création, le nouvel environnement est sélectionné automatiquement. Les connexions natives dans un environnement Linux ne deviennent pas des comptes dédiés aux Agents.
+
+Dans le terminal, sélectionne du texte puis appuie sur **Entrée** pour le copier sans envoyer de retour à la ligne au shell. Sans sélection, Entrée conserve son comportement habituel.
+
 ## Installation
 
 ### Nouvelle installation
@@ -63,13 +85,13 @@ sh powerpilot local
 
 ## Environnements Linux
 
-Ouvre l'application **Environnements** dans le bureau. Choisis un nom, une distribution (Ubuntu, Debian ou Alpine), et des limites de mémoire/CPU (ou illimitées). L'image est téléchargée une fois, seulement si absente. Le bouton Terminal ouvre un shell interactif root dans le conteneur. Tu peux installer des logiciels et conserver tes fichiers : arrêter/redémarrer le conteneur ne supprime rien. Supprimer un environnement détruit son système de fichiers.
+Ouvre l'application **Environnements** dans le bureau, puis **Nouvel environnement**. Choisis un nom, une distribution (Ubuntu, Debian ou Alpine), et des limites de mémoire/CPU (ou illimitées). L'image est téléchargée une fois, seulement si absente. Le bouton Terminal ouvre un shell interactif root dans le conteneur. Tu peux installer des logiciels et conserver tes fichiers : arrêter/redémarrer le conteneur ne supprime rien. Supprimer un environnement détruit son système de fichiers.
 
 **Renommer** modifie le nom affiché d’un conteneur, d’une connexion SSH ou de la machine hôte sans changer son identifiant, son nom système, ses fichiers, ses montages ni les accès des agents. Les terminaux ouverts restent connectés. Les alias Docker sont conservés dans `data/environment-names.json`.
 
 Les conteneurs ne sont pas privilégiés et n'ont ni accès au socket Docker, ni montage de dossiers de l’hôte autre que le dossier partagé, ni ports publiés. Le réseau bridge Docker permet les téléchargements et n'isole pas les environnements entre eux au niveau réseau. Ils partagent le noyau Linux de l'hôte. Ce prototype est conçu pour un administrateur unique et des environnements de confiance, pas pour des utilisateurs hostiles ni une isolation forte de type VM. Le processus Web dispose d'un accès Docker équivalent à des droits administrateur sur l'hôte : protège son accès et n'expose jamais directement le socket Docker.
 
-Chaque clic sur **Terminal** ouvre une session indépendante dans un nouvel onglet. Le bouton **+** ouvre une autre session dans l’environnement de l’onglet actif. Jusqu’à dix sessions WebSocket simultanées sont autorisées par le serveur. Réduire la fenêtre conserve les sessions ; fermer un onglet ferme uniquement sa session et fermer la fenêtre ferme toutes ses sessions. **Ctrl+V** ou **Ctrl+Maj+V** colle dans le terminal ; **Ctrl+C** copie le texte sélectionné ou interrompt la commande en l’absence de sélection. **Ctrl+Maj+C** copie la sélection. Les mises à jour du bureau peuvent déconnecter les terminaux, mais pas arrêter les conteneurs. Les agents IA seront intégrés ultérieurement.
+Chaque clic sur **Terminal** ouvre une session indépendante dans un nouvel onglet. Le bouton **+** ouvre une autre session dans l’environnement de l’onglet actif. Jusqu’à dix sessions WebSocket simultanées sont autorisées par le serveur. Réduire la fenêtre conserve les sessions ; fermer un onglet ferme uniquement sa session et fermer la fenêtre ferme toutes ses sessions. **Ctrl+V** ou **Ctrl+Maj+V** colle dans le terminal ; **Ctrl+C** copie le texte sélectionné ou interrompt la commande en l’absence de sélection. **Ctrl+Maj+C** ou **Entrée** avec une sélection copie le texte. Les mises à jour du bureau peuvent déconnecter les terminaux, mais pas arrêter les conteneurs. 
 
 ## Machine hôte
 
@@ -83,9 +105,9 @@ Le bouton **Réinitialiser** retire seulement le profil et ferme ses terminaux ;
 
 Un environnement distant est une connexion vers une machine existante, et non un conteneur géré par PowerPilot AI. Le serveur PowerPilot AI doit pouvoir joindre cette machine sur son port SSH (réseau local, VPN ou adresse publique avec règles de pare-feu adaptées). Aucun logiciel PowerPilot AI n’est installé sur la machine distante, sauf l’installation facultative de SSHFS pour le partage.
 
-1. Ouvre **Clés SSH** depuis le bureau ou l’onglet des environnements. Génère une clé Ed25519 ou importe une clé privée OpenSSH/PEM compatible, protégée ou non par une phrase secrète.
+1. Ouvre **Clés SSH** depuis Démarrer ou la fenêtre Environnements. Génère une clé Ed25519 ou importe une clé privée OpenSSH/PEM compatible, protégée ou non par une phrase secrète.
 2. Copie ou exporte la clé publique et ajoute-la aux clés autorisées du compte SSH distant, par un canal de confiance. Sur OpenSSH, le fichier cible est généralement `~/.ssh/authorized_keys` (permissions du dossier `~/.ssh` : 700, du fichier : 600).
-3. Dans **Environnements → Connexion SSH**, indique le nom, l’hôte, le port, l’utilisateur et la clé centralisée (ou l’authentification par mot de passe).
+3. Dans **Environnements → Nouvel environnement → Connexion SSH**, indique le nom, l’hôte, le port, l’utilisateur et la clé centralisée (ou l’authentification par mot de passe).
 4. Clique sur **Lire l’empreinte du serveur**. Vérifie l’empreinte affichée depuis la console du serveur distant ou son administrateur. Pour une clé hôte Ed25519, sur le serveur lui-même, la commande est `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Utilise le fichier de clé hôte correspondant à l’algorithme affiché si différent. Ne valide pas une empreinte inconnue.
 5. Coche la confirmation et clique sur **Tester et enregistrer**. Le serveur vérifie l’empreinte avant toute authentification, et refuse une empreinte modifiée lors des connexions suivantes.
 6. Ouvre un **Terminal**. Le bouton **+** ouvre une session supplémentaire avec l’utilisateur SSH configuré, sans l’obliger à être root. **Retirer** supprime uniquement le profil et ses sessions PowerPilot AI, sans supprimer de fichiers ni arrêter la machine distante.
@@ -110,7 +132,7 @@ Les nouveaux conteneurs utilisent le partage automatiquement. Aucun ancien conte
 
 ### SSHFS
 
-La configuration du partage, le chemin de la machine hôte, le service SFTP et les actions de montage sont regroupés dans **Environnements → Dossier partagé** (depuis 0.6.2). L’application Fichiers partagés est réservée à la navigation dans les fichiers.
+La configuration du partage, le chemin de la machine hôte, le service SFTP et les actions de montage sont regroupés dans **Environnements → Montages partagés**. L’application Fichiers partagés est réservée à la navigation dans les fichiers.
 
 Le service Compose `shared-sftp` fournit un serveur OpenSSH indépendant, limité à un compte SFTP `powerpilot-share` et au dossier partagé. Il ne modifie pas le SSH système de l’hôte. Seules les clés publiques des machines autorisées sont présentes dans `data/shared-control/` ; la clé hôte est conservée dans un volume Docker distinct, `shared_host_keys`. La clé privée de chaque montage est générée sur sa machine distante, jamais dans le trousseau de connexion administrateur.
 
@@ -124,7 +146,7 @@ POWERPILOT_SHARE_BIND=0.0.0.0
 Utilise idéalement l’adresse privée ou VPN du serveur. Vérifie les règles du routeur/pare-feu si les machines sont hors du réseau ; PowerPilot ne les modifie pas. Le service installe OpenSSH depuis les dépôts Alpine au premier démarrage de son conteneur.
 
 1. Ajoute une connexion SSH distante dans **Environnements**.
-2. Ouvre **Environnements → Dossier partagé**. Indique l'adresse IP ou DNS de PowerPilot joignable depuis la machine distante, ainsi que le port SFTP (2222 par défaut).
+2. Ouvre **Environnements → Montages partagés**. Indique l'adresse IP ou DNS de PowerPilot joignable depuis la machine distante, ainsi que le port SFTP (2222 par défaut).
 3. Clique sur **Monter /shared**. Le compte distant doit être root ou disposer de sudo non interactif (`sudo -n`). Un Linux avec systemd, FUSE et un accès aux dépôts de logiciels est requis. SSHFS est installé si nécessaire sur Debian/Ubuntu, ou sur une distribution avec dnf proposant fuse-sshfs.
 4. Le montage utilise la clé hôte vérifiée à partir du service local, la clé dédiée du client, un montage systemd et un automount persistant. Le bouton **Tester** vérifie l'état du montage. Si `/shared` contient déjà des données ou un autre montage, PowerPilot refuse de l'écraser.
 5. **Désactiver** révoque la clé pour les nouvelles connexions et retire le montage. Si la machine distante est inaccessible, la clé reste révoquée, mais il faut réessayer le nettoyage lorsqu'elle revient en ligne ; une session SFTP déjà active peut subsister jusqu'à sa fermeture.
@@ -135,7 +157,7 @@ Le service SFTP, les données et les montages distants sont indépendants du ser
 
 ### Comptes dédiés (recommandé)
 
-1. Ouvre **Comptes IA → Comptes dédiés** et crée un compte Codex ou Claude Code. Le téléchargement de l’image Linux et l’installation officielle se font en arrière-plan.
+1. Ouvre **Comptes IA → Dédiés aux agents** et crée un compte Codex ou Claude Code. Le téléchargement de l’image Linux et l’installation officielle se font en arrière-plan.
 2. Pour Codex, clique sur **Connecter** et saisis le code temporaire sur le site officiel (la connexion par code doit être activée dans les paramètres ChatGPT). Pour Claude Code, termine `claude auth login` dans le terminal ouvert par PowerPilot.
 3. Clique sur **Vérifier la connexion**. Le moteur doit être connecté à un abonnement ChatGPT ou Claude ; les conversations gérées ne sélectionnent pas de fournisseur API payant séparément.
 
@@ -161,7 +183,7 @@ Cette première version fournit les conversations interactives, sans planificati
 Le mode historique Codex par environnement utilise le [serveur officiel Codex](https://learn.chatgpt.com/docs/app-server), en JSONL sur l’entrée et la sortie standard d’une commande Docker ou SSH. Aucun port réseau supplémentaire n’est ouvert et PowerPilot AI ne lit pas les jetons enregistrés par Codex.
 
 1. Dans **ChatGPT → Paramètres → Sécurité**, active la connexion par code (device code). Pour un espace de travail administré, cette option peut dépendre de l’administrateur.
-2. Ouvre **Comptes IA → Codex · ancien mode**. Choisis un conteneur démarré, la machine hôte configurée ou un environnement distant.
+2. Ouvre **Comptes IA → Codex sur Linux**. Choisis un conteneur démarré, la machine hôte configurée ou un environnement distant.
 3. Si Codex est absent, clique sur **Installer Codex**. L’installateur officiel est lancé dans le terminal de cet environnement. Après installation, reviens dans Comptes IA et actualise. Mets Codex à jour si sa version est trop ancienne pour le mode par code.
 4. Clique sur **Connecter ChatGPT**. PowerPilot affiche un code temporaire et un lien OpenAI. Ouvre ce lien, entre uniquement ton propre code et accepte la connexion. PowerPilot affiche automatiquement le résultat. Les tentatives peuvent être annulées ; elles expirent après dix minutes dans PowerPilot.
 5. **Vérifier la connexion et le quota** consulte les limites Codex via le serveur officiel, sans envoyer de demande de génération. **Déconnecter** utilise la déconnexion officielle Codex.
@@ -179,7 +201,7 @@ PowerPilot AI utilise le flux officiel [Sign in with ChatGPT pour outils open so
    ssh -N -L 1455:127.0.0.1:8085 utilisateur@IP_DU_VPS
    ```
 
-2. Dans **Comptes IA → ChatGPT · OAuth direct**, choisis un nom, vérifie le port local et prépare la connexion.
+2. Dans **Comptes IA → OAuth direct**, choisis un nom, vérifie le port local et prépare la connexion.
 3. Clique sur **Continuer avec ChatGPT**. Termine la connexion sur le site officiel. Le navigateur revient à l’adresse locale via le tunnel ; retourne dans PowerPilot AI.
 4. Charge les modèles, choisis-en un et clique sur **Tester (quota)**. La requête est envoyée seulement à ta demande. Tu peux gérer l’utilisation sur [ChatGPT](https://chatgpt.com/settings/usage).
 5. Tu peux renommer, reconnecter, déconnecter ou retirer les comptes. Si la révocation distante échoue, les jetons locaux sont quand même effacés ; vérifie les autorisations dans ChatGPT.
@@ -188,7 +210,7 @@ Les jetons sont conservés dans `data/ai/accounts.enc`, chiffrés avec AES-256-G
 
 ### Claude Code
 
-Dans **Comptes IA → Claude Code**, choisis un environnement démarré ou une connexion SSH configurée. PowerPilot AI vérifie l’état d’authentification de la [CLI officielle Claude Code](https://code.claude.com/docs/en/cli-reference).
+Dans **Comptes IA → Claude sur Linux**, choisis un environnement démarré ou une connexion SSH configurée. PowerPilot AI vérifie l’état d’authentification de la [CLI officielle Claude Code](https://code.claude.com/docs/en/cli-reference).
 
 - **Installer dans le terminal** lance l’installateur officiel dans l’environnement choisi. Bash, curl, accès Internet et suffisamment de mémoire sont nécessaires.
 - **Connexion Claude Code** lance `claude auth login` dans son terminal. Suis la procédure proposée par Claude Code ; tous ses modes d’authentification restent accessibles.
@@ -201,7 +223,7 @@ PowerPilot AI n’extrait pas et ne réutilise pas les jetons privés de Claude 
 
 ### Depuis l’interface (0.5.0 et suivantes)
 
-Ouvre **Mises à jour**, vérifie la version disponible, puis clique sur **Installer**. Toutes les mises à jour du dépôt sont prises en charge : modifications applicatives, dépendances npm, images et configuration Compose, et scripts de déploiement. Un conteneur ponctuel de mise à jour récupère le code, arrête le service Web, exécute la préparation des dépendances et recrée les services PowerPilot AI. Il vérifie le démarrage de la nouvelle version. En cas d’échec, il restaure la révision Git précédente, ses dépendances et les services correspondants. Les sessions de terminal peuvent être interrompues, mais les conteneurs d’environnement et les données de PowerPilot AI restent en place.
+Ouvre **Démarrer → Mises à jour**, vérifie la version disponible, puis clique sur **Installer**. Toutes les mises à jour du dépôt sont prises en charge : modifications applicatives, dépendances npm, images et configuration Compose, et scripts de déploiement. Un conteneur ponctuel de mise à jour récupère le code, arrête le service Web, exécute la préparation des dépendances et recrée les services PowerPilot AI. Il vérifie le démarrage de la nouvelle version. En cas d’échec, il restaure la révision Git précédente, ses dépendances et les services correspondants. Les sessions de terminal peuvent être interrompues, mais les conteneurs d’environnement et les données de PowerPilot AI restent en place.
 
 Les dépendances sont réinstallées seulement quand le verrou npm change. Les images nécessaires sont téléchargées si absentes. Aucun conteneur d’environnement créé par PowerPilot AI n’est recréé par Compose. Les mises à jour n’incluent pas l’OS de l’hôte ni le moteur Docker lui-même. Une modification Git locale ou un historique divergent nécessite toujours une intervention volontaire.
 

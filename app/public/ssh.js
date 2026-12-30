@@ -1,23 +1,28 @@
 let sshKeys=[],sshMode='local',sshTarget='remote',sshHostAddress='host.docker.internal',sshHostName='Machine hôte',sshFingerprint=null,sshBusy=false,keyBusy=false,exportId=null;
 function sshStatus(id,text,kind=''){$(id).textContent=text;$(id).className='ssh-status'+(kind?' '+kind:'')}
 function setSshMode(mode,target='remote'){
-  if(sshBusy)return;
+  if(sshBusy||envBusy)return;
+  if(mode==='keys'){openApp('sshKeys');return;}
+  if(mode==='share'){openApp('mounts');return;}
   if(mode==='remote'&&target!==sshTarget){
     sshTarget=target;$('sshRemoteForm').reset();clearFingerprint();updateRemoteAuth();
   }
   if(mode==='remote')applyRemoteTarget();
   sshMode=mode;
-  for(const [key,panel] of [['local','envPanelLocal'],['remote','envPanelRemote'],['keys','envPanelKeys'],['share','envPanelShare']])$(panel).hidden=key!==mode;
+  $('envPanelLocal').hidden=mode!=='local';$('envPanelRemote').hidden=mode!=='remote';
   document.querySelectorAll('[data-env-mode]').forEach(b=>{const on=b.dataset.envMode===mode;b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on))});
-  $('envList').hidden=mode==='share';$('envStatus').hidden=mode==='share';
-  if(mode==='share')loadSharedMounts();
-  else if(mode!=='local')loadSshKeys();
+  if(mode==='remote'){
+    $('envCreateTitle').textContent=target==='host'?'Configurer la machine hôte':'Nouvel environnement';
+    loadSshKeys();
+  }else $('envCreateTitle').textContent='Nouvel environnement';
 }
 document.querySelectorAll('[data-env-mode]').forEach(b=>b.addEventListener('click',()=>setSshMode(b.dataset.envMode)));
-$('sshGoKeys').addEventListener('click',()=>setSshMode('keys'));
-$('sshKeysShortcut').addEventListener('click',()=>setSshMode('keys'));
-$('desktop').querySelector('.shortcut[data-open=environments]:not(#sshKeysShortcut)').addEventListener('click',()=>setSshMode('local'));
-$('envRefresh').addEventListener('click',()=>{if(sshMode==='share')loadSharedMounts();else if(sshMode!=='local')loadSshKeys()});
+$('sshGoKeys').addEventListener('click',()=>openApp('sshKeys'));
+$('sshKeyRefresh').addEventListener('click',loadSshKeys);
+$('sshNewKey').addEventListener('click',()=>{
+  const panel=$('sshKeyCreatePanel');panel.hidden=!panel.hidden;$('sshNewKey').textContent=panel.hidden?'+ Ajouter une clé':'Masquer le formulaire';
+  if(!panel.hidden){panel.scrollIntoView({block:'nearest'});$('sshKeyName').focus();}
+});
 function filename(name,suffix){return (name.replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-+|-+$/g,'')||'powerpilot-ssh')+suffix}
 function downloadKey(name,content){
   const url=URL.createObjectURL(new Blob([content],{type:'application/octet-stream'}));
@@ -59,8 +64,7 @@ function applyRemoteTarget(){
 }
 function configureHostEnvironment(item){
   if(sshBusy)return;
-  sshHostAddress=item.host;sshHostName=item.name;setSshMode('remote','host');$('sshRemotePort').value=item.port||22;clearFingerprint();
-  $('sshRemoteForm').scrollIntoView({block:'nearest'});$('sshRemoteUser').focus();
+  beginEnvironmentCreation({mode:'remote',host:item,origin:'environments',context:'Connecte un compte SSH existant du serveur PowerPilot AI.'});
 }
 function remoteAddress(){return {target:sshTarget,host:$('sshRemoteHost').value.trim(),port:Number($('sshRemotePort').value)}}
 function clearFingerprint(){
@@ -105,12 +109,10 @@ $('sshRemoteForm').addEventListener('submit',async event=>{
     ...(auth==='key'?{keyId:$('sshRemoteKey').value}:{password:$('sshRemotePassword').value})};
   lockRemote(true);sshStatus('sshRemoteStatus','Test de la connexion SSH…');
   try{
-    await envApi('/api/remote-environments',body);
+    const item=await envApi('/api/remote-environments',body);
     $('sshRemoteForm').reset();$('sshRemotePassword').value='';clearFingerprint();updateRemoteAuth();applyRemoteTarget();
-    sshStatus('sshRemoteStatus','Connexion SSH testée et enregistrée.','success');await loadEnvironments();
-    if(body.target==='host'){
-      lockRemote(false);setSshMode('local');envStatus.textContent='Machine hôte configurée. Ouvre son terminal.';
-    }
+    sshStatus('sshRemoteStatus','Connexion SSH testée et enregistrée.','success');
+    lockRemote(false);await completeEnvironmentCreation(item);
   }catch(e){sshStatus('sshRemoteStatus',e.message,'error');}
   finally{lockRemote(false);}
 });
@@ -141,7 +143,12 @@ $('sshKeyForm').addEventListener('submit',async event=>{
   event.preventDefault();if(keyBusy)return;
   const mode=$('sshKeyMode').value,body={name:$('sshKeyName').value,mode,...(mode==='import'?{privateKey:$('sshKeyText').value,passphrase:$('sshKeyPass').value}:{})};
   lockKeys(true);sshStatus('sshKeyStatus','Enregistrement de la clé…');
-  try{await envApi('/api/ssh-keys',body);$('sshKeyForm').reset();updateKeyMode();await loadSshKeys();sshStatus('sshKeyStatus','Clé disponible dans le trousseau.','success');}
+  try{
+    const key=await envApi('/api/ssh-keys',body);$('sshKeyForm').reset();updateKeyMode();await loadSshKeys();
+    $('sshKeyCreatePanel').hidden=true;$('sshNewKey').textContent='+ Ajouter une clé';
+    if(!$('environmentCreate').hidden&&sshMode==='remote'&&!$('sshRemoteKey').value){$('sshRemoteKey').value=key.id;updateRemoteSubmit();}
+    sshStatus('sshKeyStatus','Clé disponible dans le trousseau.','success');
+  }
   catch(e){sshStatus('sshKeyStatus',e.message,'error');}
   finally{lockKeys(false);}
 });

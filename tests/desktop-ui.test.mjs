@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+
+class Element{
+  constructor(id='',classes=''){this.id=id;this.classes=new Set(classes.split(' ').filter(Boolean));}
+  children=[];listeners=new Map();attributes={};dataset={};style={};hidden=false;disabled=false;value='';textContent='';title='';
+  classes=new Set();
+  classList={contains:n=>this.classes.has(n),add:n=>this.classes.add(n),remove:n=>this.classes.delete(n),toggle:(n,on)=>{const value=on??!this.classes.has(n);value?this.classes.add(n):this.classes.delete(n);return value;}};
+  get className(){return [...this.classes].join(' ');}
+  set className(value){this.classes=new Set(value.split(' ').filter(Boolean));}
+  get offsetWidth(){return parseInt(this.style.width)||0;}
+  get offsetHeight(){return parseInt(this.style.height)||0;}
+  get offsetLeft(){return parseInt(this.style.left)||0;}
+  get offsetTop(){return parseInt(this.style.top)||0;}
+  addEventListener(name,fn){this.listeners.set(name,fn);}
+  removeEventListener(name){this.listeners.delete(name);}
+  setAttribute(name,value){this.attributes[name]=String(value);}
+  getAttribute(name){return this.attributes[name]??null;}
+  removeAttribute(name){delete this.attributes[name];}
+  append(...items){
+    for(const item of items){if(item&&typeof item==='object')item.parent=this;this.children.push(item);}
+    if(!this.value&&this.children[0]?.value)this.value=this.children[0].value;
+  }
+  replaceChildren(...items){this.children=[];this.value='';this.append(...items);}
+  remove(){if(this.parent)this.parent.children=this.parent.children.filter(child=>child!==this);}
+  querySelectorAll(selector){return this.selectors?.[selector]??[];}
+  querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
+  closest(selector){return selector==='[data-open]'&&this.dataset.open?this:null;}
+  scrollIntoView(){}
+  focus(){this.focused=true;}
+  contains(node){return node===this||this.children.some(child=>child?.contains?.(node));}
+}
+const html=await readFile('app/public/index.html','utf8');
+const scripts={};
+for(const name of ['desktop','environments','ai','codex'])scripts[name]=await readFile('app/public/'+name+'.js','utf8');
+function nodesFromHtml(){
+  const nodes=new Map();
+  for(const id of html.matchAll(/\bid="([^"]+)"/g))nodes.set(id[1],new Element(id[1]));
+  const $=id=>{if(!nodes.has(id))throw Error('Élément HTML manquant : '+id);return nodes.get(id);};
+  return {nodes,$};
+}
+test('Bureau 2.0 : lancement, fenêtres centrées, réduction, restauration, paramètres et recherche',()=>{
+  const {nodes,$}=nodesFromHtml(),wins=[];
+  for(const match of html.matchAll(/<section class="window" id="([^"]+)" hidden data-width="(\d+)" data-height="(\d+)" data-icon="([^"]+)" aria-label="([^"]+)"/g)){
+    const w=$(match[1]);w.className='window';w.hidden=true;w.dataset={width:match[2],height:match[3],icon:match[4]};w.setAttribute('aria-label',match[5]);
+    const controls=['min','max','close'].map(action=>{const b=new Element();b.dataset.action=action;return b;});
+    w.selectors={'[data-action]':controls,'[data-action=max]':[controls[1]],'.titlebar':[new Element()]};wins.push(w);
+  }
+  assert.equal(wins.length,12);
+  const desktop=$('desktop');desktop.clientWidth=1280;desktop.clientHeight=794;
+  const top=new Element();top.style.height='54px';desktop.selectors={'.top':[top]};
+  const settings=['system','updates','about'].map(id=>{const b=new Element();b.dataset.settings=id;return b;});
+  const start=$('startMenu');start.hidden=true;
+  const startEntries=[['agents','agents conversations IA'],['sshKeys','clés SSH trousseau'],['settings','paramètres état système']];
+  const groups=startEntries.map(([id,search])=>{
+    const group=new Element(),button=new Element();button.dataset={open:id,search};group.selectors={'[data-open]':[button]};return group;
+  });
+  start.selectors={'.start-group':groups};
+  const doc=new Element();doc.getElementById=$;doc.createElement=()=>new Element();
+  doc.selectors={'.window':wins,'.settings-panel':['system','updates','about'].map($),'[data-settings]':settings};
+  const opened=[],window=new Element();let terminalClosed=0;
+  const ctx=vm.createContext({document:doc,window,requestAnimationFrame:fn=>fn(),
+    loadEnvironments:()=>opened.push('environments'),loadSshKeys:()=>opened.push('sshKeys'),loadNote:()=>opened.push('note'),
+    loadShared:()=>opened.push('shared'),loadAiAccounts:()=>opened.push('aiAccounts'),loadAgentConversations:()=>opened.push('agents'),
+    loadSharedMounts:()=>opened.push('mounts'),loadAgentChoices:()=>opened.push('agentSetup'),
+    refreshUpdate:()=>opened.push('updates'),refresh:()=>opened.push('system'),
+    resizeTerminal(){},currentSession:()=>null,sessions:new Map(),closeTerminal:()=>terminalClosed++,
+    confirm:()=>true
+  });
+  vm.runInContext(scripts.desktop,ctx);
+  const run=source=>vm.runInContext(source,ctx);
+  run("openApp('environments')");
+  assert.equal($('environments').hidden,false);
+  assert.equal($('environments').style.width,'1000px');assert.equal($('environments').style.left,'140px');
+  assert.equal($('environments').style.top,'89px');
+  const task=$('taskbar').children[0];assert.equal(task.dataset.open,'environments');
+  doc.listeners.get('click')({target:task});assert.equal($('environments').hidden,true);assert.equal($('taskbar').children.length,1);
+  doc.listeners.get('click')({target:task});assert.equal($('environments').hidden,false);
+  run("openApp('terminal');maximizeApp(document.getElementById('terminal'))");
+  assert.equal($('terminal').classList.contains('max'),true);
+  run("toggleTask('terminal')");assert.equal($('terminal').hidden,true);assert.equal(terminalClosed,0);assert.equal(run('active'),'environments');
+  run("toggleTask('terminal')");assert.equal($('terminal').hidden,false);assert.equal($('terminal').classList.contains('max'),true);
+  run("closeApp('terminal')");assert.equal(terminalClosed,1);assert.equal($('taskbar').children.length,1);
+  run("openApp('updates');openApp('about')");
+  assert.equal($('settings').hidden,false);assert.equal($('about').hidden,false);assert.equal($('updates').hidden,true);
+  assert.equal($('taskbar').children.filter(b=>b.dataset.open==='settings').length,1);
+  run("openApp('sshKeys')");assert.ok(opened.includes('sshKeys'));assert.equal($('sshKeys').hidden,false);
+  $('startButton').listeners.get('click')();assert.equal(start.hidden,false);
+  $('startSearch').value='cles';$('startSearch').listeners.get('input')();
+  assert.equal(groups[0].hidden,true);assert.equal(groups[1].hidden,false);assert.equal(groups[2].hidden,true);
+  doc.listeners.get('click')({target:groups[1].selectors['[data-open]'][0]});
+  assert.equal(start.hidden,true);assert.equal(run('active'),'sshKeys');
+  desktop.clientWidth=390;desktop.clientHeight=694;window.listeners.get('resize')();
+  assert.equal($('sshKeys').style.width,'374px');
+});
+test('Comptes IA : un même formulaire de création revient vers Codex et Claude avec le nouvel environnement sélectionné',async()=>{
+  const {nodes,$}=nodesFromHtml();
+  const local=[{id:'a'.repeat(64),name:'Ubuntu',image:'ubuntu:24.04',state:'running'}],remote=[];
+  let seq=0;
+  const requests=[],opened=[],closed=[];
+  for(const id of ['environments','aiAccounts','environmentCreate'])$(id).hidden=true;
+  const document=new Element();document.createElement=()=>new Element();
+  const modes=['managed','codex','claude','openai'].map(mode=>{const b=new Element();b.dataset.aiMode=mode;return b;});
+  document.selectors={'[data-ai-mode]':modes};
+  $('envMemory').value='1024';$('envCpus').value='1';$('envImage').value='ubuntu:24.04';
+  const fetch=async(path,options)=>{
+    requests.push([path,options?.method]);
+    let body={};
+    if(path==='/api/environments'){
+      if(options?.method==='POST'){const input=JSON.parse(options.body);body={id:('bc'[seq++]).repeat(64),...input,state:'running'};local.push(body);}
+      else body=local;
+    }else if(path==='/api/remote-environments')body=remote;
+    else if(path.includes('/status'))body={installed:false,connected:false};
+    return {ok:true,status:200,json:async()=>body};
+  };
+  const ctx=vm.createContext({$,document,fetch,location:{protocol:'http:',hostname:'localhost',host:'localhost',port:''},
+    window:new Element(),ResizeObserver:class{observe(){}},requestAnimationFrame:fn=>fn(),
+    openApp:id=>{opened.push(id);$(id).hidden=false;},closeApp:id=>{closed.push(id);$(id).hidden=true;},
+    sshBusy:false,setSshMode(){},loadManagedAccounts(){},navigator:{clipboard:{writeText:async()=>{}}},
+    prompt(){},confirm:()=>true,setTimeout:()=>0,clearTimeout(){},WebSocket:class{static OPEN=1;}
+  });
+  for(const name of ['environments','ai','codex'])vm.runInContext(scripts[name],ctx);
+  await vm.runInContext("setAiMode('codex')",ctx);
+  $('codexNewEnvironment').listeners.get('click')();
+  assert.equal($('environmentCreate').hidden,false);
+  $('envName').value='Depuis Codex';
+  await $('envCreate').listeners.get('submit')({preventDefault(){}});
+  assert.equal($('environmentCreate').hidden,true);assert.equal($('codexTarget').value,'b'.repeat(64));
+  assert.equal(vm.runInContext('aiMode',ctx),'codex');
+  await vm.runInContext("setAiMode('claude')",ctx);
+  $('claudeNewEnvironment').listeners.get('click')();
+  $('envName').value='Depuis Claude';
+  await $('envCreate').listeners.get('submit')({preventDefault(){}});
+  assert.equal($('environmentCreate').hidden,true);assert.equal($('claudeTarget').value,'c'.repeat(64));
+  assert.equal(vm.runInContext('aiMode',ctx),'claude');
+  assert.equal(closed.length,2);
+  assert.equal(requests.filter(([path,method])=>path==='/api/environments'&&method==='POST').length,2);
+  // Le même mécanisme est utilisé par le formulaire SSH, à partir de son objet retourné.
+  $('claudeNewEnvironment').listeners.get('click')();
+  const ssh={id:'ssh-'+'d'.repeat(32),name:'VPS distant',kind:'ssh',state:'remote'};
+  remote.push(ssh);
+  await vm.runInContext(`completeEnvironmentCreation(${JSON.stringify(ssh)})`,ctx);
+  assert.equal($('claudeTarget').value,ssh.id);
+  assert.equal(vm.runInContext('envCreation',ctx),null);
+});
+test('HTML : identifiants uniques, formulaires séparés et ressources du bureau',async()=>{
+  const unique=new Set();
+  for(const [,id] of html.matchAll(/\bid="([^"]+)"/g)){assert.equal(unique.has(id),false,id);unique.add(id);}
+  for(const name of ['desktop','system','environments','ssh','shared','mounts','ai','codex','agents']){
+    const script=await readFile('app/public/'+name+'.js','utf8');
+    for(const [,id] of script.matchAll(/\$\(['"]([^'"]+)['"]\)/g))assert.ok(unique.has(id),name+': '+id);
+    assert.match(html,new RegExp('/assets/'+name+'\\.js'));
+  }
+  assert.match(html,/\/assets\/desktop\.css/);
+  assert.equal((html.match(/class="shortcut"/g)||[]).length,4);
+  assert.match(html,/data-open="sshKeys"/);
+});

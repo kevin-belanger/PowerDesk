@@ -173,8 +173,8 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js'].includes(path)){
-      res.writeHead(200,{...headers,'Content-Type':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
+    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css'].includes(path)){
+      res.writeHead(200,{...headers,'Content-Type':path.endsWith('.css')?'text/css; charset=utf-8':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
       const [file,type]=assets[path];
@@ -297,7 +297,7 @@ const server = http.createServer(async (req, res) => {
       if(path==='/api/remote-environments')return json(res,201,await ssh.createRemote(body));
       if(remoteRename)return json(res,200,await ssh.renameRemote(remoteRename[1],body));
       if(remoteAction){
-        if(sharedMounts.has(remoteAction[1]))return json(res,409,{error:'Désactive d’abord le montage dans Environnements → Dossier partagé.'});
+        if(sharedMounts.has(remoteAction[1]))return json(res,409,{error:'Désactive d’abord le montage dans Environnements → Montages partagés.'});
         const result=await ssh.deleteRemote(remoteAction[1]);
         for(const ws of wss.clients)if(ws.environmentId===remoteAction[1])ws.terminate();
         return json(res,200,result);

@@ -7,121 +7,34 @@
 <link rel="stylesheet" href="/assets/xterm.css">
 <script src="/assets/xterm.js"></script>
 <script src="/assets/addon-fit.js"></script>
-<style>
-:root{color-scheme:dark;--bg:#101E30;--panel:#131e2b;--border:#26394b;--muted:#8fa6bb;--accent:#14B8A6;--fg:#F1F5F9;--bar:54px;font:14px Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:#101E30;color:var(--fg);overflow:hidden}button,input,textarea{font:inherit}button{cursor:pointer;color:inherit}button:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:disabled{opacity:.5;cursor:not-allowed}
-#desktop{height:calc(100dvh - var(--bar));position:relative;overflow:hidden;background:radial-gradient(ellipse at 85% 5%,#14b8a625 0,transparent 55%),radial-gradient(ellipse at 10% 95%,#253951 0,transparent 60%),#101E30}
-.top{height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;color:#aec0ce;background:linear-gradient(#0d1823bb,transparent);font-size:12px;letter-spacing:.02em}.brand{display:flex;align-items:center;gap:10px;color:#f1f8fa;font-weight:700;font-size:16px;letter-spacing:-.03em}.release-label{font-size:10px;font-weight:600;color:#8fa6bb;letter-spacing:0;padding:3px 6px;border:1px solid #3c5665;border-radius:5px}.update-available::before{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:#f1bf63;box-shadow:0 0 6px #f1bf6388}.shortcut[data-open=updates]{position:relative}.brand-mark{display:block;flex:none;width:26px;height:26px;object-fit:contain}.conn{display:flex;align-items:center;gap:6px}.dot{display:inline-block;width:8px;height:8px;background:#697a89;border-radius:50%}.dot.online{background:#50d996;box-shadow:0 0 12px #50d99666}
-.shortcuts{position:absolute;left:19px;top:78px;display:flex;flex-direction:column;gap:12px;z-index:1}.shortcut{display:flex;flex-direction:column;gap:7px;align-items:center;width:90px;border:1px solid transparent;padding:10px 4px;background:transparent;border-radius:10px;font-size:12px;line-height:1.3;text-align:center}.shortcut:hover{background:#ffffff0d;border-color:#ffffff18}.app-icon{display:grid;place-items:center;width:44px;height:44px;border:1px solid #ffffff22;border-radius:13px;font-size:24px;line-height:1;background:linear-gradient(145deg,#2d665e,#173e42);color:#b4f4de;box-shadow:0 6px 14px #0003}.app-icon.note{background:linear-gradient(145deg,#745a33,#48371e);color:#ffe3a4}.app-icon.update{background:linear-gradient(145deg,#365b78,#224857);color:#bef4f2}.app-icon.about{background:linear-gradient(145deg,#354d70,#243550);color:#a9d1ff}.watermark{position:absolute;right:30px;bottom:30px;text-align:right;color:#ffffff33;font-size:12px;pointer-events:none}
-.window{position:absolute;display:flex;flex-direction:column;min-width:290px;min-height:240px;max-width:100%;max-height:100%;background:var(--panel);border:1px solid #385064;border-radius:13px;box-shadow:0 24px 70px #0007;overflow:hidden;resize:both;z-index:2}.window[hidden]{display:none}.window.focused{border-color:#547787}.window.max{inset:56px 0 0!important;width:100%!important;height:calc(100% - 56px)!important;border-radius:0;resize:none}.titlebar{height:44px;padding:0 10px 0 14px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;background:#1a2938;border-bottom:1px solid #2b4050;touch-action:none;user-select:none;cursor:grab}.titlebar:active{cursor:grabbing}.window-title{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:#dce9f2}.window-title span{color:var(--accent);font-size:16px}.controls{display:flex;gap:2px}.controls button{background:none;border:none;width:30px;height:28px;border-radius:5px;font-size:15px;color:#b8cada}.controls button:hover{background:#ffffff15}.controls button[data-action=close]:hover{background:#a03440;color:white}.content{padding:24px;overflow:auto;flex:1}h1,h2,p{margin:0}h1{font-size:28px;letter-spacing:-.04em;line-height:1.2}h2{font-size:14px;letter-spacing:-.01em}p{line-height:1.55;color:var(--muted)}.hero{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:22px}.hero p{margin-top:7px}.pill{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid #39605b;border-radius:20px;font-size:11px;color:#94e5c7;white-space:nowrap;background:#1c3936}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:20px}.metric{padding:15px;background:#192735;border:1px solid #2a3c4b;border-radius:9px;min-width:0}.metric label{font-size:11px;color:var(--muted);display:block;margin-bottom:8px}.metric strong{font-size:23px;letter-spacing:-.04em;font-weight:650;overflow-wrap:anywhere}.metric small{display:block;color:var(--muted);font-size:10px;margin-top:4px}.section{display:flex;align-items:center;justify-content:space-between;margin:0 0 10px}.section small{color:var(--muted)}.details{border:1px solid #2a3c4b;border-radius:9px;background:#152230}.details div{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;gap:16px;border-bottom:1px solid #2a3c4b}.details div:last-child{border:0}.details dt{color:var(--muted)}.details dd{margin:0;text-align:right;overflow-wrap:anywhere;font-size:12px;font-family:ui-monospace,monospace}.button{display:inline-flex;align-items:center;justify-content:center;background:#234b4a;border:1px solid #376b65;border-radius:7px;padding:8px 12px;color:#c5f0e7;font-size:12px;font-weight:600}.button:hover{background:#2f615b}.secondary{background:#1b2c3a;border-color:#35495b;color:var(--fg)}.footerline{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:15px;font-size:11px;color:var(--muted)}.note-content{display:flex;flex-direction:column;gap:13px}.note-content textarea{width:100%;flex:1;min-height:120px;resize:none;background:#0e1925;color:#e6edf5;padding:14px;line-height:1.65;border:1px solid #324758;border-radius:8px}.about-copy{display:grid;gap:14px}.about-copy code{display:block;padding:12px;background:#0e1925;border:1px solid #324758;border-radius:8px;color:#9ae5ca;overflow-wrap:anywhere;user-select:all}.dock{height:var(--bar);display:flex;align-items:center;gap:8px;background:#0d1723;border-top:1px solid #293e4d;padding:0 14px;position:relative;z-index:10000}.dock-button{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:8px;border:1px solid transparent;background:none;color:#9bb3c5;position:relative;white-space:nowrap}.dock-button:hover,.dock-button.active{background:#1d3041;border-color:#2f4b61;color:#f0f8ff}.dock-button.open:after{content:"";position:absolute;height:2px;background:var(--accent);border-radius:3px;bottom:2px;left:25%;right:25%}.dock-button .glyph{font-size:17px;color:#7fd2cf}.dock-button .glyph.note{color:#ecc27d}.dock-button .glyph.about{color:#94c5f9}.dock-divider{width:1px;height:25px;background:#324454}.dock-spacer{flex:1}.clock{text-align:right;color:#bacfdd;font-size:12px;line-height:1.35;white-space:nowrap}.clock span{display:block;font-size:10px;color:#7f9aaf}
-@media(max-width:700px){.top{padding:0 13px}.shortcuts{left:10px;top:60px;flex-direction:row;gap:1px}.shortcut{width:73px}.app-icon{width:36px;height:36px;font-size:18px}.window:not(.max){left:8px!important;top:150px!important;width:calc(100% - 16px)!important;height:calc(100% - 160px)!important;resize:none;min-width:0}.content{padding:16px}.hero{margin-bottom:15px}.metrics{gap:6px}.metric{padding:10px}.metric strong{font-size:18px}.metric label{font-size:10px}.dock{padding:0 8px;gap:2px}.dock-button{padding:8px 10px}.dock-button .dock-label{display:none}.dock-divider{margin:0 3px}.watermark{display:none}.top .host-name{display:none}h1{font-size:23px}.window.max{top:56px}.details div{padding:10px}.details dt{font-size:12px}}
-.env-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #2a3c4b;border-radius:9px;background:#192735;padding:13px;margin-bottom:9px}.env-info{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 8px;min-width:0}.env-info strong{overflow-wrap:anywhere}.env-info small{grid-column:2;color:var(--muted)}.env-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.empty-env{padding:15px;border:1px dashed #385064;border-radius:9px}.env-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.env-form label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}.env-form input,.env-form select{font:inherit;color:var(--fg);background:#0e1925;border:1px solid #324758;border-radius:7px;padding:9px;min-width:0;width:100%}.env-form .button{grid-column:1/-1;justify-self:end}.term-content{display:flex;flex-direction:column;background:#0d1723;padding:10px;min-height:0;flex:1}.terminal-surface{flex:1;min-height:0;overflow:hidden;position:relative}.terminal-pane{position:absolute;inset:0;overflow:hidden}.terminal-pane[hidden],.terminal-empty[hidden]{display:none}.terminal-tabs-bar{display:flex;align-items:center;gap:6px;padding:6px 8px 0;background:#131e2b;border-bottom:1px solid #2b4050;flex-shrink:0}.terminal-tabs{display:flex;flex:1;min-width:0;gap:4px;overflow-x:auto;scrollbar-width:thin}.terminal-tab{display:flex;align-items:center;min-width:90px;max-width:225px;flex:0 0 auto;background:#192735;border:1px solid #2a3c4b;border-radius:7px 7px 0 0;color:#9fb3c4}.terminal-tab.selected{background:#0d1723;border-color:#376b65;color:#f1f5f9;box-shadow:inset 0 2px var(--accent)}.terminal-tab button,.terminal-new{border:0;background:none;color:inherit;min-width:0;height:32px}.terminal-tab-label{display:flex;align-items:center;gap:7px;flex:1;padding:0 8px;font-size:12px}.terminal-tab-label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.terminal-tab-label .dot{flex-shrink:0}.terminal-tab-close{font-size:17px;width:27px;flex:none;border-radius:5px}.terminal-tab-close:hover{background:#a03440;color:white}.terminal-new{font-size:23px;width:32px;flex:none;border-radius:5px;color:var(--accent)}.terminal-new:hover{background:#1d3041}.terminal-empty{position:absolute;inset:0;display:grid;place-content:center;gap:12px;text-align:center}.terminal-footer{font-size:11px;color:var(--muted);padding:7px 4px 0;flex-shrink:0}.logout{background:none;border:1px solid #3c5665;border-radius:6px;color:#a9bccd;padding:5px 8px;font-size:11px}.shortcut[data-open=environments] .app-icon{background:linear-gradient(145deg,#3b6279,#263d56)}@media(max-width:700px){.shortcuts{flex-wrap:wrap;max-width:100%;gap:0}.shortcut{width:66px;font-size:10px;padding:7px 2px}.env-row{align-items:flex-start;flex-direction:column}.env-form{grid-template-columns:1fr 1fr}.dock-button{padding:8px 6px}}
-
-.env-modes{display:flex;gap:5px;flex-wrap:wrap;margin:12px 0 16px;padding:4px;background:#0e1925;border:1px solid #2a3c4b;border-radius:8px}.env-modes button{background:transparent;border:0;border-radius:5px;padding:9px 11px;color:var(--muted);font-size:12px;font-weight:600}.env-modes button.selected{color:#c5f0e7;background:#234b4a}.env-panel[hidden],.ssh-field[hidden],.ssh-trust[hidden],.ssh-export[hidden]{display:none}.ssh-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.ssh-form label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}.ssh-form input,.ssh-form select,.ssh-form textarea,.ssh-export input{font:inherit;color:var(--fg);background:#0e1925;border:1px solid #324758;border-radius:7px;padding:9px;min-width:0;width:100%}.ssh-form textarea{min-height:95px;resize:vertical;font-family:ui-monospace,monospace}.ssh-form .wide{grid-column:1/-1}.ssh-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.ssh-trust{border:1px solid #385064;border-radius:8px;padding:12px;background:#152230;display:grid;gap:8px}.ssh-trust code,.key-fingerprint{overflow-wrap:anywhere;font-family:ui-monospace,monospace;font-size:11px}.ssh-trust .ssh-check{flex-direction:row;align-items:flex-start;gap:8px;color:var(--fg)}.ssh-check input[type=checkbox]{width:auto;margin:3px 0}.ssh-key-card{display:grid;gap:8px;border:1px solid #2a3c4b;border-radius:8px;background:#192735;padding:12px;margin-bottom:9px}.ssh-key-card .key-fingerprint{color:var(--muted)}.ssh-key-card .ssh-actions{justify-content:flex-start}.ssh-export{border:1px solid #896338;background:#30271c;border-radius:8px;padding:12px;margin:10px 0;display:grid;gap:9px}.ssh-status{font-size:12px;color:var(--muted);margin:9px 0}.ssh-status.error{color:#ffb6a8}.ssh-status.success{color:#85e3b5}.ssh-key-card strong{overflow-wrap:anywhere}@media(max-width:520px){.ssh-form{grid-template-columns:1fr}.ssh-form .wide{grid-column:auto}}
-.host-environment{border-color:#376b65;background:#192e37}.host-environment .env-info strong{color:#c5f0e7}
-
-/* Explorateur de fichiers */
-.shared-window-content{display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden}
-.explorer-nav,.explorer-actions{display:flex;align-items:center;gap:5px;padding:9px 12px;background:#162432;border-bottom:1px solid #2a3c4b;flex-wrap:wrap}
-.explorer-actions{padding:7px 12px;background:#131e2b}
-.explorer-nav .button,.explorer-actions .button{padding:6px 9px;white-space:nowrap}
-.explorer-nav .nav-icon{font-size:17px;line-height:1;min-width:32px}
-.explorer-path{display:flex;align-items:center;flex:1;min-width:115px;overflow:auto;white-space:nowrap;background:#0e1925;border:1px solid #324758;border-radius:6px;padding:3px 7px;gap:4px}
-.explorer-path button{border:0;background:none;flex:none;color:#b9cece;padding:4px 5px;font-size:12px;border-radius:4px}
-.explorer-path button:hover{background:#234b4a;color:#fff}
-.explorer-path span{color:var(--muted)}
-.explorer-search{margin-left:auto;flex:0 1 170px;min-width:100px;display:flex}
-.explorer-search input{width:100%;min-width:0;padding:7px 9px;background:#0e1925;color:var(--fg);border:1px solid #324758;border-radius:6px;font-size:12px}
-.explorer-body{display:flex;min-height:0;flex:1;overflow:hidden}
-.explorer-sidebar{width:188px;flex:0 0 188px;min-height:0;overflow:auto;border-right:1px solid #2a3c4b;background:#111c28;padding:12px 7px}
-.explorer-sidebar .tree-label{display:block;font-weight:600;font-size:11px;color:#8fa6bb;margin:2px 9px 10px}
-.tree-row{display:flex;align-items:center;gap:2px;border-radius:5px;min-width:max-content;padding:3px 3px}
-.tree-row.current{background:#234b4a;color:#d4f6ec}
-.tree-row:hover:not(.current){background:#1c2e3c}
-.tree-toggle,.tree-open{border:0;background:none;color:inherit;padding:3px 4px;font-size:12px;white-space:nowrap}
-.tree-toggle{width:17px;color:#90a7ba;flex:none}
-.tree-open{display:flex;align-items:center;gap:7px;max-width:260px}
-.tree-open span:last-child{overflow:hidden;text-overflow:ellipsis}
-.explorer-main{flex:1;min-width:0;min-height:0;overflow:auto;position:relative;background:#131e2b}
-.explorer-main.drag-target{outline:2px dashed var(--accent);outline-offset:-4px;background:#153533}
-.explorer-table{border-collapse:collapse;width:100%;table-layout:fixed;min-width:460px;font-size:12px}
-.explorer-table th{position:sticky;top:0;background:#1a2938;z-index:1;text-align:left;color:#9fb4c6;font-size:11px;font-weight:600;border-bottom:1px solid #35495b;padding:0}
-.explorer-table th button{border:0;background:none;color:inherit;padding:10px;display:block;width:100%;text-align:left;font-size:inherit}
-.explorer-table td{padding:8px 10px;border-bottom:1px solid #253645;color:#b3c6d6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.explorer-table td:first-child{color:var(--fg)}
-.explorer-table tr.file-row{cursor:default;outline:none}
-.explorer-table tr.file-row:hover{background:#1b2d3a}
-.explorer-table tr.file-row.selected{background:#234b4a;box-shadow:inset 3px 0 var(--accent)}
-.explorer-table tr.file-row.cut{opacity:.55}
-.explorer-table tr.file-row:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
-.file-label{display:flex;align-items:center;gap:9px;min-width:0}
-.file-label span:last-child{overflow:hidden;text-overflow:ellipsis}
-.file-glyph{display:inline-block;flex:none;width:15px;height:19px;background:#acc1d3;border:1px solid #d1dfeb;border-radius:2px;position:relative}
-.file-glyph:not(.folder):not(.other)::after{content:"";position:absolute;right:-1px;top:-1px;width:6px;height:6px;background:#5a7890;border-radius:0 0 0 2px}
-.file-glyph.folder{width:19px;height:13px;background:#d6ac64;border:1px solid #e2bf83;border-radius:2px;margin-top:3px}
-.file-glyph.folder::before{content:"";position:absolute;left:0;top:-5px;width:8px;height:4px;background:#bd914c;border-radius:2px 2px 0 0}
-.file-glyph.other{background:#586f82;border-color:#718b9e}
-.explorer-empty{padding:52px 16px;text-align:center;display:grid;gap:9px;justify-items:center}
-.explorer-empty .file-glyph.folder{transform:scale(2.1);margin:6px 0 12px;opacity:.75}
-.explorer-status{padding:8px 12px;border-top:1px solid #2a3c4b;background:#152230;display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);min-height:32px}
-.explorer-status .ssh-status{margin:0;font-size:11px;flex:1;overflow-wrap:anywhere}
-.explorer-menu{position:absolute;z-index:5;background:#1a2938;border:1px solid #385064;border-radius:8px;box-shadow:0 10px 28px #0008;min-width:160px;padding:5px}
-.explorer-menu[hidden],.explorer-empty[hidden]{display:none}
-.explorer-menu button{display:block;width:100%;text-align:left;color:var(--fg);background:none;border:0;border-radius:4px;padding:7px 10px;font-size:12px}
-.explorer-menu button:hover:not(:disabled){background:#234b4a}
-.shared-host-path{font-size:12px;overflow-wrap:anywhere;margin:5px 0 12px}
-.shared-form{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:12px 0}
-.shared-form label{display:grid;gap:5px;font-size:12px;color:var(--muted)}
-.shared-form input{font:inherit;background:#0e1925;color:var(--fg);border:1px solid #324758;border-radius:7px;padding:8px;min-width:0}
-.shared-form label:first-child{flex:1}
-.shared-form input[type=number]{width:85px}
-.shared-mounts .env-row{padding:10px}
-.shortcut[data-open=shared] .app-icon{background:linear-gradient(145deg,#77613c,#49391f);color:#ffe1a3}
-.shortcuts{max-height:calc(100% - 86px);overflow-y:auto;flex-wrap:nowrap;align-content:flex-start}
-@media(max-width:700px){.explorer-sidebar{display:none}.explorer-nav,.explorer-actions{padding:6px;gap:4px}.explorer-actions .button{font-size:11px;padding:5px 6px}.explorer-search{flex:1 1 110px}.shortcuts{max-height:none;overflow:visible;flex-wrap:wrap}.shortcut{width:63px}}
-@media(max-width:1050px){.dock-button .dock-label{display:none}}
-  .ai-account{border:1px solid var(--border,#344751);border-radius:8px;padding:12px;margin:8px 0;display:grid;gap:8px}
-  .codex-code{font:600 27px ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:2px;color:#a2e6d7;padding:12px;background:#0e1925;border:1px solid #324758;border-radius:7px;user-select:all;text-align:center}
-  #codexAttempt [hidden]{display:none}
-  .ai-account[hidden]{display:none}.ai-form input,.ai-form select,.ai-actions select{font:inherit;color:var(--fg);background:#0e1925;border:1px solid #324758;border-radius:7px;padding:9px;min-width:0}
-  .ai-account strong{overflow-wrap:anywhere}.ai-account p{font-size:12px;overflow-wrap:anywhere}
-  .ai-actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center}.ai-actions select{flex:1;min-width:130px}
-  .ai-form{display:grid;gap:10px;margin-top:12px}.ai-form label{display:grid;gap:6px;color:var(--muted);font-size:12px}
-  .ai-command{display:block;padding:10px;margin:8px 0;background:#0c1721;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;color:#bdcdd7;font-size:12px}
-  .ai-link{display:inline-block;color:#77d8ce;font-weight:600;padding:8px 0}.ai-status{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
-#agentCreate[hidden],#agentSend[hidden],#agentStop[hidden],#managedLogin [hidden]{display:none}.agent-chat{display:flex;flex-direction:column;gap:10px;min-height:0}.agent-transcript{flex:1;min-height:180px;overflow:auto;border:1px solid #324758;background:#101c28;border-radius:9px;padding:12px;display:flex;flex-direction:column;gap:10px}.agent-message{white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;border-radius:8px;background:#192b39;max-width:94%;line-height:1.55}.agent-message.user{align-self:flex-end;background:#234b4a}.agent-message strong{display:block;font-size:11px;color:#a4ded2;margin-bottom:5px}.agent-chat textarea,.agent-create textarea{min-height:76px;width:100%;resize:vertical;background:#0e1925;color:var(--fg);border:1px solid #324758;border-radius:8px;padding:10px}.agent-allowed{display:flex;flex-direction:column;gap:7px;max-height:140px;overflow:auto}.agent-allowed label{display:flex;align-items:center;gap:8px}.agent-allowed input{width:auto}.agent-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.agent-top select{flex:1;min-width:120px;font:inherit;background:#0e1925;color:var(--fg);border:1px solid #324758;border-radius:7px;padding:9px}</style>
+<link rel="stylesheet" href="/assets/desktop.css">
 </head>
 <body>
 <main id="desktop">
-  <header class="top"><div class="brand"><img class="brand-mark" src="/assets/brand.png" alt="" width="26" height="26">PowerPilot AI <span class="release-label" id="desktopVersion">—</span></div><div class="conn"><i class="dot" id="connectionDot"></i><span id="connectionText">Connexion…</span><span class="host-name" id="hostName"></span><button class="logout" id="logout">Déconnexion</button></div></header>
-  <nav class="shortcuts" aria-label="Applications">
-    <button class="shortcut" data-open="environments"><span class="app-icon">▣</span>Environnements</button>
-    <button class="shortcut" id="sshKeysShortcut" data-open="environments"><span class="app-icon">⚿</span>Clés SSH</button>
-    <button class="shortcut" data-open="shared"><span class="app-icon">▰</span>Fichiers partagés</button>
-    <button class="shortcut" data-open="aiAccounts"><span class="app-icon">✳</span>Comptes IA</button>
+  <header class="top"><div class="brand"><img class="brand-mark" src="/assets/brand.png" alt="" width="26" height="26">PowerPilot AI <span class="release-label" id="desktopVersion">—</span></div><div class="conn"><i class="dot" id="connectionDot"></i><span id="connectionText">Connexion…</span><span class="host-name" id="hostName"></span><button class="button secondary update-notice" id="updateNotice" data-open="updates" hidden>↻ Mise à jour</button><button class="logout" id="logout">Déconnexion</button></div></header>
+  <nav class="shortcuts" aria-label="Raccourcis du bureau">
     <button class="shortcut" data-open="agents"><span class="app-icon">◈</span>Agents</button>
-    <button class="shortcut" data-open="system"><span class="app-icon">▥</span>Système</button>
-    <button class="shortcut" data-open="note"><span class="app-icon note">≡</span>Bloc-notes</button>
-    <button class="shortcut" data-open="updates"><span class="app-icon update">↻</span>Mises à jour</button>
-    <button class="shortcut" data-open="about"><span class="app-icon about">i</span>À propos</button>
+    <button class="shortcut" data-open="terminal"><span class="app-icon">›_</span>Terminal</button>
+    <button class="shortcut" data-open="shared"><span class="app-icon">▰</span>Fichiers partagés</button>
+    <button class="shortcut" data-open="environments"><span class="app-icon">▣</span>Environnements</button>
   </nav>
-  <section class="window focused" id="system" style="left:132px;top:78px;width: min( calc(100% - 150px), 675px);height:485px" aria-label="Système">
-    <div class="titlebar"><div class="window-title"><span>▥</span>Système</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
-    <div class="content">
+
+  <section class="window" id="settings" hidden data-width="920" data-height="650" data-icon="⚙" aria-label="Paramètres">
+    <div class="titlebar"><div class="window-title"><span>⚙</span>Paramètres</div><div class="controls"><button type="button" data-action="min" aria-label="Réduire" title="Réduire">−</button><button type="button" data-action="max" aria-label="Agrandir" title="Agrandir">□</button><button type="button" data-action="close" aria-label="Fermer" title="Fermer">×</button></div></div>
+    <div class="settings-layout">
+      <aside class="settings-nav" aria-label="Paramètres">
+        <strong>Paramètres</strong>
+        <button type="button" data-settings="system" class="selected" aria-current="page">État du système</button>
+        <button type="button" data-settings="updates">Mises à jour<span id="settingsUpdateIndicator" class="mini-dot" hidden></span></button>
+        <button type="button" data-settings="about">À propos</button>
+      </aside>
+      <div class="settings-body"><div class="settings-panel" id="system"><div class="content">
       <div class="hero"><div><h1>État du serveur</h1><p>Informations en direct sur PowerPilot AI</p></div><div class="pill" id="statusPill"><i class="dot"></i> Connexion…</div></div>
       <div class="metrics"><div class="metric"><label>Version</label><strong id="version">—</strong><small>PowerPilot AI</small></div><div class="metric"><label>Disponibilité</label><strong id="uptime">—</strong><small>Depuis le démarrage</small></div><div class="metric"><label>Mémoire</label><strong id="memory">—</strong><small>Processus Node.js</small></div></div>
       <div class="section"><h2>Environnement d'exécution</h2><small>Conteneur / hôte</small></div>
       <dl class="details"><div><dt>Moteur</dt><dd id="runtime">—</dd></div><div><dt>Plateforme</dt><dd id="platform">—</dd></div><div><dt>Nom de l'environnement</dt><dd id="host">—</dd></div><div><dt>Démarrage</dt><dd id="started">—</dd></div></dl>
       <div class="footerline"><span id="lastSync">En attente de données</span><button class="button secondary" id="refresh">Actualiser</button></div>
-    </div>
-  </section>
-  <section class="window" id="note" hidden style="left:205px;top:120px;width:530px;height:400px" aria-label="Bloc-notes">
-    <div class="titlebar"><div class="window-title"><span>≡</span>Bloc-notes</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
-    <div class="content note-content"><h1>Bloc-notes</h1><p>Texte conservé sur le serveur, même après un redémarrage de PowerPilot AI.</p><textarea id="noteBody" maxlength="20000" placeholder="Écris une note ici…" aria-label="Texte de la note"></textarea><div class="footerline"><span id="noteStatus">Chargement…</span><button class="button" id="saveNote" disabled>Enregistrer</button></div></div>
-  </section>
-  <section class="window" id="updates" hidden style="left:185px;top:100px;width:565px;height:390px" aria-label="Mises à jour">
-    <div class="titlebar"><div class="window-title"><span>↻</span>Mises à jour</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
-    <div class="content">
+    </div></div><div class="settings-panel" id="updates" hidden><div class="content">
       <div class="hero"><div><h1>Mises à jour</h1><p>Distribution du code depuis GitHub</p></div><div class="pill" id="updateBadge">En attente</div></div>
       <div class="metrics" style="grid-template-columns:repeat(2,minmax(0,1fr))">
         <div class="metric"><label>Version en cours</label><strong id="updateCurrent">—</strong><small>Installée</small></div>
@@ -135,30 +48,40 @@
         <button class="button" id="refreshDesktop" hidden>Recharger le bureau</button>
       </div>
       <p style="margin-top:15px;font-size:12px">Les données et les conteneurs d’environnement restent en place. Les services PowerPilot AI peuvent redémarrer et les terminaux connectés seront interrompus.</p>
+    </div></div><div class="settings-panel" id="about" hidden><div class="content about-copy"><div class="brand"><img class="brand-mark" src="/assets/brand.png" alt="" width="26" height="26">PowerPilot AI <span id="aboutVersion" style="color:var(--muted);font-size:13px"></span></div><p>Bureau Web autohébergé avec environnements Linux indépendants.</p><h2>Mise à jour</h2><p>Utilise Paramètres → Mises à jour pour installer les nouvelles versions. En cas de panne, la commande de secours reste disponible depuis le VPS.</p><code>sh powerpilot update</code><p>Gestion SSH centralisée et environnements locaux ou distants. Les agents IA utilisent des conversations persistantes et un service MCP commun.</p></div></div></div>
     </div>
   </section>
-  <section class="window" id="about" hidden style="left:250px;top:105px;width:510px;height:375px" aria-label="À propos">
-    <div class="titlebar"><div class="window-title"><span>i</span>À propos</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
-    <div class="content about-copy"><div class="brand"><img class="brand-mark" src="/assets/brand.png" alt="" width="26" height="26">PowerPilot AI <span id="aboutVersion" style="color:var(--muted);font-size:13px"></span></div><p>Bureau Web autohébergé avec environnements Linux indépendants.</p><h2>Mise à jour</h2><p>Utilise l’application Mises à jour pour installer les nouvelles versions. En cas de panne, la commande de secours reste disponible depuis le VPS.</p><code>sh powerpilot update</code><p>Gestion SSH centralisée et environnements locaux ou distants. Les agents IA seront intégrés dans une prochaine version.</p></div>
+  <section class="window" id="note" hidden data-width="780" data-height="610" data-icon="≡" aria-label="Bloc-notes">
+    <div class="titlebar"><div class="window-title"><span>≡</span>Bloc-notes</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
+    <div class="content note-content"><h1>Bloc-notes</h1><p>Texte conservé sur le serveur, même après un redémarrage de PowerPilot AI.</p><textarea id="noteBody" maxlength="20000" placeholder="Écris une note ici…" aria-label="Texte de la note"></textarea><div class="footerline"><span id="noteStatus">Chargement…</span><button class="button" id="saveNote" disabled>Enregistrer</button></div></div>
   </section>
-  <section class="window" id="environments" hidden style="left:145px;top:76px;width:680px;height:580px" aria-label="Environnements">
-    <div class="titlebar"><div class="window-title"><span>▣</span>Environnements</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
-    <div class="content"><div class="hero"><div><h1>Environnements Linux</h1><p>Machine hôte, conteneurs locaux et connexions SSH</p></div><button id="envRefresh" class="button secondary">Actualiser</button></div>
-      <div id="envList"></div><p id="envStatus" role="status" style="font-size:12px;margin:8px 0 18px">Chargement…</p>
-      <div class="env-modes" aria-label="Configuration">
+
+
+  <section class="window" id="environments" hidden data-width="1000" data-height="670" data-icon="▣" aria-label="Environnements">
+    <div class="titlebar"><div class="window-title"><span>▣</span>Environnements</div><div class="controls"><button type="button" data-action="min" aria-label="Réduire" title="Réduire">−</button><button type="button" data-action="max" aria-label="Agrandir" title="Agrandir">□</button><button type="button" data-action="close" aria-label="Fermer" title="Fermer">×</button></div></div>
+    <div class="content">
+      <div class="hero"><div><h1>Environnements Linux</h1><p>Machine hôte, conteneurs locaux et connexions SSH</p></div><button id="envNew" class="button">+ Nouvel environnement</button></div>
+      <div class="app-toolbar"><button id="envRefresh" class="button secondary">Actualiser</button><button type="button" class="button secondary" data-open="mounts">Montages partagés</button><button type="button" class="button secondary" data-open="sshKeys">Clés SSH</button><label class="search-field"><input id="envSearch" type="search" aria-label="Rechercher des environnements" placeholder="Rechercher…"></label></div>
+      <div id="envList"></div><p id="envStatus" role="status" class="app-status">Chargement…</p>
+    </div>
+  </section>
+  <section class="window" id="environmentCreate" hidden data-width="790" data-height="690" data-icon="＋" aria-label="Nouvel environnement">
+    <div class="titlebar"><div class="window-title"><span>＋</span>Nouvel environnement</div><div class="controls"><button type="button" data-action="min" aria-label="Réduire" title="Réduire">−</button><button type="button" data-action="max" aria-label="Agrandir" title="Agrandir">□</button><button type="button" data-action="close" aria-label="Fermer" title="Fermer">×</button></div></div>
+    <div class="content">
+      <div class="hero"><div><h1 id="envCreateTitle">Nouvel environnement</h1><p id="envCreateContext">Crée un conteneur Linux ou ajoute une connexion SSH.</p></div></div>
+      <div class="env-modes creation-modes" aria-label="Type d’environnement">
         <button type="button" class="selected" data-env-mode="local" aria-pressed="true">Conteneur local</button>
         <button type="button" data-env-mode="remote" aria-pressed="false">Connexion SSH</button>
-        <button type="button" data-env-mode="keys" aria-pressed="false">Clés SSH</button>
-        <button type="button" data-env-mode="share" aria-pressed="false">Dossier partagé</button>
       </div>
       <div class="env-panel" id="envPanelLocal"><h2>Nouveau conteneur</h2>
       <form class="env-form" id="envCreate">
-        <label>Nom<input id="envName" required maxlength="48" placeholder="Mon premier agent"></label>
+        <label>Nom<input id="envName" required maxlength="48" placeholder="Développement Ubuntu"></label>
         <label>Distribution<select id="envImage"><option value="ubuntu:24.04">Ubuntu 24.04 LTS</option><option value="debian:bookworm-slim">Debian 12 (slim)</option><option value="alpine:3.23">Alpine 3.23</option></select></label>
         <label>Mémoire<select id="envMemory"><option value="256">256 Mio</option><option value="512">512 Mio</option><option value="1024" selected>1 Gio</option><option value="2048">2 Gio</option><option value="4096">4 Gio</option><option value="8192">8 Gio</option><option value="16384">16 Gio</option><option value="0">Illimitée</option></select></label>
         <label>Processeurs<select id="envCpus"><option value="0.5">0,5 vCPU</option><option value="1" selected>1 vCPU</option><option value="2">2 vCPU</option><option value="4">4 vCPU</option><option value="8">8 vCPU</option><option value="0">Illimités</option></select></label>
         <button class="button" type="submit">Créer et démarrer</button>
       </form>
+      <p id="envCreateStatus" class="ssh-status" role="status"></p>
       <p style="font-size:12px;margin-top:12px">Les fichiers et logiciels restent en place à l’arrêt. La suppression efface le conteneur.</p></div>
       <div class="env-panel" id="envPanelRemote" hidden>
         <h2 id="sshRemoteTitle">Nouvelle connexion SSH</h2>
@@ -185,8 +108,15 @@
         <p class="ssh-status" id="sshRemoteStatus" role="status"></p>
         <p id="sshRemoteHelp" style="font-size:12px">La machine doit être accessible depuis le serveur PowerPilot AI. Aucun logiciel supplémentaire n’est installé sur la machine distante.</p>
       </div>
-      <div class="env-panel" id="envPanelKeys" hidden>
-        <h2>Trousseau SSH centralisé</h2>
+      <div class="footerline"><span></span><button type="button" class="button secondary" id="envCreateCancel">Annuler</button></div>
+    </div>
+  </section>
+  <section class="window" id="sshKeys" hidden data-width="900" data-height="670" data-icon="⚿" aria-label="Clés SSH">
+    <div class="titlebar"><div class="window-title"><span>⚿</span>Clés SSH</div><div class="controls"><button type="button" data-action="min" aria-label="Réduire" title="Réduire">−</button><button type="button" data-action="max" aria-label="Agrandir" title="Agrandir">□</button><button type="button" data-action="close" aria-label="Fermer" title="Fermer">×</button></div></div>
+    <div class="content">
+      <div class="hero"><div><h1>Clés SSH</h1><p>Trousseau centralisé pour les connexions à tes machines</p></div><div class="ai-actions"><button type="button" id="sshKeyRefresh" class="button secondary">Actualiser</button><button type="button" id="sshNewKey" class="button">+ Ajouter une clé</button></div></div>
+      <div class="env-panel" id="envPanelKeys">
+        
         <p style="font-size:12px;margin:7px 0 12px">Les clés sont réutilisables dans plusieurs connexions. Ajoute la clé publique aux clés autorisées du compte distant.</p>
         <div id="sshKeyList"><p>Chargement…</p></div>
         <form class="ssh-export" id="sshExportForm" hidden>
@@ -195,7 +125,7 @@
           <label>Mot de passe administrateur PowerPilot AI<input id="sshExportPassword" type="password" required autocomplete="current-password"></label>
           <div class="ssh-actions"><button class="button secondary" type="button" id="sshExportCancel">Annuler</button><button class="button" type="submit" id="sshExportSubmit">Télécharger la clé privée</button></div>
         </form>
-        <h2>Ajouter une clé SSH</h2>
+        <div id="sshKeyCreatePanel" class="form-panel" hidden><h2>Ajouter une clé SSH</h2>
         <form class="ssh-form" id="sshKeyForm">
           <label>Nom<input id="sshKeyName" required maxlength="48" placeholder="Clé principale"></label>
           <label>Méthode<select id="sshKeyMode"><option value="generate">Générer une clé Ed25519</option><option value="import">Importer une clé privée</option></select></label>
@@ -203,10 +133,16 @@
           <label class="wide ssh-field" id="sshKeyTextField" hidden>Ou coller la clé privée<textarea id="sshKeyText" maxlength="64000" autocomplete="off" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea></label>
           <label class="wide ssh-field" id="sshKeyPassField" hidden>Phrase secrète de la clé (si nécessaire)<input id="sshKeyPass" type="password" maxlength="1024" autocomplete="new-password"></label>
           <div class="wide ssh-actions"><button type="submit" class="button" id="sshKeySubmit">Générer la clé</button></div>
-        </form>
+        </form></div>
         <p class="ssh-status" id="sshKeyStatus" role="status"></p>
       </div>
-      <div class="env-panel shared-mounts" id="envPanelShare" hidden>
+    </div>
+  </section>
+  <section class="window" id="mounts" hidden data-width="870" data-height="660" data-icon="⇄" aria-label="Montages partagés">
+    <div class="titlebar"><div class="window-title"><span>⇄</span>Montages partagés</div><div class="controls"><button type="button" data-action="min" aria-label="Réduire" title="Réduire">−</button><button type="button" data-action="max" aria-label="Agrandir" title="Agrandir">□</button><button type="button" data-action="close" aria-label="Fermer" title="Fermer">×</button></div></div>
+    <div class="content">
+      <div class="hero"><div><h1>Montages partagés</h1><p>Configurer le dossier /shared pour les environnements</p></div><button type="button" id="mountRefresh" class="button secondary">Actualiser</button></div>
+      <div class="env-panel shared-mounts" id="envPanelShare">
         <div class="section"><h2>Partage local · /shared</h2><button class="button secondary" id="sharedOpenExplorer">Ouvrir les fichiers</button></div>
         <p id="sharedHostPath" class="shared-host-path">Machine hôte : chargement…</p>
         <p style="font-size:12px;margin-bottom:22px">Le dossier partagé est monté automatiquement dans les nouveaux conteneurs Docker.</p>
@@ -217,7 +153,7 @@
       </div>
     </div>
   </section>
-  <section class="window" id="shared" hidden style="left:140px;top:76px;width:min(calc(100% - 158px),960px);height:590px" aria-label="Fichiers partagés">
+  <section class="window" id="shared" hidden data-width="1140" data-height="740" data-icon="▰" aria-label="Fichiers partagés">
     <div class="titlebar"><div class="window-title"><span>▰</span>Fichiers partagés</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
     <div class="shared-window-content">
       <div class="explorer-nav">
@@ -236,7 +172,7 @@
         <button class="button secondary" id="sharedCut">Couper</button>
         <button class="button secondary" id="sharedPaste">Coller</button>
         <button class="button secondary" id="sharedRename">Renommer</button>
-        <button class="button secondary" id="sharedDelete">Supprimer</button>
+        <button class="button secondary" id="sharedDelete">Supprimer</button><span class="toolbar-spacer"></span><button class="button secondary" data-open="mounts" title="Configurer les montages /shared">Montages</button>
       </div>
       <div class="explorer-body">
         <aside class="explorer-sidebar" aria-label="Arborescence"><span class="tree-label">DOSSIERS</span><div id="sharedTree"></div></aside>
@@ -253,26 +189,22 @@
     </div>
     <div class="explorer-menu" id="sharedMenu" role="menu" hidden></div>
   </section>
-  <section class="window" id="aiAccounts" hidden style="left:150px;top:76px;width:680px;height:600px" aria-label="Comptes IA">
+  <section class="window" id="aiAccounts" hidden data-width="1000" data-height="700" data-icon="✳" aria-label="Comptes IA">
     <div class="titlebar"><div class="window-title"><span>✳</span>Comptes IA</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
     <div class="content">
-      <div class="hero"><div><h1>Comptes IA</h1><p>Comptes dédiés aux agents et connexions existantes</p></div><button class="button secondary" id="aiRefresh">Actualiser</button></div>
-      <div class="env-modes" aria-label="Fournisseur"><button class="selected" data-ai-mode="managed" aria-pressed="true">Comptes dédiés</button><button data-ai-mode="codex" aria-pressed="false">Codex · ancien mode</button><button data-ai-mode="claude" aria-pressed="false">Claude Code</button><button data-ai-mode="openai" aria-pressed="false">ChatGPT · OAuth direct</button></div>
+      <div class="hero"><div><h1>Comptes IA</h1><p>Gère les abonnements et les connexions des moteurs IA</p></div><button class="button secondary" id="aiRefresh">Actualiser</button></div>
+      <div class="env-modes" aria-label="Fournisseur"><button class="selected" data-ai-mode="managed" aria-pressed="true">Dédiés aux agents</button><button data-ai-mode="codex" aria-pressed="false">Codex sur Linux</button><button data-ai-mode="claude" aria-pressed="false">Claude sur Linux</button><button data-ai-mode="openai" aria-pressed="false">OAuth direct</button></div>
       <div class="env-panel" id="aiManaged">
-        <p>Chaque compte dispose d’un conteneur privé avec son CLI et sa connexion persistante.</p>
+        <div class="section"><div><h2>Comptes dédiés</h2><p class="small-copy">Un conteneur est créé automatiquement par compte. Ces comptes alimentent l’application Agents.</p></div><button type="button" class="button" id="managedNew">+ Ajouter un compte</button></div>
         <div id="managedAccounts"></div>
-        <form id="managedCreate" class="ai-form">
-          <label>Nom du compte<input id="managedName" required maxlength="80" placeholder="Mon compte ChatGPT"></label>
-          <label>Fournisseur<select id="managedProvider"><option value="codex">ChatGPT · Codex</option><option value="claude">Claude Code</option></select></label>
-          <div class="ai-actions"><button class="button" type="submit">Créer le compte et installer</button></div>
-        </form>
+
         <div class="ai-account" id="managedLogin" hidden><strong>Autorisation ChatGPT</strong><p>Entre le code sur le site officiel.</p><div class="codex-code" id="managedCode"></div><div class="ai-actions"><a class="button" id="managedLink" target="_blank" rel="noopener noreferrer">Continuer avec ChatGPT ↗</a><button class="button secondary" id="managedCopy">Copier</button><button class="button secondary" id="managedCancel">Annuler</button></div></div>
         <p class="ai-status" id="managedStatus" role="status"></p>
       </div>
       <div class="env-panel" id="aiCodex" hidden>
         <h2>ChatGPT avec Codex</h2><p style="font-size:12px;margin:8px 0">Connecte ton abonnement par code temporaire, directement depuis PowerPilot AI. Aucun tunnel SSH supplémentaire. Codex conserve la connexion dans le compte Linux sélectionné.</p>
-        <div class="ai-form"><label>Environnement<select id="codexTarget"></select></label></div>
-        <div class="ai-account" id="codexAccount"><p>Choisis un environnement.</p></div>
+        <div class="target-picker"><label>Environnement<select id="codexTarget"></select></label><button type="button" id="codexNewEnvironment" class="button">+ Nouvel environnement</button></div>
+        <div class="ai-account" id="codexAccount"><p>Choisis un environnement existant ou crée-en un.</p></div>
         <div class="ai-account" id="codexAttempt" hidden>
           <strong>Autorisation ChatGPT</strong>
           <p id="codexAttemptMessage">Préparation du code…</p>
@@ -298,140 +230,87 @@
       </div>
       <div class="env-panel" id="aiClaude" hidden>
         <h2>Claude Code dans un environnement</h2><p style="font-size:12px;margin:8px 0">Claude Code conserve sa connexion dans le compte Linux choisi. PowerPilot AI ne copie pas ses identifiants entre les machines.</p>
-        <div class="ai-form"><label>Environnement<select id="claudeTarget"></select></label></div>
-        <div id="claudeAccount" class="ai-account"><p>Choisis un environnement.</p></div>
+        <div class="target-picker"><label>Environnement<select id="claudeTarget"></select></label><button type="button" id="claudeNewEnvironment" class="button">+ Nouvel environnement</button></div>
+        <div id="claudeAccount" class="ai-account"><p>Choisis un environnement existant ou crée-en un.</p></div>
         <p class="ai-status" id="claudeStatus" role="status"></p>
         <p style="font-size:12px">La connexion se fait dans le terminal officiel Claude Code. Prévois suffisamment de mémoire (4 Gio recommandés).</p>
       </div>
     </div>
   </section>
-  <section class="window" id="agents" hidden style="left:160px;top:70px;width:850px;height:660px" aria-label="Agents">
+  <section class="window" id="accountCreate" hidden data-width="740" data-height="530" data-icon="✳" aria-label="Nouveau compte IA">
+    <div class="titlebar"><div class="window-title"><span>✳</span>Nouveau compte IA</div><div class="controls"><button type="button" data-action="min" aria-label="Réduire" title="Réduire">−</button><button type="button" data-action="max" aria-label="Agrandir" title="Agrandir">□</button><button type="button" data-action="close" aria-label="Fermer" title="Fermer">×</button></div></div>
+    <div class="content">
+      <div class="hero"><div><h1>Nouveau compte IA</h1><p>Choisis où installer le moteur et connecter ton abonnement.</p></div></div>
+              <form id="managedCreate" class="ai-form">
+          <label id="managedNameField">Nom du compte<input id="managedName" required maxlength="80" placeholder="Mon compte ChatGPT"></label>
+          <label>Fournisseur<select id="managedProvider"><option value="codex">ChatGPT · Codex</option><option value="claude">Claude Code</option></select></label>
+          <label>Installation<select id="managedPlacement"><option value="dedicated">Conteneur dédié automatique (Agents)</option><option value="environment">Environnement Linux existant ou nouveau</option></select></label><p id="managedPlacementHelp" class="small-copy">Un conteneur est créé automatiquement et réservé au compte IA.</p>
+          <div class="ai-actions"><button class="button" type="submit" id="managedCreateSubmit">Créer le compte et installer</button><button class="button secondary" type="button" id="managedCreateCancel">Annuler</button></div>
+        </form>
+      <p id="managedCreateStatus" class="ai-status" role="status"></p>
+    </div>
+  </section>
+  <section class="window" id="agents" hidden data-width="1180" data-height="750" data-icon="◈" aria-label="Agents">
     <div class="titlebar"><div class="window-title"><span>◈</span>Agents</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
-    <div class="content agent-chat">
+    <div class="agent-layout"><aside class="agent-sidebar"><div class="section"><strong>Conversations</strong><button class="button" id="agentNew" title="Nouvelle conversation">+ Nouvelle</button></div><div id="agentConversationList" class="agent-conversations"></div></aside><div class="content agent-chat">
       <div class="hero" style="margin-bottom:0"><div><h1>Agents</h1><p>Conversations persistantes dans les comptes dédiés</p></div><button class="button secondary" id="agentRefresh">Actualiser</button></div>
-      <div class="agent-top"><select id="agentConversation" aria-label="Conversation"></select><button class="button" id="agentNew">Nouvelle conversation</button></div>
-      <form class="ai-form agent-create" id="agentCreate" hidden>
-        <label>Nom<input id="agentName" required maxlength="80" placeholder="Administration VPS"></label>
-        <label>Compte IA<select id="agentAccount" required></select></label>
-        <label>Instructions de l’agent<textarea id="agentInstructions" maxlength="20000" placeholder="Rôle, méthodes de travail, consignes…"></textarea></label>
-        <h2>Environnements autorisés</h2><div class="agent-allowed" id="agentAllowed"></div>
-        <div class="ai-actions"><button class="button" type="submit">Créer la conversation</button><button type="button" class="button secondary" id="agentCancelCreate">Annuler</button></div>
-      </form>
+      <div class="agent-top"><strong id="agentConversationTitle">Aucune conversation</strong><select id="agentConversation" aria-label="Conversation"></select></div>
       <div id="agentTranscript" class="agent-transcript"><p>Crée une conversation pour démarrer.</p></div>
       <form id="agentSend" class="ai-form" hidden>
         <textarea id="agentPrompt" aria-label="Message" maxlength="30000" placeholder="Écris ton message…" required></textarea>
         <div class="ai-actions"><button id="agentSendButton" type="submit" class="button">Envoyer</button><button id="agentStop" type="button" class="button secondary" hidden>Interrompre</button></div>
       </form>
       <p class="ai-status" id="agentStatus" role="status"></p>
+    </div></div>
+  </section>
+  <section class="window" id="agentSetup" hidden data-width="780" data-height="690" data-icon="◈" aria-label="Nouvelle conversation">
+    <div class="titlebar"><div class="window-title"><span>◈</span>Nouvelle conversation</div><div class="controls"><button type="button" data-action="min" aria-label="Réduire" title="Réduire">−</button><button type="button" data-action="max" aria-label="Agrandir" title="Agrandir">□</button><button type="button" data-action="close" aria-label="Fermer" title="Fermer">×</button></div></div>
+    <div class="content">
+      <div class="hero"><div><h1>Nouvelle conversation</h1><p>Choisis le compte dédié, les instructions et les accès de l’agent.</p></div></div>
+            <form class="ai-form agent-create" id="agentCreate">
+        <label>Nom<input id="agentName" required maxlength="80" placeholder="Administration VPS"></label>
+        <div class="target-picker"><label>Compte IA<select id="agentAccount" required></select></label><button class="button secondary" type="button" id="agentOpenAccounts">Comptes IA</button></div>
+        <label>Instructions de l’agent<textarea id="agentInstructions" maxlength="20000" placeholder="Rôle, méthodes de travail, consignes…"></textarea></label>
+        <div class="section"><h2>Environnements autorisés</h2><button type="button" class="button secondary" id="agentNewEnvironment">+ Nouvel environnement</button></div><div class="agent-allowed" id="agentAllowed"></div>
+        <div class="ai-actions"><button class="button" type="submit">Créer la conversation</button><button type="button" class="button secondary" id="agentReloadChoices">Actualiser les choix</button><button type="button" class="button secondary" id="agentCancelCreate">Annuler</button></div>
+      </form><p class="ai-status" id="agentSetupStatus" role="status"></p>
     </div>
   </section>
-  <section class="window" id="terminal" hidden style="left:205px;top:95px;width:760px;height:480px" aria-label="Terminal">
+  <section class="window" id="terminal" hidden data-width="1080" data-height="690" data-icon="›_" aria-label="Terminal">
     <div class="titlebar"><div class="window-title"><span>›_</span>Terminal<span id="terminalName" style="color:inherit;font-size:12px"></span></div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
-    <div class="terminal-tabs-bar"><div id="terminalTabs" class="terminal-tabs" role="tablist" aria-label="Sessions de terminal"></div><button type="button" id="terminalNew" class="terminal-new" aria-label="Nouveau terminal" title="Nouveau terminal">+</button></div>
-    <div class="term-content"><div class="terminal-surface" id="terminalSurface"><div class="terminal-empty" id="terminalEmpty"><p>Aucun terminal ouvert.</p><button class="button secondary" id="terminalChooseEnvironment" type="button">Choisir un environnement</button></div></div><div class="terminal-footer" role="status" id="terminalStatus">Aucun terminal connecté</div></div>
+    <div class="terminal-tabs-bar"><div id="terminalTabs" class="terminal-tabs" role="tablist" aria-label="Sessions de terminal"></div><button type="button" id="terminalNew" class="terminal-new" aria-label="Nouveau terminal" title="Nouveau terminal">+</button><button type="button" id="terminalOther" class="button secondary terminal-tool" title="Ouvrir dans un autre environnement">Environnements</button><button type="button" id="terminalCopy" class="button secondary terminal-tool" title="Copier la sélection (Entrée)">Copier</button><button type="button" id="terminalPaste" class="button secondary terminal-tool" title="Coller (Ctrl+V)">Coller</button></div>
+    <div class="term-content"><div class="terminal-surface" id="terminalSurface"><div class="terminal-empty" id="terminalEmpty"><p>Aucun terminal ouvert.</p><button class="button secondary" id="terminalChooseEnvironment" type="button">Choisir un environnement</button></div></div><div class="terminal-footer"><span id="terminalStatus" role="status">Aucun terminal connecté</span><span id="terminalClipboard" role="status"></span></div></div>
   </section>
 </main>
+<div class="start-menu" id="startMenu" hidden aria-label="Menu Démarrer">
+  <div class="start-header"><img src="/assets/brand.png" alt="" width="32" height="32"><div><strong>PowerPilot AI</strong><small>Bureau</small></div><button type="button" class="start-close" id="startClose" aria-label="Fermer le menu">×</button></div>
+  <label class="start-search"><input type="search" id="startSearch" placeholder="Rechercher une application…" aria-label="Rechercher une application"></label>
+  <div class="start-groups" id="startGroups">
+    <div class="start-group"><h2>Outils de travail</h2>
+      <button data-open="agents" data-search="agents conversations IA"><span class="start-icon">◈</span><span><strong>Agents</strong><small>Conversations et tâches IA</small></span></button>
+      <button data-open="terminal" data-search="terminal console shell commandes"><span class="start-icon">›_</span><span><strong>Terminal</strong><small>Sessions Linux et SSH</small></span></button>
+      <button data-open="shared" data-search="fichiers partagés explorateur dossiers"><span class="start-icon">▰</span><span><strong>Fichiers partagés</strong><small>Explorateur /shared</small></span></button>
+      <button data-open="note" data-search="bloc notes mémo texte"><span class="start-icon">≡</span><span><strong>Bloc-notes</strong><small>Notes persistantes</small></span></button>
+    </div>
+    <div class="start-group"><h2>Infrastructure</h2>
+      <button data-open="environments" data-search="environnements docker linux conteneurs serveurs ssh"><span class="start-icon">▣</span><span><strong>Environnements</strong><small>Machines locales et distantes</small></span></button>
+      <button data-open="aiAccounts" data-search="comptes ia codex claude chatgpt abonnements"><span class="start-icon">✳</span><span><strong>Comptes IA</strong><small>Abonnements et connexions</small></span></button>
+      <button data-open="sshKeys" data-search="clés ssh trousseau certificat cle"><span class="start-icon">⚿</span><span><strong>Clés SSH</strong><small>Générer, importer, exporter</small></span></button>
+    </div>
+    <div class="start-group"><h2>Paramètres système</h2>
+      <button data-open="settings" data-search="paramètres état système version mémoire à propos"><span class="start-icon">⚙</span><span><strong>Paramètres</strong><small>État, version et informations</small></span></button>
+      <button data-open="updates" data-search="mises à jour actualiser github installer"><span class="start-icon">↻</span><span><strong>Mises à jour</strong><small>Vérifier et installer</small></span></button>
+    </div>
+    <p id="startEmpty" class="start-empty" hidden>Aucune application trouvée.</p>
+  </div>
+</div>
 <footer class="dock" aria-label="Barre des tâches">
-  <button class="dock-button" data-open="environments"><span class="glyph">▣</span><span class="dock-label">Environnements</span></button>
-  <button class="dock-button" data-open="terminal"><span class="glyph">›_</span><span class="dock-label">Terminal</span></button>
-  <button class="dock-button" data-open="shared"><span class="glyph">▰</span><span class="dock-label">Fichiers partagés</span></button>
-  <button class="dock-button" data-open="aiAccounts"><span class="glyph">✳</span><span class="dock-label">Comptes IA</span></button>
-  <button class="dock-button" data-open="agents"><span class="glyph">◈</span><span class="dock-label">Agents</span></button>
-  <button class="dock-button" data-open="system"><span class="glyph">▥</span><span class="dock-label">Système</span></button>
-  <button class="dock-button" data-open="note"><span class="glyph note">≡</span><span class="dock-label">Bloc-notes</span></button>
-  <button class="dock-button" data-open="updates"><span class="glyph">↻</span><span class="dock-label">Mises à jour</span></button>
-  <button class="dock-button" data-open="about"><span class="glyph about">ⓘ</span><span class="dock-label">À propos</span></button>
+  <button type="button" id="startButton" class="start-button" aria-label="Démarrer" aria-controls="startMenu" aria-expanded="false"><img src="/assets/brand.png" alt="" width="24" height="24"><span>Démarrer</span></button>
+  <div class="dock-divider"></div><div id="taskbar" class="taskbar" role="toolbar" aria-label="Fenêtres ouvertes"></div>
   <div class="dock-spacer"></div><div class="dock-divider"></div><div class="clock" id="clock"></div>
 </footer>
-<script>
-const $ = id=>document.getElementById(id);
-const desktop=$('desktop'), wins=[...document.querySelectorAll('.window')], openApps=new Set(['system']);
-let z=10, active='system', noteLoaded=false, noteDirty=false;
-const updateDock=()=>document.querySelectorAll('.dock-button[data-open]').forEach(b=>{b.classList.toggle('active',active===b.dataset.open);b.classList.toggle('open',openApps.has(b.dataset.open))});
-function focus(w){wins.forEach(v=>v.classList.toggle('focused',v===w));w.style.zIndex=++z;active=w.id;updateDock()}
-function focusNext(){const remaining=wins.filter(w=>!w.hidden).sort((a,b)=>Number(b.style.zIndex||0)-Number(a.style.zIndex||0));if(remaining.length)focus(remaining[0]);else{active=null;updateDock()}}
-function openApp(id){const w=$(id);w.hidden=false;openApps.add(id);focus(w);if(id==='note'&&!noteLoaded)loadNote();if(id==='updates')refreshUpdate();if(id==='environments'){loadEnvironments();if(sshMode==='share')loadSharedMounts()}if(id==='shared')loadShared();if(id==='aiAccounts')loadAiAccounts();if(id==='agents')loadAgentConversations();if(id==='terminal')requestAnimationFrame(()=>{resizeTerminal();if(active==='terminal'&&!w.hidden)currentSession()?.term.focus()})}
-document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openApp(b.dataset.open)));
-wins.forEach(w=>{
- w.addEventListener('pointerdown',()=>focus(w));
- w.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click',()=>{
-   if(b.dataset.action==='max'){w.classList.toggle('max');return}
-   if(b.dataset.action==='close'){openApps.delete(w.id);if(w.id==='terminal')closeTerminal()}
-   w.hidden=true;focusNext();
- }));
- const bar=w.querySelector('.titlebar');
- bar.addEventListener('dblclick',e=>{if(!e.target.closest('button'))w.classList.toggle('max')});
- bar.addEventListener('pointerdown',e=>{
-   if(e.target.closest('button')||w.classList.contains('max')||innerWidth<=700)return;
-   e.preventDefault();const rect=w.getBoundingClientRect(), initialX=e.clientX, initialY=e.clientY, pointer=e.pointerId;
-   bar.setPointerCapture(pointer);
-   const move=ev=>{w.style.left=Math.max(0,Math.min(desktop.clientWidth-80,rect.left+ev.clientX-initialX))+'px';w.style.top=Math.max(0,Math.min(desktop.clientHeight-44,rect.top+ev.clientY-initialY))+'px'};
-   const end=()=>{bar.removeEventListener('pointermove',move);bar.removeEventListener('pointerup',end);bar.removeEventListener('pointercancel',end)};
-   bar.addEventListener('pointermove',move);bar.addEventListener('pointerup',end);bar.addEventListener('pointercancel',end)
- });
-});
-function tick(){const now=new Date();$('clock').textContent=now.toLocaleTimeString('fr-CA',{hour:'2-digit',minute:'2-digit'});const day=document.createElement('span');day.textContent=now.toLocaleDateString('fr-CA',{day:'numeric',month:'short'});$('clock').append(day)}tick();setInterval(tick,1000);
-const duration=s=>{if(s<60)return s+' s'; if(s<3600)return Math.floor(s/60)+' min';return Math.floor(s/3600)+' h '+Math.floor((s%3600)/60)+' min'};
-async function refresh(){
- try{const r=await fetch('/api/system');if(r.status===401){location.reload();return}if(!r.ok)throw Error();const d=await r.json();
- $('version').textContent=d.version;$('desktopVersion').textContent='v'+d.version;$('aboutVersion').textContent='v'+d.version;$('uptime').textContent=duration(d.uptime);$('memory').textContent=d.memoryMiB+' Mio';$('runtime').textContent='Node.js '+d.runtime;$('platform').textContent=d.platform+' / '+d.arch;$('host').textContent=d.host;$('hostName').textContent='· '+d.host;$('started').textContent=new Date(d.startedAt).toLocaleString('fr-CA');$('connectionText').textContent='En ligne';$('connectionDot').classList.add('online');$('statusPill').innerHTML='<i class="dot online"></i> Opérationnel';$('lastSync').textContent='Actualisé à '+new Date().toLocaleTimeString('fr-CA');
- }catch{$('connectionText').textContent='Hors ligne';$('connectionDot').classList.remove('online');$('statusPill').textContent='Indisponible';$('lastSync').textContent='Impossible de joindre le serveur'}
-}
-$('refresh').addEventListener('click',refresh);refresh();setInterval(refresh,5000);
-async function loadNote(){try{const r=await fetch('/api/note');if(!r.ok)throw Error();const d=await r.json();if(!noteDirty)$('noteBody').value=d.text;noteLoaded=true;$('saveNote').disabled=false;$('noteStatus').textContent=d.savedAt?'Enregistrée le '+new Date(d.savedAt).toLocaleString('fr-CA'):'Aucune note enregistrée'}catch{$('noteStatus').textContent='Chargement impossible — rouvrir le bloc-notes'}}
-$('noteBody').addEventListener('input',()=>{noteDirty=true;$('noteStatus').textContent='Modifications non enregistrées'});
-$('saveNote').addEventListener('click',async()=>{const value=$('noteBody').value;$('saveNote').disabled=true;$('noteStatus').textContent='Enregistrement…';try{const r=await fetch('/api/note',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:value})});if(!r.ok)throw Error();const d=await r.json();noteDirty=$('noteBody').value!==value;$('noteStatus').textContent=noteDirty?'Modifications non enregistrées':'Enregistrée à '+new Date(d.savedAt).toLocaleTimeString('fr-CA')}catch{$('noteStatus').textContent='Erreur d’enregistrement'}finally{$('saveNote').disabled=false}});
-let updateInfo=null, updatePending=false, initialVersion=null, updateChanged=false;
-const labels={offline:'Hors ligne',checking:'Vérification',current:'À jour',available:'Disponible',applying:'Installation',rollback:'Restauration',manual:'Intervention requise',error:'Erreur'};
-async function refreshUpdate(){
-  try {
-    const r=await fetch('/api/update');
-    if(!r.ok)throw Error();
-    const d=await r.json();
-    updateInfo=d;
-    if(!initialVersion)initialVersion=d.version;
-    if(d.version!==initialVersion)updateChanged=true;
-    const busy=d.pending||['checking','applying','rollback'].includes(d.state)||updatePending;
-    $('updateBadge').textContent=labels[d.state]||'En attente';
-    document.querySelectorAll('[data-open="updates"]').forEach(b=>{
-      const available=d.state==='available';
-      b.classList.toggle('update-available',available);
-      b.setAttribute('aria-label',available?'Mises à jour — nouvelle version disponible':'Mises à jour');
-      b.title=available?'Nouvelle version disponible':'Mises à jour';
-    });
-    $('updateCurrent').textContent=d.version||'—';
-    $('updateLatest').textContent=d.availableVersion||'—';
-    $('updateCommit').textContent=d.latest?d.latest.slice(0,8):'Dépôt GitHub';
-    $('updateMessage').textContent=d.message;
-    $('updateActivity').textContent='Dernière activité : '+(d.updatedAt?new Date(d.updatedAt).toLocaleString('fr-CA'):'—');
-    $('checkUpdate').disabled=!d.online||busy;
-    $('applyUpdate').disabled=!d.online||busy||d.state!=='available';
-    $('refreshDesktop').hidden=!updateChanged;
-  }catch{
-    $('updateBadge').textContent='Reconnexion…';
-    $('updateMessage').textContent='Le serveur redémarre ou est indisponible.';
-    $('checkUpdate').disabled=true;$('applyUpdate').disabled=true;
-  }
-}
-async function sendUpdate(action){
-  if(!updateInfo||updatePending)return;
-  if(action==='apply'&&noteDirty){$('updateMessage').textContent='Enregistre le bloc-notes avant de lancer la mise à jour.';return}
-  updatePending=true;$('checkUpdate').disabled=true;$('applyUpdate').disabled=true;
-  $('updateMessage').textContent=action==='apply'?'Demande d’installation envoyée…':'Vérification en cours…';
-  try{
-    const r=await fetch('/api/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,commit:updateInfo.latest})});
-    const d=await r.json();
-    if(!r.ok)throw Error(d.error||'Demande refusée');
-  }catch(e){$('updateMessage').textContent=e.message;return}
-  finally{updatePending=false}
-  await refreshUpdate();
-}
-$('checkUpdate').addEventListener('click',()=>sendUpdate('check'));
-$('applyUpdate').addEventListener('click',()=>sendUpdate('apply'));
-$('refreshDesktop').addEventListener('click',()=>{if(!noteDirty||confirm('Recharger sans enregistrer la note ?'))location.reload()});
-refreshUpdate();setInterval(refreshUpdate,2000);
-updateDock();
-</script>
+<script src="/assets/desktop.js"></script>
+<script src="/assets/system.js"></script>
 <script src="/assets/environments.js"></script>
 <script src="/assets/ssh.js"></script>
 <script src="/assets/shared.js"></script>

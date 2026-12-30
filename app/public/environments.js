@@ -1,4 +1,4 @@
-let envBusy=false;
+let envBusy=false,envCreation=null,envItems=[],envFailures=[],envLoad=0;
 const sessions=new Map();
 let activeTerminal=null, nextTerminal=0;
 const MAX_TERMINALS=10;
@@ -12,44 +12,75 @@ function el(tag, cls, text){const n=document.createElement(tag);if(cls)n.classNa
 function commandButton(text,fn,primary=false){const b=el('button','button'+(primary?'':' secondary'),text);b.type='button';b.addEventListener('click',fn);return b}
 async function loadEnvironments(){
   if(envBusy)return;
-  envStatus.textContent='Chargement…';
+  const request=++envLoad;envStatus.textContent='Chargement…';
   try{
     const [local,remote]=await Promise.allSettled([envApi('/api/environments'),envApi('/api/remote-environments')]);
+    if(request!==envLoad||envBusy)return;
     const remoteList=remote.status==='fulfilled'&&Array.isArray(remote.value)?remote.value:[];
-    const list=[...remoteList.filter(item=>item.kind==='host'),...(local.status==='fulfilled'&&Array.isArray(local.value)?local.value:[]),...remoteList.filter(item=>item.kind!=='host')];
-    const failures=[local.status==='rejected'?'Docker : '+local.reason.message:'',remote.status==='rejected'?'SSH : '+remote.reason.message:''].filter(Boolean);
-    envList.replaceChildren();
-    if(!list.length)envList.append(el('p','empty-env','Aucun environnement. Crée le premier ci-dessous.'));
-    for(const item of list){
-      const row=el('div','env-row'), left=el('div','env-info'), controls=el('div','env-actions');
-      const description=item.kind==='host'
-        ?(item.state==='unconfigured'?'Serveur PowerPilot AI · À configurer':'Serveur PowerPilot AI · SSH · '+item.username)
-        :item.kind==='ssh'?'SSH · '+item.username+'@'+item.host+':'+item.port
-        :item.image+' · '+(item.shared?' /shared · ':' Sans partage · ')+(item.state==='running'?'En marche':item.state==='exited'?'Arrêté':item.state);
-      const title=el('strong','',item.name), info=el('small','',description), light=el('i','dot'+(item.state==='running'?' online':''));
-      if(item.kind==='host')row.classList.add('host-environment');
-      left.append(light,title,info);
-      if(item.kind==='host'){
-        if(item.state==='unconfigured')controls.append(commandButton('Configurer',()=>configureHostEnvironment(item),true));
-        else controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Réinitialiser',()=>removeRemoteEnvironment(item)));
-      }else if(item.kind==='ssh'){
-        controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Partage',()=>{setSshMode('share');$('envPanelShare').scrollIntoView({block:'nearest'});}),commandButton('Retirer',()=>removeRemoteEnvironment(item)));
-      }else if(item.state==='running'){
-        controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Arrêter',()=>changeEnvironment(item,'stop')));
-      }else{
-        controls.append(commandButton('Démarrer',()=>changeEnvironment(item,'start'),true),commandButton('Supprimer',()=>changeEnvironment(item,'delete')));
-      }
-      controls.append(commandButton('Renommer',()=>renameEnvironment(item)));
-      row.append(left,controls);envList.append(row);
+    envItems=[...remoteList.filter(item=>item.kind==='host'),...(local.status==='fulfilled'&&Array.isArray(local.value)?local.value:[]),...remoteList.filter(item=>item.kind!=='host')];
+    envFailures=[local.status==='rejected'?'Docker : '+local.reason.message:'',remote.status==='rejected'?'SSH : '+remote.reason.message:''].filter(Boolean);
+    renderEnvironmentList();
+  }catch(e){if(request===envLoad)envStatus.textContent=e.message;}
+}
+function renderEnvironmentList(){
+  const query=($('envSearch').value||'').trim().toLocaleLowerCase();
+  const list=envItems.filter(item=>[item.name,item.host,item.image,item.username].filter(Boolean).join(' ').toLocaleLowerCase().includes(query));
+  envList.replaceChildren();
+  if(!list.length)envList.append(el('p','empty-env',query?'Aucun résultat.':'Aucun environnement. Utilise « Nouvel environnement » pour commencer.'));
+  for(const item of list){
+    const row=el('div','env-row'),left=el('div','env-info'),controls=el('div','env-actions');
+    const description=item.kind==='host'
+      ?(item.state==='unconfigured'?'Serveur PowerPilot AI · À configurer':'Serveur PowerPilot AI · SSH · '+item.username)
+      :item.kind==='ssh'?'SSH · '+item.username+'@'+item.host+':'+item.port
+      :item.image+' · '+(item.shared?'/shared · ':'Sans partage · ')+(item.state==='running'?'En marche':item.state==='exited'?'Arrêté':item.state);
+    const title=el('strong','',item.name),info=el('small','',description),light=el('i','dot'+(item.state==='running'?' online':''));
+    if(item.kind==='host')row.classList.add('host-environment');
+    left.append(light,title,info);
+    if(item.kind==='host'){
+      if(item.state==='unconfigured')controls.append(commandButton('Configurer',()=>configureHostEnvironment(item),true));
+      else controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Réinitialiser',()=>removeRemoteEnvironment(item)));
+    }else if(item.kind==='ssh'){
+      controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Partage',()=>openApp('mounts')),commandButton('Retirer',()=>removeRemoteEnvironment(item)));
+    }else if(item.state==='running'){
+      controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Arrêter',()=>changeEnvironment(item,'stop')));
+    }else{
+      controls.append(commandButton('Démarrer',()=>changeEnvironment(item,'start'),true),commandButton('Supprimer',()=>changeEnvironment(item,'delete')));
     }
-    envStatus.textContent=list.length+' environnement'+(list.length!==1?'s':'')+(failures.length?' · '+failures.join(' · '):'');
-  }catch(e){envStatus.textContent=e.message;}
+    controls.append(commandButton('Renommer',()=>renameEnvironment(item)));
+    row.append(left,controls);envList.append(row);
+  }
+  envStatus.textContent=(query?list.length+' sur '+envItems.length:envItems.length)+' environnement'+(envItems.length!==1?'s':'')+(envFailures.length?' · '+envFailures.join(' · '):'');
+}
+function beginEnvironmentCreation({origin='environments',onCreated=null,mode='local',host=null,context=''}={}){
+  if(envBusy||sshBusy){openApp('environmentCreate');return;}
+  envCreation={origin,onCreated};
+  $('envCreateTitle').textContent=host?'Configurer la machine hôte':'Nouvel environnement';
+  $('envCreateContext').textContent=context||'Crée un conteneur Linux ou ajoute une connexion SSH.';
+  $('envCreateStatus').textContent='';$('sshRemoteStatus').textContent='';
+  if(host){sshHostAddress=host.host;sshHostName=host.name;setSshMode('remote','host');$('sshRemotePort').value=host.port||22;clearFingerprint();}
+  else setSshMode(mode,'remote');
+  openApp('environmentCreate');
+  requestAnimationFrame(()=>$(mode==='remote'||host?'sshRemoteUser':'envName').focus());
+}
+function cancelEnvironmentCreation(){
+  envCreation=null;
+  $('sshRemotePassword').value='';
+}
+async function completeEnvironmentCreation(item){
+  const request=envCreation;envCreation=null;
+  closeApp('environmentCreate',{completed:true});
+  if(!$('environments').hidden)loadEnvironments();
+  const origin=request?.origin||'environments';
+  openApp(origin);
+  if(request?.onCreated)await request.onCreated(item);
 }
 function lockEnvironments(value){
   envBusy=value;
   $('envCreate').querySelectorAll('input,select,button').forEach(b=>b.disabled=value);
   envList.querySelectorAll('button').forEach(b=>b.disabled=value);
   $('envRefresh').disabled=value;
+  $('envNew').disabled=value;$('envSearch').disabled=value;
+  $('envCreateCancel').disabled=value;
 }
 async function renameEnvironment(item){
   if(envBusy)return;
@@ -79,12 +110,17 @@ async function changeEnvironment(item,action){
   }catch(e){envStatus.textContent=e.message;}finally{lockEnvironments(false);}
 }
 $('envRefresh').addEventListener('click',loadEnvironments);
+$('envSearch').addEventListener('input',renderEnvironmentList);
+$('envNew').addEventListener('click',()=>beginEnvironmentCreation());
+$('envCreateCancel').addEventListener('click',()=>closeApp('environmentCreate'));
 $('envCreate').addEventListener('submit',async e=>{
   e.preventDefault();if(envBusy)return;
   const body={name:$('envName').value,image:$('envImage').value,memory:Number($('envMemory').value),cpus:Number($('envCpus').value)};
-  lockEnvironments(true);envStatus.textContent='Création… Le premier téléchargement peut prendre quelques minutes.';
-  try{await envApi('/api/environments',body);$('envName').value='';lockEnvironments(false);await loadEnvironments();}
-  catch(e){envStatus.textContent=e.message;}finally{lockEnvironments(false);}
+  lockEnvironments(true);$('envCreateStatus').textContent='Création… Le premier téléchargement peut prendre quelques minutes.';
+  try{
+    const item=await envApi('/api/environments',body);$('envName').value='';$('envCreateStatus').textContent='';
+    lockEnvironments(false);await completeEnvironmentCreation(item);
+  }catch(e){$('envCreateStatus').textContent=e.message;}finally{lockEnvironments(false);}
 });
 function currentSession(){return sessions.get(activeTerminal)}
 function renderTerminals(){
@@ -108,6 +144,7 @@ function renderTerminals(){
   $('terminalStatus').textContent=selected?.status||'Aucun terminal connecté';
   $('terminalEmpty').hidden=!!selected;
   $('terminalNew').disabled=sessions.size>=MAX_TERMINALS;
+  $('terminalCopy').disabled=!selected;$('terminalPaste').disabled=!selected?.connected;
   $('terminalNew').title=selected?'Nouveau terminal dans '+selected.item.name:'Choisir un environnement';
   for(const session of sessions.values())session.pane.hidden=session!==selected;
   tabs.querySelector('.selected')?.scrollIntoView({block:'nearest',inline:'nearest'});
@@ -150,20 +187,48 @@ function resizeTerminal(){
     if(session.ws.readyState===WebSocket.OPEN)session.ws.send(JSON.stringify({type:'resize',rows:session.term.rows,cols:session.term.cols}));
   }catch{}
 }
+function clipboardFallback(text,term){
+  const field=document.createElement('textarea');
+  field.value=text;field.setAttribute('readonly','');
+  Object.assign(field.style,{position:'fixed',left:'-9999px',top:'0'});
+  document.body.append(field);field.select();
+  try{return document.execCommand('copy');}finally{field.remove();term.focus();}
+}
+async function copyTerminalSelection(term,clear=false){
+  if(!term?.hasSelection()){$('terminalClipboard').textContent='Sélectionne du texte à copier.';return false;}
+  const text=term.getSelection();
+  try{
+    if(navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(text);}catch{if(!clipboardFallback(text,term))throw Error('copie refusée');}}
+    else if(!clipboardFallback(text,term))throw Error('copie refusée');
+    if(clear&&term.getSelection()===text)term.clearSelection();
+    $('terminalClipboard').textContent='Sélection copiée.';
+    return true;
+  }catch{$('terminalClipboard').textContent='Copie refusée. Utilise le menu contextuel du navigateur.';return false;}
+}
+async function pasteTerminal(){
+  const session=currentSession();if(!session?.connected)return;
+  try{const text=await navigator.clipboard.readText();session.term.paste(text);session.term.focus();$('terminalClipboard').textContent='Texte collé.';}
+  catch{$('terminalClipboard').textContent='Utilise Ctrl+V ou le menu contextuel pour coller.';session.term.focus();}
+}
+const enterCopied=new WeakSet();
 function terminalKeys(term,event){
-  if(!(event.ctrlKey||event.metaKey)||event.altKey)return true;
   const key=event.key.toLowerCase();
+  if(key==='enter'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){
+    if(event.type==='keyup'&&enterCopied.has(term)){enterCopied.delete(term);return false;}
+    if(event.type!=='keydown'&&enterCopied.has(term))return false;
+    if(event.type==='keydown'&&event.repeat&&enterCopied.has(term)){event.preventDefault();return false;}
+    if(term.hasSelection()){
+      if(event.type==='keydown'){event.preventDefault();enterCopied.add(term);copyTerminalSelection(term,true);}
+      return false;
+    }
+  }
+  if(!(event.ctrlKey||event.metaKey)||event.altKey)return true;
   // Laisser le navigateur produire l'événement paste natif, traité par xterm.
-  // Ne pas envoyer Ctrl+V (caractère de contrôle) au shell.
   if(key==='v')return false;
   if(key==='c'&&(event.shiftKey||term.hasSelection()||event.metaKey)){
-    // Ctrl+Shift+C peut être réservé aux outils de développement du navigateur.
-    if(event.shiftKey&&event.type==='keydown'){
+    if(event.type==='keydown'){
       event.preventDefault();
-      if(term.hasSelection()){
-        if(navigator.clipboard?.writeText)navigator.clipboard.writeText(term.getSelection()).catch(()=>document.execCommand('copy'));
-        else document.execCommand('copy');
-      }
+      if(term.hasSelection())copyTerminalSelection(term);
     }
     return false;
   }
@@ -210,6 +275,10 @@ function newTerminal(){
 }
 $('terminalNew').addEventListener('click',newTerminal);
 $('terminalChooseEnvironment').addEventListener('click',()=>openApp('environments'));
+$('terminalOther').addEventListener('click',()=>openApp('environments'));
+$('terminalCopy').addEventListener('pointerdown',e=>e.preventDefault());
+$('terminalCopy').addEventListener('click',()=>copyTerminalSelection(currentSession()?.term));
+$('terminalPaste').addEventListener('click',pasteTerminal);
 const terminalObserver=new ResizeObserver(resizeTerminal);
 terminalObserver.observe($('terminalSurface'));
 renderTerminals();

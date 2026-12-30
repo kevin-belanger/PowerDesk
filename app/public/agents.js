@@ -1,7 +1,7 @@
 const agentApi=(path,body)=>envApi('/api/agents'+path,body);
 const managedMessage=text=>{$('managedStatus').textContent=text;};
 const agentMessage=text=>{$('agentStatus').textContent=text;};
-let managedAttempt=null,managedPoll=null,managedBusy=false,managedRefreshTimer=null;
+let managedAttempt=null,managedPoll=null,managedBusy=false,managedRefreshTimer=null,managedCreateBusy=false;
 const managedStates={new:'À préparer',preparing:'Installation en cours…',running:'Disponible',sleeping:'En veille',error:'Erreur'};
 const managedInfo=new Map();
 function managedAction(label,fn,primary=false){
@@ -42,10 +42,31 @@ async function loadManagedAccounts(){
   }catch(e){managedMessage(e.message);}
   finally{managedBusy=false;}
 }
+function updateManagedPlacement(){
+  const dedicated=$('managedPlacement').value==='dedicated';
+  $('managedNameField').hidden=!dedicated;$('managedName').disabled=!dedicated;$('managedName').required=dedicated;
+  $('managedCreateSubmit').textContent=dedicated?'Créer le compte et installer':'Choisir un environnement';
+  $('managedPlacementHelp').textContent=dedicated?'Un conteneur est créé automatiquement et réservé au compte IA.':'Installe ou connecte le CLI dans une machine Linux de ton choix. Les conversations PowerPilot utilisent uniquement les comptes dédiés.';
+}
+$('managedPlacement').addEventListener('change',updateManagedPlacement);
+$('managedNew').addEventListener('click',()=>{
+  $('managedCreateStatus').textContent='';updateManagedPlacement();openApp('accountCreate');
+});
+$('managedCreateCancel').addEventListener('click',()=>closeApp('accountCreate'));
 $('managedCreate').addEventListener('submit',async e=>{
-  e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;
-  try{await agentApi('/accounts',{name:$('managedName').value,provider:$('managedProvider').value});$('managedName').value='';managedMessage('Installation lancée en arrière-plan.');await loadManagedAccounts();}
-  catch(e){managedMessage(e.message);}finally{btn.disabled=false;}
+  e.preventDefault();if(managedCreateBusy)return;
+  const provider=$('managedProvider').value;
+  if($('managedPlacement').value==='environment'){
+    closeApp('accountCreate',{completed:true});openApp('aiAccounts');await setAiMode(provider);return;
+  }
+  managedCreateBusy=true;const btn=$('managedCreateSubmit');btn.disabled=true;
+  $('managedCreateStatus').textContent='Création du compte…';
+  try{
+    await agentApi('/accounts',{name:$('managedName').value,provider});$('managedName').value='';
+    closeApp('accountCreate',{completed:true});openApp('aiAccounts');await setAiMode('managed');
+    managedMessage('Installation lancée en arrière-plan.');
+    if(!$('agentSetup').hidden)loadAgentChoices();
+  }catch(e){$('managedCreateStatus').textContent=e.message;}finally{managedCreateBusy=false;btn.disabled=false;}
 });
 function showManagedLogin(attempt,accountId){
   clearTimeout(managedPoll);
@@ -65,22 +86,59 @@ function showManagedLogin(attempt,accountId){
 $('managedCopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('managedCode').textContent);managedMessage('Code copié.');}catch{managedMessage('Sélectionne le code et copie-le.');}});
 $('managedCancel').addEventListener('click',async()=>{if(!managedAttempt)return;try{const {id,accountId}=managedAttempt;showManagedLogin(await agentApi('/login/'+id+'/cancel',{}),accountId);}catch(e){managedMessage(e.message);}});
 
-let agentSelected='',agentTimer=null,agentGeneration=0,agentRendering='',agentSending=false;
+let agentSelected='',agentTimer=null,agentGeneration=0,agentRendering='',agentSending=false,agentCreateBusy=false,agentChoicesGeneration=0,agentListGeneration=0;
+let agentConversations=[],agentListTimer=null;
+const agentDrafts=new Map();
 const agentStates={sleeping:'En veille · session conservée',running:'En cours…',interrupted:'Interrompue · reprise possible',error:'Erreur · reprise possible'};
-async function loadAgentConversations(){
+const agentListStates={sleeping:'En veille',running:'En cours',interrupted:'Interrompue',error:'Erreur'};
+function renderAgentNavigation(){
+  const select=$('agentConversation'),list=$('agentConversationList');
+  select.replaceChildren();list.replaceChildren();
+  if(!agentConversations.length)list.append(el('p','small-copy','Aucune conversation.'));
+  const empty=el('option','','Choisir une conversation');empty.value='';select.append(empty);
+  for(const c of agentConversations){
+    const opt=el('option','',c.name+(c.status==='running'?' · en cours':''));opt.value=c.id;select.append(opt);
+    const button=el('button','conversation-item'+(c.id===agentSelected?' selected':''));
+    button.type='button';button.setAttribute('aria-pressed',String(c.id===agentSelected));
+    button.append(el('strong','',c.name),el('small','',agentListStates[c.status]||c.status));
+    button.addEventListener('click',()=>selectAgent(c.id));list.append(button);
+  }
+  select.value=agentSelected;
+  $('agentConversationTitle').textContent=agentConversations.find(c=>c.id===agentSelected)?.name||'Aucune conversation';
+}
+async function loadAgentConversations(preferredId){
+  clearTimeout(agentListTimer);
+  const request=++agentListGeneration;
   try{
-    const list=await agentApi('/conversations'),select=$('agentConversation');
-    const old=agentSelected;select.replaceChildren();
-    const empty=el('option','','Choisir une conversation');empty.value='';select.append(empty);
-    for(const c of list){const opt=el('option','',c.name+(c.status==='running'?' · en cours':''));opt.value=c.id;select.append(opt);}
-    if(list.some(c=>c.id===old))select.value=old;
-    else if(list.length)select.value=list[0].id;
-    await selectAgent(select.value);
+    const list=await agentApi('/conversations');
+    if(request!==agentListGeneration)return;
+    agentConversations=list;
+    const preferred=preferredId||agentSelected;
+    await selectAgent(list.some(c=>c.id===preferred)?preferred:list[0]?.id||'');
   }catch(e){agentMessage(e.message);}
+  finally{if(request===agentListGeneration&&!$('agents').hidden)agentListTimer=setTimeout(syncAgentList,5000);}
+}
+async function syncAgentList(){
+  if($('agents').hidden)return;
+  const request=agentListGeneration;
+  try{
+    const list=await agentApi('/conversations');
+    if(request!==agentListGeneration)return;
+    if(JSON.stringify(list)!==JSON.stringify(agentConversations)){
+      agentConversations=list;renderAgentNavigation();
+    }
+  }catch{}
+  finally{if(request===agentListGeneration&&!$('agents').hidden)agentListTimer=setTimeout(syncAgentList,5000);}
 }
 async function selectAgent(id){
-  clearTimeout(agentTimer);agentSelected=id;agentRendering='';agentGeneration++;
-  $('agentCreate').hidden=true;$('agentSend').hidden=!id;
+  clearTimeout(agentTimer);
+  if(id!==agentSelected){
+    if(agentSelected)agentDrafts.set(agentSelected,$('agentPrompt').value);
+    $('agentPrompt').value=agentDrafts.get(id)||'';
+    agentRendering='';
+  }
+  agentSelected=id;agentGeneration++;renderAgentNavigation();$('agentStop').hidden=true;
+  $('agentSend').hidden=!id;$('agentSendButton').disabled=!id||agentSending||agentConversations.find(c=>c.id===id)?.status==='running';
   if(!id){$('agentTranscript').replaceChildren(el('p','','Crée une conversation pour démarrer.'));agentMessage('');return;}
   await refreshAgent(agentGeneration);
 }
@@ -89,6 +147,8 @@ async function refreshAgent(generation){
   try{
     const c=await agentApi('/conversations/'+agentSelected);
     if(generation!==agentGeneration)return;
+    const cached=agentConversations.find(row=>row.id===c.id);
+    if(cached&&cached.status!==c.status){cached.status=c.status;renderAgentNavigation();}
     const running=c.status==='running',history=[...c.messages,...(c.partial?[{role:'assistant',text:c.partial}]:[])];
     const signature=JSON.stringify(history);
     if(signature!==agentRendering){
@@ -104,32 +164,55 @@ async function refreshAgent(generation){
   finally{if(generation===agentGeneration&&!$('agents').hidden)agentTimer=setTimeout(()=>refreshAgent(generation),1500);}
 }
 $('agentConversation').addEventListener('change',()=>selectAgent($('agentConversation').value));
-$('agentRefresh').addEventListener('click',loadAgentConversations);
-$('agentNew').addEventListener('click',async()=>{
-  clearTimeout(agentTimer);agentGeneration++;$('agentCreate').hidden=false;$('agentSend').hidden=true;
+$('agentRefresh').addEventListener('click',()=>loadAgentConversations());
+$('agentNew').addEventListener('click',()=>openApp('agentSetup'));
+async function loadAgentChoices(){
+  if(agentCreateBusy)return;
+  const request=++agentChoicesGeneration,select=$('agentAccount'),allowed=$('agentAllowed');
+  const old=select.value,checks=new Set([...allowed.querySelectorAll('input:checked')].map(i=>i.value));
+  $('agentSetupStatus').textContent='Chargement des comptes et environnements…';
   try{
     const [accounts,local,remote]=await Promise.all([agentApi('/accounts'),envApi('/api/environments').catch(()=>[]),envApi('/api/remote-environments').catch(()=>[])]);
-    const select=$('agentAccount');select.replaceChildren();
+    if(request!==agentChoicesGeneration)return;
+    select.replaceChildren();
     for(const a of accounts){const opt=el('option','',a.name+' · '+a.provider);opt.value=a.id;select.append(opt);}
-    const allowed=$('agentAllowed');allowed.replaceChildren();
-    for(const item of [...remote,...local].filter(i=>i.state!=='unconfigured')){
-      const label=el('label'),check=el('input');check.type='checkbox';check.value=item.id;label.append(check,document.createTextNode(item.name));allowed.append(label);
+    if(accounts.some(a=>a.id===old))select.value=old;
+    allowed.replaceChildren();
+    const envs=[...remote,...local].filter(i=>i.state!=='unconfigured');
+    for(const item of envs){
+      const label=el('label'),check=el('input');check.type='checkbox';check.value=item.id;check.checked=checks.has(item.id);
+      label.append(check,document.createTextNode(item.name));allowed.append(label);
     }
-    if(!accounts.length)agentMessage('Crée et connecte d’abord un compte dans Comptes IA.');else agentMessage('Les accès MCP sont facultatifs.');
-  }catch(e){agentMessage(e.message);}
-});
-$('agentCancelCreate').addEventListener('click',()=>selectAgent(agentSelected));
+    if(!envs.length)allowed.append(el('p','small-copy','Aucun environnement configuré. Les accès MCP sont facultatifs.'));
+    $('agentCreate').querySelector('button[type=submit]').disabled=!accounts.length;
+    $('agentSetupStatus').textContent=!accounts.length?'Crée et connecte d’abord un compte dédié dans Comptes IA.':'Les accès MCP sont facultatifs.';
+  }catch(e){if(request===agentChoicesGeneration)$('agentSetupStatus').textContent=e.message;}
+}
+$('agentOpenAccounts').addEventListener('click',()=>{openApp('aiAccounts');setAiMode('managed');});
+$('agentNewEnvironment').addEventListener('click',()=>beginEnvironmentCreation({origin:'agentSetup',context:'Le nouvel environnement sera disponible dans les accès de la conversation.',onCreated:()=>loadAgentChoices()}));
+$('agentReloadChoices').addEventListener('click',loadAgentChoices);
+$('agentCancelCreate').addEventListener('click',()=>closeApp('agentSetup'));
 $('agentCreate').addEventListener('submit',async e=>{
-  e.preventDefault();const button=e.target.querySelector('button[type=submit]');button.disabled=true;
+  e.preventDefault();if(agentCreateBusy)return;agentCreateBusy=true;const button=e.target.querySelector('button[type=submit]');button.disabled=true;
   try{
     const c=await agentApi('/conversations',{accountId:$('agentAccount').value,name:$('agentName').value,instructions:$('agentInstructions').value,environmentIds:[...$('agentAllowed').querySelectorAll('input:checked')].map(i=>i.value)});
-    agentSelected=c.id;$('agentName').value='';$('agentInstructions').value='';await loadAgentConversations();
-  }catch(e){agentMessage(e.message);}finally{button.disabled=false;}
+    $('agentName').value='';$('agentInstructions').value='';$('agentAllowed').querySelectorAll('input:checked').forEach(i=>i.checked=false);
+    closeApp('agentSetup',{completed:true});openApp('agents');await loadAgentConversations(c.id);
+  }catch(e){$('agentSetupStatus').textContent=e.message;}finally{agentCreateBusy=false;button.disabled=false;}
 });
 $('agentSend').addEventListener('submit',async e=>{
   e.preventDefault();if(!agentSelected||agentSending)return;
+  const id=agentSelected,text=$('agentPrompt').value;
   agentSending=true;$('agentSendButton').disabled=true;
-  try{await agentApi('/conversations/'+agentSelected+'/send',{text:$('agentPrompt').value});$('agentPrompt').value='';agentMessage('Démarrage du moteur IA…');}
-  catch(e){agentMessage(e.message);}finally{agentSending=false;clearTimeout(agentTimer);refreshAgent(agentGeneration);}
+  try{
+    await agentApi('/conversations/'+id+'/send',{text});
+    if(agentSelected===id){
+      if($('agentPrompt').value===text)$('agentPrompt').value='';
+      agentMessage('Démarrage du moteur IA…');
+    }
+    if(agentDrafts.get(id)===text)agentDrafts.delete(id);
+  }catch(e){if(agentSelected===id)agentMessage(e.message);}
+  finally{agentSending=false;clearTimeout(agentTimer);refreshAgent(agentGeneration);}
 });
+$('agentPrompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('agentSend').requestSubmit();}});
 $('agentStop').addEventListener('click',async()=>{try{await agentApi('/conversations/'+agentSelected+'/stop',{});agentMessage('Interruption demandée…');}catch(e){agentMessage(e.message);}});

@@ -52,8 +52,9 @@ test('explorateur dans Chromium : navigation, copie, recherche et configuration 
     await page.locator('#sharedBack').click();
     await page.locator('#sharedPath').getByRole('button',{name:'Projets'}).waitFor({state:'detached'});
     assert.equal(await page.locator('#shared').locator('#sharedAddress').count(),0);
-    await page.locator('.dock-button[data-open=environments]').click();
-    await page.locator('[data-env-mode=share]').click();
+    await page.locator('#startButton').click();
+    await page.locator('#startMenu [data-open=environments]').click();
+    await page.locator('#environments [data-open=mounts]').click();
     await page.locator('#envPanelShare').waitFor({state:'visible'});
     assert.equal(await page.locator('#sharedAddress').isVisible(),true);
     await page.locator('#sharedOpenExplorer').click();

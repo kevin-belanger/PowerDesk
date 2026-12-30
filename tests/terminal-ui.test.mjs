@@ -24,6 +24,8 @@ test('onglets indépendants et raccourcis du terminal dans Chromium', {skip:!chr
     '/assets/xterm.css':'app/node_modules/@xterm/xterm/css/xterm.css',
     '/assets/addon-fit.js':'app/node_modules/@xterm/addon-fit/lib/addon-fit.js'
   };
+  for(const name of ['desktop','system','agents'])staticPaths['/assets/'+name+'.js']='app/public/'+name+'.js';
+  staticPaths['/assets/desktop.css']='app/public/desktop.css';
   const server=createServer(async(req,res)=>{
     const path=req.url;
     if(staticPaths[path]){
@@ -64,6 +66,7 @@ test('onglets indépendants et raccourcis du terminal dans Chromium', {skip:!chr
     assert.equal(await page.locator('#sshRemoteHost').getAttribute('readonly'),'');
     await page.locator('[data-env-mode=remote]').click();
     assert.equal(await page.locator('#sshRemoteHost').inputValue(),'');
+    await page.locator('#envCreateCancel').click();
     
     await page.locator('.env-row').filter({hasText:first.name}).getByRole('button',{name:'Terminal'}).click();
     await page.waitForFunction(()=>document.querySelector('#terminalStatus').textContent==='Connecté · root');
@@ -87,7 +90,19 @@ test('onglets indépendants et raccourcis du terminal dans Chromium', {skip:!chr
     await page.evaluate(()=>currentSession().term.select(0,0,4));
     await page.keyboard.press('Control+c');
     await page.waitForFunction(async()=>await navigator.clipboard.readText()==='root');
-    await page.evaluate(()=>currentSession().term.clearSelection());
+    const beforeEnter=connections[0].input.length;
+    await page.evaluate(()=>currentSession().term.select(0,0,4));
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>!currentSession().term.hasSelection());
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'root');
+    assert.equal(connections[0].input.length,beforeEnter,'Entrée ne doit pas être envoyée au shell si du texte est sélectionné');
+    await page.keyboard.press('Enter');
+    await wait(()=>connections[0].input.slice(beforeEnter).some(value=>value==='\r'));
+    await page.locator('.dock-button[data-open=terminal]').click();
+    assert.equal(await page.locator('#terminal').isVisible(),false);
+    assert.equal(connections[0].closed,false);
+    await page.locator('.dock-button[data-open=terminal]').click();
+    assert.equal(await page.locator('#terminal').isVisible(),true);
     await page.getByRole('button',{name:'Fermer Ubuntu test · 2'}).click();
     await wait(()=>connections[1].closed);
     assert.equal(connections[0].closed,false);

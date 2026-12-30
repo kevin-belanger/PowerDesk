@@ -43,3 +43,5 @@ async function changeSharedMount(remote,action,body){
 }
 
 $('sharedOpenExplorer').addEventListener('click',()=>openApp('shared'));
+
+$('mountRefresh').addEventListener('click',loadSharedMounts);
