@@ -184,6 +184,11 @@ export function createCodexAccounts(environments,ssh,{version='0.7.1',loginTimeo
     cancelOwner(owner){for(const a of active.values())if(a.owner===owner)finish(a,'cancelled','Connexion annulée.');},
     close(){shuttingDown=true;for(const a of active.values())finish(a,'cancelled','PowerPilot AI redémarre.');for(const rpc of clients)rpc.close();},
     async logout(id){return withRpc(id,async rpc=>{await rpc.request('account/logout');return {ok:true};});},
+    async models(id){return withRpc(id,async rpc=>{
+      const result=await rpc.request('model/list',{limit:100});
+      const models=Array.isArray(result?.data)?result.data:[];
+      return models.filter(m=>!m.hidden&&typeof m.model==='string').map(m=>({id:m.model,name:typeof m.displayName==='string'?m.displayName:m.model}));
+    });},
     async quota(id){return withRpc(id,async rpc=>{
       const account=publicAccount(await rpc.request('account/read',{refreshToken:false}));
       if(account.method!=='chatgpt')throw fail(409,'Connecte ton compte ChatGPT à Codex.');

@@ -115,6 +115,11 @@ async function readJson(req) {
   catch { throw Object.assign(new Error('JSON invalide'), { status: 400 }); }
 }
 
+async function readAgentFile(req){
+  const parts=[];let size=0;
+  for await(const chunk of req){size+=chunk.length;if(size>8*1024*1024)throw Object.assign(Error('Taille maximale : 8 Mio.'),{status:413});parts.push(chunk);}
+  return Buffer.concat(parts);
+}
 const assets = {
   '/assets/xterm.js': ['@xterm/xterm/lib/xterm.js','application/javascript'],
   '/assets/xterm.css': ['@xterm/xterm/css/xterm.css','text/css'],
@@ -173,7 +178,7 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css'].includes(path)){
+    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/agent-chat.js','/assets/chat-render.js','/assets/marked.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css'].includes(path)){
       res.writeHead(200,{...headers,'Content-Type':path.endsWith('.css')?'text/css; charset=utf-8':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
@@ -182,27 +187,41 @@ const server = http.createServer(async (req, res) => {
     }
     const query=new URL(req.url,'http://localhost').searchParams;
     if(path.startsWith('/api/agents/')){
-      if(req.method==='POST'&&!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
+      if(req.method==='POST'&&!path.endsWith('/upload')&&!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
       if(path==='/api/agents/accounts'&&req.method==='GET')return json(res,200,await agents.listAccounts());
       if(path==='/api/agents/accounts'&&req.method==='POST')return json(res,201,await agents.createAccount(await readJson(req)));
-      if(path==='/api/agents/conversations'&&req.method==='GET')return json(res,200,agents.listConversations());
+      if(path==='/api/agents/conversations'&&req.method==='GET')return json(res,200,agents.listConversations(query.get('q')||''));
       if(path==='/api/agents/conversations'&&req.method==='POST')return json(res,201,await agents.createConversation(await readJson(req)));
       const login=/^\/api\/agents\/login\/([a-f0-9-]{36})(\/cancel)?$/.exec(path);
       if(login&&req.method==='GET'&&!login[2])return json(res,200,agents.poll(login[1],own.token));
       if(login&&req.method==='POST'&&login[2])return json(res,200,await agents.cancelLogin(login[1],own.token));
-      const accountAction=/^\/api\/agents\/accounts\/([a-f0-9]{64})\/(prepare|status|login|logout|remove)$/.exec(path);
+      const accountAction=/^\/api\/agents\/accounts\/([a-f0-9]{64})\/(prepare|status|login|logout|remove|quota|models)$/.exec(path);
       if(accountAction){
         const [,id,action]=accountAction;
         if(action==='status'&&req.method==='GET')return json(res,200,await agents.status(id,own.token));
+        if(action==='quota'&&req.method==='GET')return json(res,200,await agents.quota(id));
+        if(action==='models'&&req.method==='GET')return json(res,200,await agents.models(id));
         if(action==='remove'&&req.method==='POST')return json(res,200,await agents.removeAccount(id));
         if(action!=='status'&&req.method==='POST')return json(res,200,await agents[action](id,own.token));
       }
-      const conversation=/^\/api\/agents\/conversations\/([a-f0-9-]{36})(?:\/(send|stop))?$/.exec(path);
+      const conversation=/^\/api\/agents\/conversations\/([a-f0-9-]{36})(?:\/(send|stop|edit|remove|branch|files|diff|download|upload|attach-shared))?$/.exec(path);
       if(conversation){
         const [,id,action]=conversation;
         if(!action&&req.method==='GET')return json(res,200,agents.getConversation(id));
         if(action==='send'&&req.method==='POST')return json(res,202,await agents.send(id,await readJson(req),own.token));
         if(action==='stop'&&req.method==='POST')return json(res,200,await agents.stop(id));
+        if(action==='edit'&&req.method==='POST')return json(res,200,await agents.editConversation(id,await readJson(req)));
+        if(action==='remove'&&req.method==='POST')return json(res,200,await agents.removeConversation(id));
+        if(action==='branch'&&req.method==='POST')return json(res,201,await agents.branchConversation(id,await readJson(req)));
+        if(action==='files'&&req.method==='GET')return json(res,200,await agents.workspace(id,'list',query.get('path')||''));
+        if(action==='diff'&&req.method==='GET')return json(res,200,await agents.workspace(id,'diff'));
+        if(action==='upload'&&req.method==='POST')return json(res,201,await agents.workspace(id,'upload',query.get('name')||'',await readAgentFile(req)));
+        if(action==='attach-shared'&&req.method==='POST')return json(res,201,await agents.workspace(id,'shared',(await readJson(req)).path||''));
+        if(action==='download'&&req.method==='GET'){
+          const file=query.get('path')||'',result=await agents.workspace(id,'read',file);
+          const bytes=Buffer.from(result.data,'base64');
+          res.writeHead(200,{...headers,'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(file.split('/').at(-1)).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16)),'Content-Length':bytes.length});return res.end(bytes);
+        }
       }
       return json(res,404,{error:'Action agent introuvable'});
     }

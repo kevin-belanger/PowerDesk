@@ -33,6 +33,7 @@ function updateSharedActions(){
     sharedCopy:!usable,sharedCut:!usable,sharedPaste:!sharedClipboard||!sharedLoaded,sharedRename:!one,sharedDelete:!selected.length
   };
   for(const [id,value] of Object.entries(disabled))$(id).disabled=sharedBusy||value;
+  $('sharedAgentAttach').disabled=sharedBusy||!selected.some(f=>f.type==='file');
   $('sharedTree').querySelectorAll('button').forEach(button=>button.disabled=sharedBusy);
   $('sharedPath').querySelectorAll('button').forEach(button=>button.disabled=sharedBusy);
   $('sharedSearch').disabled=sharedBusy;

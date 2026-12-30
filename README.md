@@ -2,13 +2,13 @@
 
 Bureau Web autohébergé pour gérer des environnements Linux isolés, avec un terminal interactif et une architecture destinée à accueillir des agents IA.
 
-## Bureau 2.0 (0.9.0)
+## Bureau 2.0
 
 Le bureau conserve quatre raccourcis de travail : Agents, Terminal, Fichiers partagés et Environnements. Le menu **Démarrer** donne accès à toutes les applications, classées par usage, avec une recherche par nom ou mot-clé.
 
 | Application | Fonctions |
 | --- | --- |
-| Agents | Liste des conversations, création dans une fenêtre dédiée, choix d'un compte IA dédié et des environnements autorisés, instructions, historique, envoi de messages, interruption et état du moteur. |
+| Agents | Gestionnaire de conversations et fenêtres indépendantes regroupées dans la barre des tâches ; organisation par projet, recherche, épingles, archives, historique Markdown, brouillons, fichiers, journal d’activité, réglages, branches et suivi des tâches. |
 | Terminal | Sessions Docker et SSH indépendantes, onglets, ouverture d'une nouvelle session dans le même environnement, accès aux environnements, copie et collage, réduction sans déconnexion. |
 | Fichiers partagés | Explorateur avec arborescence, chemin, navigation, recherche, tri, sélection multiple, création, téléversement, téléchargement, renommage, suppression, copie et déplacement. Accès direct à la configuration des montages. |
 | Bloc-notes | Édition et sauvegarde des notes persistantes. |
@@ -24,6 +24,20 @@ Les fenêtres s'ouvrent centrées et plus grandes, restent redimensionnables et 
 Dans **Comptes IA → Ajouter un compte**, choisis le fournisseur et le nom du compte. Un conteneur réservé aux conversations gérées est créé automatiquement. Dans **Intégrations avancées** (accessible depuis Démarrer ou Comptes IA), les modes Linux permettent de choisir un environnement existant ou d'en créer un sans quitter le parcours : le nouvel environnement est sélectionné automatiquement. Les connexions Linux et OAuth direct ne sont pas utilisées par les Agents.
 
 Dans le terminal, sélectionne du texte puis appuie sur **Entrée** pour le copier sans envoyer de retour à la ligne au shell. Sans sélection, Entrée conserve son comportement habituel.
+
+## Espace Agents (0.10.0)
+
+- **Gestionnaire :** les conversations sont regroupées par projet, triées par épingle et dernière activité. Recherche dans les noms, messages et instructions, filtres, renommage, archivage/restauration, suppression individuelle et export Markdown.
+- **Fenêtres :** ouvre plusieurs conversations simultanément. Chaque fenêtre garde sa saisie, ses réglages visibles et son défilement. Le bouton Agents dans la barre des tâches regroupe le gestionnaire et les conversations ouvertes ; sélectionne une fenêtre dans la liste, ou réduis/restaure si une seule est ouverte. Fermer une fenêtre n'interrompt pas un tour.
+- **Chat :** Markdown GFM (Marked 17.0.5, licence MIT fournie dans `app/public/marked-LICENSE.md`) rendu en DOM sans exécuter le HTML des messages, blocs de code colorés, copie, tableaux, listes, liens, Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne, brouillons persistants et réponses progressives selon les événements du moteur.
+- **Activité :** commandes locales et MCP, outils, sorties, erreurs, durées et listes de tâches lorsqu'elles sont fournies. Le panneau affiche les événements observables, pas le raisonnement interne. Les dernières 150 activités et l'utilisation du dernier tour sont conservées. Le bureau signale la fin d'un tour ; les notifications système sont facultatives, dans un navigateur encore ouvert.
+- **Fichiers :** téléversement, dépôt, collage d'image, sélection dans Fichiers partagés, dossier de travail navigable, aperçu texte/images, ouverture PDF par le navigateur, téléchargement et terminal. Les pièces jointes sont copiées dans `attachments/` du dossier de conversation et leur chemin est fourni à l'agent ; la limite est de 8 Mio par fichier. Un agent peut lire ces fichiers avec ses outils natifs ; le téléversement n'est pas une promesse d'envoi multimodal direct à chaque modèle. Le diff Git concerne le dépôt du dossier parcouru par la conversation, s'il existe, pas les dépôts distants.
+- **Réglages :** nom, projet, instructions, mémoire persistante, environnements autorisés, modèle et niveau d'effort (pris en charge par le CLI et le modèle sélectionnés). Un catalogue Codex natif peut être demandé, sans constituer une vérification d'admissibilité au modèle ; les noms de modèles Claude sont saisis selon les possibilités du compte. Le quota Codex et les statistiques effectivement déclarées par le moteur sont affichables ; PowerPilot n'invente ni quota Claude ni pourcentage de contexte.
+- **Branches, modification, réessai, régénération :** ces actions créent une nouvelle conversation et une nouvelle session native. Elles reprennent le texte de l'historique pertinent (les 60 000 derniers caractères sont fournis au nouveau moteur) et les réglages, mais ne copient pas les fichiers du dossier de travail et **n'annulent jamais les actions déjà exécutées sur les machines**. La conversation originale est préservée.
+- **Mémoire et contexte :** écris ou mémorise une réponse dans les réglages. Le bouton Résumer prépare un message de résumé ; mémorise le résultat puis utilise « Nouveau contexte · réglages et mémoire seulement » pour repartir avec une nouvelle session. Le mode branche textuelle reprend le contexte borné. Ce n'est pas la compaction ni le branchement natif des sessions du fournisseur.
+- **Suppression individuelle :** arrêt préalable du tour, effacement de l'historique PowerPilot et du dossier de travail de cette conversation. Les enregistrements natifs des CLI peuvent subsister dans le volume du compte ; supprimer le compte efface également ce volume. Les fichiers déjà modifiés dans les autres environnements restent intacts.
+
+Les comptes et conversations créés avec les versions précédentes sont conservés : les nouvelles propriétés sont facultatives et initialisées automatiquement. La limite de deux tours simultanés demeure.
 
 ## Installation
 
@@ -177,7 +191,7 @@ Le serveur MCP commun est relié aux deux CLI via un pont stdio. Il expose `list
 - Deux conversations peuvent travailler simultanément. Un tour est limité à 30 minutes. Un compte inactif est arrêté après 15 minutes, sans effacer ses données ; il redémarre au prochain message ou accès au terminal.
 - Un terminal ou une authentification active empêche la mise en veille. Après un redémarrage du serveur, un tour interrompu n’est pas relancé automatiquement.
 
-Cette première version fournit les conversations interactives, sans planification autonome ni profils d’agents réutilisables. Les conversations peuvent être supprimées avec leur compte dédié ; la suppression individuelle des conversations n’est pas encore disponible. Les historiques ChatGPT et Claude Web ne sont pas importés.
+Cette première version fournit les conversations interactives, sans planification autonome ni profils d’agents réutilisables. Les conversations peuvent être supprimées individuellement ou avec leur compte dédié. Les historiques ChatGPT et Claude Web ne sont pas importés.
 
 ### Intégrations avancées
 

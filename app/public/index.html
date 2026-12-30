@@ -172,7 +172,7 @@
         <button class="button secondary" id="sharedCut">Couper</button>
         <button class="button secondary" id="sharedPaste">Coller</button>
         <button class="button secondary" id="sharedRename">Renommer</button>
-        <button class="button secondary" id="sharedDelete">Supprimer</button><span class="toolbar-spacer"></span><button class="button secondary" data-open="mounts" title="Configurer les montages /shared">Montages</button>
+        <button class="button secondary" id="sharedDelete">Supprimer</button><button class="button" id="sharedAgentAttach" hidden>Joindre à la conversation</button><span class="toolbar-spacer"></span><button class="button secondary" data-open="mounts" title="Configurer les montages /shared">Montages</button>
       </div>
       <div class="explorer-body">
         <aside class="explorer-sidebar" aria-label="Arborescence"><span class="tree-label">DOSSIERS</span><div id="sharedTree"></div></aside>
@@ -258,25 +258,21 @@
       <p id="managedCreateStatus" class="ai-status" role="status"></p>
     </div>
   </section>
-  <section class="window" id="agents" hidden data-width="1180" data-height="750" data-icon="◈" aria-label="Agents">
+  <section class="window" id="agents" hidden data-width="1180" data-height="750" data-icon="◈" aria-label="Agents" data-group="agents" data-group-label="Agents">
     <div class="titlebar"><div class="window-title"><span>◈</span>Agents</div><div class="controls"><button data-action="min" aria-label="Réduire">−</button><button data-action="max" aria-label="Agrandir">□</button><button data-action="close" aria-label="Fermer">×</button></div></div>
-    <div class="agent-layout"><aside class="agent-sidebar"><div class="section"><strong>Conversations</strong><button class="button" id="agentNew" title="Nouvelle conversation">+ Nouvelle</button></div><div id="agentConversationList" class="agent-conversations"></div></aside><div class="content agent-chat">
-      <div class="hero" style="margin-bottom:0"><div><h1>Agents</h1><p>Conversations persistantes dans les comptes dédiés</p></div><button class="button secondary" id="agentRefresh">Actualiser</button></div>
-      <div class="agent-top"><strong id="agentConversationTitle">Aucune conversation</strong><select id="agentConversation" aria-label="Conversation"></select></div>
-      <div id="agentTranscript" class="agent-transcript"><p>Crée une conversation pour démarrer.</p></div>
-      <form id="agentSend" class="ai-form" hidden>
-        <textarea id="agentPrompt" aria-label="Message" maxlength="30000" placeholder="Écris ton message…" required></textarea>
-        <div class="ai-actions"><button id="agentSendButton" type="submit" class="button">Envoyer</button><button id="agentStop" type="button" class="button secondary" hidden>Interrompre</button></div>
-      </form>
+    <div class="content agent-manager">
+      <div class="hero"><div><h1>Conversations</h1><p>Ouvre chaque conversation dans sa propre fenêtre.</p></div><button class="button" id="agentNew">+ Nouvelle conversation</button></div>
+      <div class="app-toolbar"><input id="agentSearch" class="chat-search" type="search" placeholder="Rechercher une conversation…" aria-label="Rechercher"><select id="agentFilter" aria-label="Filtrer"><option value="active">Actives</option><option value="running">En cours</option><option value="pinned">Épinglées</option><option value="archived">Archivées</option><option value="all">Toutes</option></select><button id="agentRefresh" class="button secondary">Actualiser</button><button id="agentNotify" class="button secondary">Notifications</button></div>
+      <div id="agentConversationList" class="conversation-grid"></div>
       <p class="ai-status" id="agentStatus" role="status"></p>
-    </div></div>
+    </div>
   </section>
   <section class="window" id="agentSetup" hidden data-width="780" data-height="690" data-icon="◈" aria-label="Nouvelle conversation">
     <div class="titlebar"><div class="window-title"><span>◈</span>Nouvelle conversation</div><div class="controls"><button type="button" data-action="min" aria-label="Réduire" title="Réduire">−</button><button type="button" data-action="max" aria-label="Agrandir" title="Agrandir">□</button><button type="button" data-action="close" aria-label="Fermer" title="Fermer">×</button></div></div>
     <div class="content">
       <div class="hero"><div><h1>Nouvelle conversation</h1><p>Choisis le compte dédié, les instructions et les accès de l’agent.</p></div></div>
             <form class="ai-form agent-create" id="agentCreate">
-        <label>Nom<input id="agentName" required maxlength="80" placeholder="Administration VPS"></label>
+        <label>Nom (facultatif)<input id="agentName" maxlength="80" placeholder="Titre automatique"></label><label>Projet<input id="agentProject" maxlength="80" placeholder="Facultatif"></label>
         <div class="target-picker"><label>Compte IA<select id="agentAccount" required></select></label><button class="button secondary" type="button" id="agentOpenAccounts">Comptes IA</button></div>
         <label>Instructions de l’agent<textarea id="agentInstructions" maxlength="20000" placeholder="Rôle, méthodes de travail, consignes…"></textarea></label>
         <div class="section"><h2>Environnements autorisés</h2><button type="button" class="button secondary" id="agentNewEnvironment">+ Nouvel environnement</button></div><div class="agent-allowed" id="agentAllowed"></div>
@@ -313,6 +309,8 @@
     <p id="startEmpty" class="start-empty" hidden>Aucune application trouvée.</p>
   </div>
 </div>
+<div id="taskPopup" class="task-popup" hidden aria-label="Fenêtres ouvertes"></div>
+<div id="desktopToast" class="desktop-toast" role="status" hidden></div>
 <footer class="dock" aria-label="Barre des tâches">
   <button type="button" id="startButton" class="start-button" aria-label="Démarrer" aria-controls="startMenu" aria-expanded="false"><img src="/assets/brand.png" alt="" width="24" height="24"><span>Démarrer</span></button>
   <div class="dock-divider"></div><div id="taskbar" class="taskbar" role="toolbar" aria-label="Fenêtres ouvertes"></div>
@@ -327,4 +325,7 @@
 <script src="/assets/ai.js"></script>
 <script src="/assets/codex.js"></script>
 <script src="/assets/agents.js"></script>
+<script src="/assets/marked.js"></script>
+<script src="/assets/chat-render.js"></script>
+<script src="/assets/agent-chat.js"></script>
 </body></html>

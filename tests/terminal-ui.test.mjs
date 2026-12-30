@@ -24,7 +24,7 @@ test('onglets indépendants et raccourcis du terminal dans Chromium', {skip:!chr
     '/assets/xterm.css':'app/node_modules/@xterm/xterm/css/xterm.css',
     '/assets/addon-fit.js':'app/node_modules/@xterm/addon-fit/lib/addon-fit.js'
   };
-  for(const name of ['desktop','system','agents'])staticPaths['/assets/'+name+'.js']='app/public/'+name+'.js';
+  for(const name of ['desktop','system','agents','marked','chat-render','agent-chat'])staticPaths['/assets/'+name+'.js']='app/public/'+name+'.js';
   staticPaths['/assets/desktop.css']='app/public/desktop.css';
   const server=createServer(async(req,res)=>{
     const path=req.url;

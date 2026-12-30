@@ -12,7 +12,7 @@ const localId='a'.repeat(64),remoteId='ssh-'+'b'.repeat(32),nativeId='01234567-8
 const waitFor=async fn=>{for(let i=0;i<200;i++){const value=await fn();if(value)return value;await delay(10);}throw Error('Timed out');};
 
 test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum, interruption et persistance',async()=>{
-  const dir=await mkdtemp(join(tmpdir(),'powerpilot-agents-'));const runs=[],commands=[],leases=new Set(),removed=[];let agents,removeError=false;
+  const dir=await mkdtemp(join(tmpdir(),'powerpilot-agents-'));const runs=[],commands=[],leases=new Set(),removed=[],workspaceCalls=[];let agents,removeError=false;
   const engines={
     environments:{list:async()=>[{id:localId,name:'Docker',state:'running'}],command:async(id,cmd)=>{commands.push([id,cmd]);return 'local output';}},
     ssh:{listRemotes:()=>[{id:remoteId,name:'SSH',kind:'remote',state:'running'}],command:async(id,cmd)=>{commands.push([id,cmd]);return 'remote output';}}
@@ -22,6 +22,7 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     status:async()=>({state:'sleeping'}),
     lease:id=>{const key=Symbol(id);leases.add(key);return ()=>leases.delete(key);},
     sweep:async()=>{},
+    workspace:async(...args)=>{workspaceCalls.push(args);return {};},
     remove:async id=>{account(id);if(removeError)throw Error("Volume indisponible");removed.push(id);},
     command:async(id,script)=>{if(script.includes('claude auth status'))return JSON.stringify({loggedIn:true,authMethod:'claude.ai'});if(script.includes('printf installed'))return 'installed';return '';},
     stdio:async()=>{
@@ -48,11 +49,21 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     const c=await agents.createConversation({accountId:codex.id,name:'Docker agent',instructions:'Mes consignes',environmentIds:[localId]});
     const d=await agents.createConversation({accountId:claude.id,name:'SSH agent',environmentIds:[remoteId]});
     const third=await agents.createConversation({accountId:codex.id,name:'Sans accès'});
+    const scratch=await agents.createConversation({accountId:codex.id});
+    assert.equal(scratch.autoTitle,true);
+    await agents.editConversation(scratch.id,{name:'Essai paramètres',project:'Laboratoire',pinned:true,draft:'Brouillon',model:'gpt-test',effort:'high',memory:'Mémoire',environmentIds:[localId]});
+    const edited=agents.getConversation(scratch.id);
+    assert.equal(edited.project,'Laboratoire');assert.equal(edited.draft,'Brouillon');assert.equal(edited.memory,'Mémoire');assert.equal(edited.model,'gpt-test');assert.deepEqual(edited.environmentIds,[localId]);
+    await agents.editConversation(scratch.id,{archived:true});await assert.rejects(()=>agents.send(scratch.id,{text:'Test'},'owner'),{status:409});
+    assert.equal(agents.listConversations('Laboratoire')[0].id,scratch.id);
+    await agents.removeConversation(scratch.id);assert.deepEqual(workspaceCalls[0],[codex.id,scratch.id,'remove']);
     await agents.send(c.id,{text:'Premier message'},'owner');
     await agents.send(d.id,{text:'Bonjour'},'owner');
     await assert.rejects(()=>agents.send(third.id,{text:'Troisième'},'owner'),{status:409});
     await waitFor(()=>runs.length===2);
     await assert.rejects(()=>agents.removeAccount(codex.id),{status:409});
+    await assert.rejects(()=>agents.removeConversation(c.id),{status:409});
+    await assert.rejects(()=>agents.editConversation(c.id,{instructions:'Changement'}),{status:409});
     assert.deepEqual(removed,[]);
     const first=runs.find(r=>r.cid===c.id),second=runs.find(r=>r.cid===d.id);
     assert.equal(first.argv[0],'codex');assert.equal(second.argv[0],'claude');assert.notEqual(first.token,second.token);
@@ -65,11 +76,19 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     assert.deepEqual(commands,[[remoteId,'whoami']]);
     first.stdout.write(JSON.stringify({type:'thread.started',thread_id:nativeId})+'\n');
     first.stdout.write(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Réponse 1'}})+'\n');
-    first.stdout.write(JSON.stringify({type:'turn.completed'})+'\n');first.finish();
+    first.stdout.write(JSON.stringify({type:'item.completed',item:{type:'command_execution',id:'cmd',command:'ls',aggregated_output:'test',exit_code:0}})+'\n');
+    first.stdout.write(JSON.stringify({type:'turn.completed',usage:{input_tokens:100,output_tokens:10}})+'\n');first.finish();
     second.stdout.write(JSON.stringify({type:'system',subtype:'init',session_id:nativeId})+'\n');
     await waitFor(()=>agents.getConversation(c.id).status==='sleeping');
     assert.equal(agents.getConversation(c.id).sessionId,nativeId);
     assert.equal(agents.getConversation(c.id).messages.at(-1).text,'Réponse 1');
+    assert.equal(agents.getConversation(c.id).usage.input_tokens,100);
+    assert.ok(agents.getConversation(c.id).activity.some(a=>a.label==='Commande locale'));
+    assert.ok(agents.getConversation(d.id).activity.some(a=>a.label.startsWith('Commande · SSH'))||agents.getConversation(d.id).status==='running');
+    const branch=await agents.branchConversation(c.id,{index:1});
+    assert.equal(branch.sessionId,null);assert.equal(branch.messages.length,1);assert.equal(agents.getConversation(c.id).messages.length,2);
+    assert.equal(agents.listConversations('Premier message').length,2);
+    await agents.removeConversation(branch.id);
     await assert.rejects(()=>call(first,'list_environments'),{status:403});
     await agents.stop(d.id);
     await waitFor(()=>agents.getConversation(d.id).status==='interrupted');

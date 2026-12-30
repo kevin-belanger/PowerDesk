@@ -34,7 +34,7 @@ class Element{
 }
 const html=await readFile('app/public/index.html','utf8');
 const scripts={};
-for(const name of ['desktop','environments','ai','codex','agents'])scripts[name]=await readFile('app/public/'+name+'.js','utf8');
+for(const name of ['desktop','environments','ai','codex','agents','chat-render','agent-chat'])scripts[name]=await readFile('app/public/'+name+'.js','utf8');
 function nodesFromHtml(){
   const nodes=new Map();
   for(const id of html.matchAll(/\bid="([^"]+)"/g))nodes.set(id[1],new Element(id[1]));
@@ -87,6 +87,18 @@ test('Bureau 2.0 : lancement, fenêtres centrées, réduction, restauration, par
   assert.equal($('settings').hidden,false);assert.equal($('about').hidden,false);assert.equal($('updates').hidden,true);
   assert.equal($('taskbar').children.filter(b=>b.dataset.open==='settings').length,1);
   run("openApp('sshKeys')");assert.ok(opened.includes('sshKeys'));assert.equal($('sshKeys').hidden,false);
+  // Two windows of the same application share one taskbar entry and a popup.
+  run("openApp('agents')");
+  const chat=new Element('chat-test','window');chat.hidden=true;chat.dataset={dynamic:'true',group:'agents',groupLabel:'Agents',width:'900',height:'700',icon:'◈'};chat.setAttribute('aria-label','Conversation de test');
+  const controls=['min','max','close'].map(action=>{const b=new Element();b.dataset.action=action;return b;});
+  chat.selectors={'[data-action]':controls,'[data-action=max]':[controls[1]],'.titlebar':[new Element()]};nodes.set(chat.id,chat);
+  ctx.testChat=chat;run("registerWindow(testChat);openApp('chat-test')");
+  assert.equal($('taskbar').children.filter(b=>b.dataset.open==='agents').length,1);
+  run("toggleTask('agents')");assert.equal($('taskPopup').hidden,false);
+  assert.equal($('taskPopup').children.length,3);
+  run("closeApp('chat-test')");assert.equal($('taskPopup').hidden,true);
+  assert.equal($('taskbar').children.filter(b=>b.dataset.open==='agents').length,1);
+  run("closeApp('agents')");
   $('startButton').listeners.get('click')();assert.equal(start.hidden,false);
   $('startSearch').value='cles';$('startSearch').listeners.get('input')();
   assert.equal(groups[0].hidden,true);assert.equal(groups[1].hidden,false);assert.equal(groups[2].hidden,true);
@@ -132,7 +144,7 @@ test('Intégrations avancées : retour vers le CLI choisi avec le nouvel environ
     sshBusy:false,setSshMode(){},navigator:{clipboard:{writeText:async()=>{}}},
     prompt(){},confirm:message=>{confirmation=message;return confirmDelete;},setTimeout:()=>0,clearTimeout(){},WebSocket:class{static OPEN=1;}
   });
-  for(const name of ['environments','ai','codex','agents'])vm.runInContext(scripts[name],ctx);
+  for(const name of ['environments','ai','codex','agents','chat-render','agent-chat'])vm.runInContext(scripts[name],ctx);
   await vm.runInContext("setAdvancedMode('codex')",ctx);
   $('codexNewEnvironment').listeners.get('click')();
   assert.equal($('environmentCreate').hidden,false);
@@ -180,7 +192,7 @@ test('Intégrations avancées : retour vers le CLI choisi avec le nouvel environ
 test('HTML : identifiants uniques, formulaires séparés et ressources du bureau',async()=>{
   const unique=new Set();
   for(const [,id] of html.matchAll(/\bid="([^"]+)"/g)){assert.equal(unique.has(id),false,id);unique.add(id);}
-  for(const name of ['desktop','system','environments','ssh','shared','mounts','ai','codex','agents']){
+  for(const name of ['desktop','system','environments','ssh','shared','mounts','ai','codex','agents','chat-render','agent-chat']){
     const script=await readFile('app/public/'+name+'.js','utf8');
     for(const [,id] of script.matchAll(/\$\(['"]([^'"]+)['"]\)/g))assert.ok(unique.has(id),name+': '+id);
     assert.match(html,new RegExp('/assets/'+name+'\\.js'));

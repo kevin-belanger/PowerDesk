@@ -93,90 +93,7 @@ function showManagedLogin(attempt,accountId){
 $('managedCopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('managedCode').textContent);managedMessage('Code copié.');}catch{managedMessage('Sélectionne le code et copie-le.');}});
 $('managedCancel').addEventListener('click',async()=>{if(!managedAttempt)return;try{const {id,accountId}=managedAttempt;showManagedLogin(await agentApi('/login/'+id+'/cancel',{}),accountId);}catch(e){managedMessage(e.message);}});
 
-let agentSelected='',agentTimer=null,agentGeneration=0,agentRendering='',agentSending=false,agentCreateBusy=false,agentChoicesGeneration=0,agentListGeneration=0;
-let agentConversations=[],agentListTimer=null;
-const agentDrafts=new Map();
-const agentStates={sleeping:'En veille · session conservée',running:'En cours…',interrupted:'Interrompue · reprise possible',error:'Erreur · reprise possible'};
-const agentListStates={sleeping:'En veille',running:'En cours',interrupted:'Interrompue',error:'Erreur'};
-function renderAgentNavigation(){
-  const select=$('agentConversation'),list=$('agentConversationList');
-  select.replaceChildren();list.replaceChildren();
-  if(!agentConversations.length)list.append(el('p','small-copy','Aucune conversation.'));
-  const empty=el('option','','Choisir une conversation');empty.value='';select.append(empty);
-  for(const c of agentConversations){
-    const opt=el('option','',c.name+(c.status==='running'?' · en cours':''));opt.value=c.id;select.append(opt);
-    const button=el('button','conversation-item'+(c.id===agentSelected?' selected':''));
-    button.type='button';button.setAttribute('aria-pressed',String(c.id===agentSelected));
-    button.append(el('strong','',c.name),el('small','',agentListStates[c.status]||c.status));
-    button.addEventListener('click',()=>selectAgent(c.id));list.append(button);
-  }
-  select.value=agentSelected;
-  $('agentConversationTitle').textContent=agentConversations.find(c=>c.id===agentSelected)?.name||'Aucune conversation';
-}
-async function loadAgentConversations(preferredId){
-  clearTimeout(agentListTimer);
-  const request=++agentListGeneration;
-  try{
-    const list=await agentApi('/conversations');
-    if(request!==agentListGeneration)return;
-    agentConversations=list;
-    for(const id of agentDrafts.keys())if(!list.some(c=>c.id===id))agentDrafts.delete(id);
-    const preferred=preferredId||agentSelected;
-    await selectAgent(list.some(c=>c.id===preferred)?preferred:list[0]?.id||'');
-  }catch(e){agentMessage(e.message);}
-  finally{if(request===agentListGeneration&&!$('agents').hidden)agentListTimer=setTimeout(syncAgentList,5000);}
-}
-async function syncAgentList(){
-  if($('agents').hidden)return;
-  const request=agentListGeneration;
-  try{
-    const list=await agentApi('/conversations');
-    if(request!==agentListGeneration)return;
-    if(JSON.stringify(list)!==JSON.stringify(agentConversations)){
-      agentConversations=list;
-      for(const id of agentDrafts.keys())if(!list.some(c=>c.id===id))agentDrafts.delete(id);
-      if(agentSelected&&!list.some(c=>c.id===agentSelected))await selectAgent(list[0]?.id||'');
-      else renderAgentNavigation();
-    }
-  }catch{}
-  finally{if(request===agentListGeneration&&!$('agents').hidden)agentListTimer=setTimeout(syncAgentList,5000);}
-}
-async function selectAgent(id){
-  clearTimeout(agentTimer);
-  if(id!==agentSelected){
-    if(agentSelected&&agentConversations.some(c=>c.id===agentSelected))agentDrafts.set(agentSelected,$('agentPrompt').value);
-    $('agentPrompt').value=agentDrafts.get(id)||'';
-    agentRendering='';
-  }
-  agentSelected=id;agentGeneration++;renderAgentNavigation();$('agentStop').hidden=true;
-  $('agentSend').hidden=!id;$('agentSendButton').disabled=!id||agentSending||agentConversations.find(c=>c.id===id)?.status==='running';
-  if(!id){$('agentTranscript').replaceChildren(el('p','','Crée une conversation pour démarrer.'));agentMessage('');return;}
-  await refreshAgent(agentGeneration);
-}
-async function refreshAgent(generation){
-  if(generation!==agentGeneration||!agentSelected||$('agents').hidden)return;
-  try{
-    const c=await agentApi('/conversations/'+agentSelected);
-    if(generation!==agentGeneration)return;
-    const cached=agentConversations.find(row=>row.id===c.id);
-    if(cached&&cached.status!==c.status){cached.status=c.status;renderAgentNavigation();}
-    const running=c.status==='running',history=[...c.messages,...(c.partial?[{role:'assistant',text:c.partial}]:[])];
-    const signature=JSON.stringify(history);
-    if(signature!==agentRendering){
-      const transcript=$('agentTranscript'),atBottom=transcript.scrollHeight-transcript.scrollTop-transcript.clientHeight<80;
-      transcript.replaceChildren();
-      if(!history.length)transcript.append(el('p','','Dossier de travail prêt au premier message.'));
-      for(const m of history){const item=el('div','agent-message '+m.role);item.append(el('strong','',m.role==='user'?'Toi':'Agent'),document.createTextNode(m.text));transcript.append(item);}
-      if(atBottom||!agentRendering)transcript.scrollTop=transcript.scrollHeight;agentRendering=signature;
-    }
-    $('agentSendButton').disabled=running||agentSending;$('agentStop').hidden=!running;
-    agentMessage((agentStates[c.status]||c.status)+(c.error?' — '+c.error:''));
-  }catch(e){if(generation===agentGeneration)agentMessage(e.message);}
-  finally{if(generation===agentGeneration&&!$('agents').hidden)agentTimer=setTimeout(()=>refreshAgent(generation),1500);}
-}
-$('agentConversation').addEventListener('change',()=>selectAgent($('agentConversation').value));
-$('agentRefresh').addEventListener('click',()=>loadAgentConversations());
-$('agentNew').addEventListener('click',()=>openApp('agentSetup'));
+let agentCreateBusy=false,agentChoicesGeneration=0;
 async function loadAgentChoices(){
   if(agentCreateBusy)return;
   const request=++agentChoicesGeneration,select=$('agentAccount'),allowed=$('agentAllowed');
@@ -207,24 +124,8 @@ $('agentCancelCreate').addEventListener('click',()=>closeApp('agentSetup'));
 $('agentCreate').addEventListener('submit',async e=>{
   e.preventDefault();if(agentCreateBusy)return;agentCreateBusy=true;const button=e.target.querySelector('button[type=submit]');button.disabled=true;
   try{
-    const c=await agentApi('/conversations',{accountId:$('agentAccount').value,name:$('agentName').value,instructions:$('agentInstructions').value,environmentIds:[...$('agentAllowed').querySelectorAll('input:checked')].map(i=>i.value)});
-    $('agentName').value='';$('agentInstructions').value='';$('agentAllowed').querySelectorAll('input:checked').forEach(i=>i.checked=false);
+    const c=await agentApi('/conversations',{accountId:$('agentAccount').value,name:$('agentName').value,project:$('agentProject').value,instructions:$('agentInstructions').value,environmentIds:[...$('agentAllowed').querySelectorAll('input:checked')].map(i=>i.value)});
+    $('agentName').value='';$('agentProject').value='';$('agentInstructions').value='';$('agentAllowed').querySelectorAll('input:checked').forEach(i=>i.checked=false);
     closeApp('agentSetup',{completed:true});openApp('agents');await loadAgentConversations(c.id);
   }catch(e){$('agentSetupStatus').textContent=e.message;}finally{agentCreateBusy=false;button.disabled=false;}
 });
-$('agentSend').addEventListener('submit',async e=>{
-  e.preventDefault();if(!agentSelected||agentSending)return;
-  const id=agentSelected,text=$('agentPrompt').value;
-  agentSending=true;$('agentSendButton').disabled=true;
-  try{
-    await agentApi('/conversations/'+id+'/send',{text});
-    if(agentSelected===id){
-      if($('agentPrompt').value===text)$('agentPrompt').value='';
-      agentMessage('Démarrage du moteur IA…');
-    }
-    if(agentDrafts.get(id)===text)agentDrafts.delete(id);
-  }catch(e){if(agentSelected===id)agentMessage(e.message);}
-  finally{agentSending=false;clearTimeout(agentTimer);refreshAgent(agentGeneration);}
-});
-$('agentPrompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('agentSend').requestSubmit();}});
-$('agentStop').addEventListener('click',async()=>{try{await agentApi('/conversations/'+agentSelected+'/stop',{});agentMessage('Interruption demandée…');}catch(e){agentMessage(e.message);}});

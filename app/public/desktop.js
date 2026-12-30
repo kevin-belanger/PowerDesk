@@ -5,23 +5,56 @@ const taskbar=$('taskbar'),tasks=new Map();
 const topHeight=()=>desktop.querySelector('.top').offsetHeight;
 const margin=()=>desktop.clientWidth<=700?8:12;
 
+const taskPopup=$('taskPopup');
+let popupGroup=null,popupSignature='';
+const taskGroup=w=>w.dataset.group||w.id;
+const taskMembers=group=>wins.filter(w=>openApps.has(w.id)&&taskGroup(w)===group);
+function hideTaskPopup(){taskPopup.hidden=true;popupGroup=null;popupSignature='';}
 function updateDock(){
-  for(const [id,button] of tasks){
-    const selected=active===id&&!$(id).hidden;
-    button.classList.toggle('active',selected);
-    button.classList.toggle('minimized',$(id).hidden);
+  for(const [group,button] of tasks){
+    const members=taskMembers(group),selected=members.some(w=>w.id===active&&!w.hidden),minimized=members.every(w=>w.hidden);
+    if(!members.length){button.remove();tasks.delete(group);continue;}
+    button.classList.toggle('active',selected);button.classList.toggle('minimized',minimized);
     button.setAttribute('aria-pressed',String(selected));
-    button.title=$(id).getAttribute('aria-label')+($(id).hidden?' — Restaurer':selected?' — Réduire':' — Afficher');
+    const title=members[0].dataset.groupLabel||members[0].getAttribute('aria-label');
+    button.title=title+(members.length>1?' · '+members.length+' fenêtres':minimized?' — Restaurer':selected?' — Réduire':' — Afficher');
     button.setAttribute('aria-label',button.title);
+    const label=button.querySelector('.dock-label'),count=button.querySelector('.dock-count');
+    if(label)label.textContent=title;
+    if(count){count.hidden=members.length<2;count.textContent=String(members.length);}
+  }
+  if(popupGroup){
+    if(taskMembers(popupGroup).length<2||!tasks.has(popupGroup))hideTaskPopup();
+    else renderTaskPopup(popupGroup);
   }
 }
 function addTask(w){
-  if(tasks.has(w.id))return;
+  const group=taskGroup(w);if(tasks.has(group))return;
   const button=document.createElement('button');
-  button.type='button';button.className='dock-button open';button.dataset.open=w.id;
+  button.type='button';button.className='dock-button open';button.dataset.open=group;
   const icon=document.createElement('span');icon.className='glyph';icon.textContent=w.dataset.icon;
-  const label=document.createElement('span');label.className='dock-label';label.textContent=w.getAttribute('aria-label');
-  button.append(icon,label);taskbar.append(button);tasks.set(w.id,button);
+  const label=document.createElement('span');label.className='dock-label';label.textContent=w.dataset.groupLabel||w.getAttribute('aria-label');
+  const count=document.createElement('span');count.className='dock-count';count.hidden=true;
+  button.append(icon,label,count);taskbar.append(button);tasks.set(group,button);
+}
+function renderTaskPopup(group){
+  const members=taskMembers(group),signature=JSON.stringify(members.map(w=>[w.id,w.getAttribute('aria-label'),w.dataset.status,w.hidden]));if(signature===popupSignature)return;popupSignature=signature;taskPopup.replaceChildren();
+  const title=document.createElement('strong');title.textContent=(members[0]?.dataset.groupLabel||'Fenêtres')+' · '+members.length;taskPopup.append(title);
+  for(const w of members){
+    const row=document.createElement('div');row.className='task-choice';
+    const button=document.createElement('button');button.type='button';button.className='task-choice-open';
+    const title=document.createElement('span');title.textContent=w.getAttribute('aria-label');
+    const status=document.createElement('small');status.textContent=w.dataset.status|| (w.hidden?'Réduite':'Ouverte');
+    button.append(title,status);button.addEventListener('click',()=>{hideTaskPopup();openApp(w.id);});
+    const close=document.createElement('button');close.type='button';close.className='task-choice-close';close.textContent='×';close.setAttribute('aria-label','Fermer '+title.textContent);close.addEventListener('click',()=>closeApp(w.id));
+    row.append(button,close);taskPopup.append(row);
+  }
+}
+function showTaskPopup(group){
+  if(popupGroup===group&&!taskPopup.hidden){hideTaskPopup();return;}
+  closeStart();popupGroup=group;taskPopup.hidden=false;renderTaskPopup(group);
+  const button=tasks.get(group);const rect=button.getBoundingClientRect?.();
+  taskPopup.style.left=Math.max(8,Math.min(rect?.left??12,desktop.clientWidth-330))+'px';
 }
 function focus(w){
   if(!w||w.hidden)return;
@@ -67,6 +100,7 @@ function selectSettings(section){
   if(section==='system')refresh();
 }
 function onAppShown(id){
+  if($(id).onShow)return $(id).onShow();
   if(id==='note'&&!noteLoaded)loadNote();
   else if(id==='environments')loadEnvironments();
   else if(id==='sshKeys')loadSshKeys();
@@ -108,13 +142,15 @@ function closeApp(id,{completed=false}={}){
   }
   if(id==='environmentCreate'&&!completed)cancelEnvironmentCreation();
   if(id==='sshKeys'){cancelKeyExport();if(!keyBusy){$('sshKeyText').value='';$('sshKeyFile').value='';$('sshKeyPass').value='';}}
-  openApps.delete(id);tasks.get(id)?.remove();tasks.delete(id);
-  w.hidden=true;
+  openApps.delete(id);w.hidden=true;
+  if(w.dataset.dynamic==='true'){w.onClose?.(completed);wins.splice(wins.indexOf(w),1);w.remove();}
   if(active===id)focusNext();else updateDock();
 }
-function toggleTask(id){
-  const w=$(id);
-  if(w&&!w.hidden&&active===id)minimizeApp(id);else openApp(id);
+function toggleTask(group){
+  const members=taskMembers(group);
+  if(members.length>1){showTaskPopup(group);return;}
+  hideTaskPopup();const w=members[0]||$(group);
+  if(w&&!w.hidden&&active===w.id)minimizeApp(w.id);else if(w)openApp(w.id);
 }
 function setMaxButton(w,maximized){
   const button=w.querySelector('[data-action=max]');
@@ -160,8 +196,9 @@ startSearch.addEventListener('keydown',e=>{
 });
 document.addEventListener('pointerdown',e=>{
   if(!startMenu.hidden&&!startMenu.contains(e.target)&&!startButton.contains(e.target))closeStart();
+  if(popupGroup&&!taskPopup.contains(e.target)&&!tasks.get(popupGroup)?.contains(e.target))hideTaskPopup();
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!startMenu.hidden){e.preventDefault();closeStart(true);}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(popupGroup)hideTaskPopup();if(!startMenu.hidden){e.preventDefault();closeStart(true);}}});
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-open]');if(!b||b.disabled)return;
   closeStart();
@@ -169,7 +206,7 @@ document.addEventListener('click',e=>{
 });
 document.querySelectorAll('[data-settings]').forEach(b=>b.addEventListener('click',()=>selectSettings(b.dataset.settings)));
 
-for(const w of wins){
+function bindWindow(w){
   w.addEventListener('pointerdown',()=>focus(w));
   w.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click',()=>{
     if(b.dataset.action==='max')maximizeApp(w);
@@ -191,6 +228,8 @@ for(const w of wins){
     bar.addEventListener('pointermove',move);bar.addEventListener('pointerup',end);bar.addEventListener('pointercancel',end);
   });
 }
+for(const w of wins)bindWindow(w);
+function registerWindow(w){wins.push(w);desktop.append(w);bindWindow(w);}
 let wasCompact=desktop.clientWidth<=700;
 window.addEventListener('resize',()=>{
   const compact=desktop.clientWidth<=700;

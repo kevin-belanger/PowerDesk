@@ -14,7 +14,7 @@ test('Interface Chromium : connexion Codex sans tunnel, copie du code, résultat
   let connected=false,status='pending',browser;
   const newId='d'.repeat(64),containers=[{id,name:'Ubuntu agent',state:'running'}];
   const staticPaths={'/':'app/public/index.html','/assets/brand.png':'app/public/brand.png','/assets/xterm.js':'app/node_modules/@xterm/xterm/lib/xterm.js','/assets/xterm.css':'app/node_modules/@xterm/xterm/css/xterm.css','/assets/addon-fit.js':'app/node_modules/@xterm/addon-fit/lib/addon-fit.js'};
-  for(const name of ['environments','ssh','shared','mounts','ai','codex','agents','desktop','system'])staticPaths['/assets/'+name+'.js']='app/public/'+name+'.js';
+  for(const name of ['environments','ssh','shared','mounts','ai','codex','agents','marked','chat-render','agent-chat','desktop','system'])staticPaths['/assets/'+name+'.js']='app/public/'+name+'.js';
   staticPaths['/assets/desktop.css']='app/public/desktop.css';
   const server=createServer(async(req,res)=>{
     const path=req.url;

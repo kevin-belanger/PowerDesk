@@ -1,5 +1,6 @@
 import {PassThrough} from 'node:stream';
 import {resolve} from 'node:path';
+import {workspaceScript} from './agent-workspace.mjs';
 
 const label='io.powerpilot.ai-account';
 const image='node:24-bookworm-slim';
@@ -53,11 +54,13 @@ export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='
     docker.modem.demuxStream(stream,stdout,stderr);
     return {stdin:stream,stdout,stderr,done,close(){stream.end();const t=setTimeout(()=>stream.destroy(),1000);t.unref();}};
   }
-  async function commandOn(container,script,{timeout=30000,user='node'}={}){
-    const run=await execStream(container,['/bin/sh','-c',prefix+'exec timeout -k 5s '+Math.ceil(timeout/1000)+'s sh -c '+quote(script)],{user});
+  async function commandOn(container,script,{timeout=30000,user='node',input,outputLimit=64000}={}){
+    const run=await execStream(container,['/bin/sh','-c',prefix+'exec timeout -k 5s '+Math.ceil(timeout/1000)+'s sh -c '+quote(script)],{user,stdin:input!==undefined});
     let output='',error='';
-    run.stdout.on('data',c=>{output=(output+c).slice(-64000);});
+    run.stdout.setEncoding('utf8');run.stderr.setEncoding('utf8');
+    run.stdout.on('data',c=>{output=(output+c).slice(-outputLimit);});
     run.stderr.on('data',c=>{error=(error+c).slice(-500);});
+    if(input!==undefined)run.stdin.end(input);
     const code=await run.done;
     if(code!==0)throw fail(422, 'Commande du compte IA en échec (code '+code+').'+(user==='root'&&error?' '+error:''));
     return output;
@@ -148,6 +151,19 @@ export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='
       return {...run,cancel:()=>stopProcess(c,conversation,true)};
     }catch(e){release();throw e;}
   }
+  async function workspace(id,conversation,action,relative='',input){
+    if(!/^[a-f0-9-]{36}$/.test(conversation))throw fail(400,'Conversation invalide');
+    if(action==='remove'&&!await owned(id)){
+      try{await docker.getVolume(name(id)+'-home').inspect();}
+      catch(e){if(e.statusCode===404)return {};throw e;}
+    }
+    const root=home+'/conversations/'+conversation;
+    const script='node -e '+quote(workspaceScript)+' -- '+[root,action,relative].map(quote).join(' ');
+    const raw=await command(id,script,{input,outputLimit:12*1024*1024,timeout:60000});
+    let result;try{result=JSON.parse(raw);}catch{throw fail(502,'Réponse du dossier de travail illisible.');}
+    if(result.error)throw fail(422,result.error);
+    return result.data;
+  }
   async function remove(id){
     account(id);
     if(removing.has(id))throw fail(409,'Suppression du compte IA en cours.');
@@ -179,5 +195,5 @@ export function createAgentRuntimes(docker,{account,sharedPath,hostDir,network='
       }
     }
   }
-  return {ensure,status,command,stdio,terminal,startTurn,stopTurn,sweep,lease,touch,remove};
+  return {ensure,status,command,stdio,terminal,startTurn,stopTurn,sweep,lease,touch,remove,workspace};
 }
