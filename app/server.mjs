@@ -150,7 +150,7 @@ const server = http.createServer(async (req, res) => {
       const origin=transport(req)+'://'+req.headers.host;
       const ok=await connectors.callback(new URL(req.url,'http://localhost').searchParams,origin+path);
       res.writeHead(200,{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"});
-      return res.end('<!doctype html><html lang="fr"><meta charset="utf-8"><title>PowerPilot AI</title><h1>'+(ok?'Connexion Google terminée':'Connexion Google non terminée')+'</h1><p>Retourne dans PowerPilot AI et actualise les connecteurs. Vérifie l’URL de retour, les services activés et le client OAuth si nécessaire.</p></html>');
+      return res.end('<!doctype html><html lang="fr"><meta charset="utf-8"><title>PowerPilot AI</title><h1>'+(ok?'Connexion Google terminée':'Connexion Google non terminée')+'</h1><p>Retourne dans PowerPilot AI et actualise les connecteurs. Vérifie l’URL de retour, les services activés, le client OAuth et les permissions accordées, notamment le niveau d’accès Google Drive choisi.</p></html>');
     }
     if(req.method==='GET'&&path==='/auth/callback'){
       if(req.headers['x-forwarded-proto']||!/^127\.0\.0\.1:\d+$/.test(req.headers.host||''))return json(res,403,{error:'Retour OAuth local uniquement'});

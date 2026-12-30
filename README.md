@@ -241,7 +241,7 @@ Dans **Intégrations avancées → Claude Code sur Linux**, choisis un environne
 
 PowerPilot AI n’extrait pas et ne réutilise pas les jetons privés de Claude Code. Les fournisseurs API à facturation distincte restent hors de cette intégration.
 
-## Connecteurs (0.12.1)
+## Connecteurs (0.12.2)
 
 Dans **Démarrer → Connecteurs**, ajoute, modifie, teste et supprime tes connexions. **Outils** affiche le catalogue et les paramètres des opérations disponibles. Les identifiants sont enregistrés côté serveur dans `data/connectors/`, jamais dans les conteneurs des comptes IA. Ce répertoire est privé et contient des secrets : protège ses sauvegardes. Aucun port supplémentaire n’est exposé.
 
@@ -254,7 +254,14 @@ Depuis la version 0.12.1, le client envoie les en-têtes HTTP obligatoires du pr
 1. Dans [Google Cloud – configuration des serveurs MCP Workspace](https://developers.google.com/workspace/guides/configure-mcp-servers), crée un projet et un **client OAuth 2.0 de type Application Web**. Pour ton propre compte, utilise le [mode Personnel](https://support.google.com/cloud/answer/15544987) lorsque disponible. Active les API MCP des services souhaités et choisis le paramètre **Use this client for an AI-powered agent**. Respecte le consentement et les politiques de ton organisation.
 2. Dans les URI de redirection autorisés du client, ajoute l’URL exacte affichée dans la fenêtre Connecteurs, par exemple `https://pilot.example.com/auth/connectors/google/callback`. En accès local via un tunnel, l’URL de retour doit correspondre au navigateur (localhost/127.0.0.1 et port). Pour un serveur public HTTPS, aucun tunnel n’est nécessaire.
 3. Ajoute un connecteur Google Workspace, saisis le client ID et son secret, puis coche Gmail, Drive, Agenda, Docs, Sheets, Slides, Tasks ou Chat selon tes besoins. En lecture seule, PowerPilot ne demande que des scopes de lecture. Le fournisseur peut imposer des limites supplémentaires, notamment aux fichiers Drive accessibles.
-4. Clique **Connecter Google**, ouvre le lien d’autorisation et accepte les permissions souhaitées. Actualise la liste puis **Tester**. Les jetons renouvelables sont gérés par PowerPilot, distinctement de tes comptes IA. Si tu modifies les services, le client OAuth ou le niveau de lecture seule, reconnecte le compte. **Déconnecter** retire les jetons locaux ; tu peux aussi révoquer l’autorisation dans ton compte Google.
+4. Clique **Connecter Google**, ouvre le lien d’autorisation et accepte les permissions souhaitées. Actualise la liste puis **Tester**. Les jetons renouvelables sont gérés par PowerPilot, distinctement de tes comptes IA. Si tu modifies les services, le client OAuth, le niveau d’accès Drive ou la lecture seule globale, reconnecte le compte. **Déconnecter** retire les jetons locaux ; tu peux aussi révoquer l’autorisation dans ton compte Google.
+
+**Accès Google Drive :** dans le formulaire Google Workspace, trois niveaux sont disponibles lorsque Drive est sélectionné. Les connecteurs existants restent en écriture limitée sans reconnexion obligatoire.
+- **Lecture seule** : `drive.readonly`, opérations d’écriture Drive masquées et refusées même dans une conversation autorisée en écriture.
+- **Écriture limitée** (par défaut) : `drive.readonly` et `drive.file`. La modification concerne les fichiers créés par l’application ou explicitement autorisés pour celle-ci.
+- **Accès complet** : `drive.readonly` et `drive`, pour gérer les fichiers selon les droits du compte. Google doit accorder ce scope restreint ; il peut être nécessaire de l’ajouter dans Google Auth Platform → Accès aux données. Le serveur MCP officiel met à la corbeille, sans suppression définitive. Ce niveau s’applique aux conversations déjà autorisées en écriture. La lecture seule globale reste prioritaire ; Docs, Sheets et Slides conservent leurs propres scopes de service.
+
+Un changement de permissions retire le jeton local et exige un nouveau consentement. Si Google fournit une liste de scopes différente du niveau Drive choisi, PowerPilot refuse la connexion. Pour retirer aussi un ancien consentement chez Google, utilise les paramètres de ton compte Google.
 
 PowerPilot appelle directement les [serveurs MCP officiels de Google](https://developers.google.com/workspace/guides/mcp-server-tools) en mode `/mcp/v1`, avec approbation interactive. Si Google demande une confirmation, la carte apparaît dans la conversation : choisis explicitement l’option et confirme ou refuse. Une demande expire après trois minutes ; un tour interrompu n’accorde jamais d’autorisation automatique. Les règles d’administration et les quotas Google restent applicables. Les projets dont un service n’est pas activé peuvent fonctionner partiellement : le test affiche les services en erreur.
 

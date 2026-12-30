@@ -19,6 +19,26 @@ export const googleServices={
   tasks:{label:'Google Tasks',host:'tasksmcp.googleapis.com',scopes:['tasks.readonly','tasks']},
   chat:{label:'Google Chat',host:'chatmcp.googleapis.com',scopes:['chat.spaces.readonly','chat.messages.readonly','chat.messages.create','chat.memberships.readonly']}
 };
+const driveModes=new Set(['read','limited','full']);
+const driveAccess=c=>c.readOnly?'read':c.config.driveAccess??'limited';
+function googleScopes(c){
+  let scopes=[...new Set(c.config.services.flatMap(s=>googleServices[s].scopes))].filter(s=>!c.readOnly||s.endsWith('.readonly'));
+  // Drive scopes are shared by Drive, Docs, Sheets and Slides on the same OAuth token.
+  if(c.config.services.includes('drive')){
+    const access=driveAccess(c);
+    if(access!=='limited')scopes=scopes.filter(s=>s!=='drive.file');
+    if(access==='full')scopes.push('drive');
+  }
+  return scopes.map(s=>scope+s);
+}
+function checkDriveGrant(c,token){
+  if(!c.config.services.includes('drive')||typeof token.scope!=='string')return;
+  const granted=new Set(token.scope.split(/\s+/)),access=driveAccess(c);
+  const full=granted.has(scope+'drive'),file=granted.has(scope+'drive.file'),read=granted.has(scope+'drive.readonly');
+  // Google can grant only part of the consent request. Do not present that as the selected mode.
+  if(access==='full'?!full:access==='limited'?full||!file||!read:full||file||!read)
+    throw fail(422,'Les permissions Drive accordées ne correspondent pas au niveau choisi. Réautorise le compte Google.');
+}
 const rcloneTypes=new Set(['onedrive','dropbox','webdav','sftp','s3','azureblob','b2','box','pcloud','swift','ftp','protondrive','koofr']);
 function rcloneConfig(raw){
   if(typeof raw!=='string'||raw.length>60000||raw.includes('\0'))throw fail(400,'Configuration Rclone invalide.');
@@ -39,7 +59,9 @@ function configFor(kind,b,prior={}){
   if(kind==='google'){
     const services=b.services??prior.services;
     if(!Array.isArray(services)||!services.length||services.some(s=>!Object.hasOwn(googleServices,s)))throw fail(400,'Sélectionne des services Google valides.');
-    return {clientId:text(b.clientId??prior.clientId,300,'Client ID',true),clientSecret:secret(b.clientSecret||prior.clientSecret||'',1000,'Client secret',true),services:[...new Set(services)]};
+    const driveAccess=b.driveAccess===undefined?prior.driveAccess??'limited':b.driveAccess;
+    if(!driveModes.has(driveAccess))throw fail(400,'Niveau d’accès Google Drive invalide.');
+    return {clientId:text(b.clientId??prior.clientId,300,'Client ID',true),clientSecret:secret(b.clientSecret||prior.clientSecret||'',1000,'Client secret',true),services:[...new Set(services)],driveAccess};
   }
   if(kind==='mail'){
     const username=text(b.username??prior.username,300,'Identifiant',true),fromAddress=text(b.fromAddress??prior.fromAddress??username,300,'Adresse expéditeur',true);
@@ -51,10 +73,11 @@ function configFor(kind,b,prior={}){
 }
 function publicRecord(c){
   const {bearer,password,clientSecret,content,...config}=c.config;
+  if(c.kind==='google')config.driveAccess??='limited';
   return {id:c.id,name:c.name,kind:c.kind,config,readOnly:!!c.readOnly,connected:c.kind==='google'?!!c.token?.refresh_token:true,hasSecret:!!(bearer||password||clientSecret||c.kind==='rclone'),createdAt:c.createdAt};
 }
 const readGoogle=tool=>tool.readOnly||/^(?:list_|search_|get_|read_|export_|download_|batch_get_)/.test(tool.remoteName);
-export async function createConnectors(dataDir,{docker,hostDir,version='0.12.1',fetcher=fetch,runner=createConnectorRunner(docker,{hostDir,dataDir})}={}){
+export async function createConnectors(dataDir,{docker,hostDir,version='0.12.2',fetcher=fetch,runner=createConnectorRunner(docker,{hostDir,dataDir})}={}){
   const folder=resolve(dataDir,'connectors'),file=resolve(folder,'state.json');
   await mkdir(folder,{recursive:true,mode:0o700});
   // Interrupted helpers cannot resume; clear staged credentials/files after restart.
@@ -88,6 +111,7 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.12.1',
     if(!refreshing.has(id)){
       const task=(async()=>{
         const update=await tokenRequest({client_id:c.config.clientId,client_secret:c.config.clientSecret,refresh_token:c.token.refresh_token,grant_type:'refresh_token'});
+        checkDriveGrant(c,update);
         await mutate(rows=>{const r=rows.find(a=>a.id===id);if(!r||r.token?.refresh_token!==c.token.refresh_token)throw fail(409,'Connexion Google modifiée.');r.token={...c.token,...update};});
         return update.access_token;
       })().finally(()=>refreshing.delete(id));refreshing.set(id,task);
@@ -117,7 +141,7 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.12.1',
     if(!tools.length&&warnings.length)throw fail(422,warnings.join(' ; '));
     cache.set(c.id,{at:Date.now(),tools,warnings});return tools;
   }
-  function permitted(c,t,access){return !(c.readOnly||access==='read')||t.readOnly===true;}
+  function permitted(c,t,access){return !(c.readOnly||access==='read'||c.kind==='google'&&t.service==='drive'&&driveAccess(c)==='read')||t.readOnly===true;}
   function accessFor(id,grants){
     const grant=(grants||[]).find(g=>g.id===id);if(!grant)throw fail(403,'Ce connecteur n’est pas autorisé dans cette conversation.');
     return grant.mode;
@@ -145,7 +169,7 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.12.1',
       return lock(id,async()=>{
         const c=get(id),name=text(body.name??c.name,80,'Nom',true);let config=configFor(c.kind,body,c.config);
         if(c.kind==='rclone')config=await saveRclone(id,config);
-        const reset=c.kind==='google'&&(JSON.stringify(config)!==JSON.stringify(c.config)||(typeof body.readOnly==='boolean'&&body.readOnly!==c.readOnly));
+        const reset=c.kind==='google'&&(JSON.stringify(config)!==JSON.stringify(configFor('google',{},c.config))||(typeof body.readOnly==='boolean'&&body.readOnly!==c.readOnly));
         invalidate(id);
         return mutate(rows=>{const r=rows.find(r=>r.id===id);Object.assign(r,{name,config,readOnly:typeof body.readOnly==='boolean'?body.readOnly:r.readOnly});if(reset)delete r.token;return publicRecord(r);});
       });
@@ -167,7 +191,7 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.12.1',
       for(const [key,p] of pending)if(p.expires<Date.now()||p.id===id)pending.delete(key);
       const state=randomBytes(32).toString('base64url'),verifier=randomBytes(48).toString('base64url'),challenge=createHash('sha256').update(verifier).digest('base64url');
       pending.set(state,{id,owner,redirectUri,verifier,expires:Date.now()+600000});
-      const scopes=[...new Set(c.config.services.flatMap(s=>googleServices[s].scopes))].filter(s=>!c.readOnly||s.endsWith('.readonly')).map(s=>scope+s);
+      const scopes=googleScopes(c);
       const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');
       url.search=new URLSearchParams({client_id:c.config.clientId,redirect_uri:redirectUri,response_type:'code',scope:scopes.join(' '),access_type:'offline',prompt:'consent',state,code_challenge:challenge,code_challenge_method:'S256'}).toString();
       return {url:url.toString()};
@@ -180,12 +204,13 @@ export async function createConnectors(dataDir,{docker,hostDir,version='0.12.1',
           const c=get(p.id);
           const token=await tokenRequest({client_id:c.config.clientId,client_secret:c.config.clientSecret,code:params.get('code'),code_verifier:p.verifier,redirect_uri:p.redirectUri,grant_type:'authorization_code'});
           if(!token.refresh_token)throw fail(422,'Jeton renouvelable non fourni par Google.');
+          checkDriveGrant(c,token);
           await mutate(rows=>{rows.find(r=>r.id===p.id).token=token;});cache.delete(p.id);return true;
         });
       }catch{return false;}
     },
     cancelOwner(owner){for(const [key,p] of pending)if(p.owner===owner)pending.delete(key);},
-    async test(id){if(busy.has(id))throw fail(409,'Connecteur déjà utilisé.');return lock(id,async()=>{const c=get(id);if(['google','mcp'].includes(c.kind)){const tools=await listTools(c,{force:true});return {ok:true,tools:tools.length,warnings:cache.get(id)?.warnings||[]};}
+    async test(id){if(busy.has(id))throw fail(409,'Connecteur déjà utilisé.');return lock(id,async()=>{const c=get(id);if(['google','mcp'].includes(c.kind)){const tools=await listTools(c,{force:true});return {ok:true,tools:tools.filter(t=>permitted(c,t,'write')).length,warnings:cache.get(id)?.warnings||[]};}
       const result=await localAdapter(c,'test',{}, {runner,folder});return {ok:true,tools:(c.kind==='mail'?mailTools:storageTools).length,result:c.kind==='mail'?result:undefined};});},
     async catalog(id){if(busy.has(id))throw fail(409,'Connecteur déjà utilisé.');return lock(id,async()=>{const c=get(id);return (await listTools(c)).filter(t=>permitted(c,t,'write')).map(({remoteName,service,...t})=>t);});},
     async tools(id,grants,signal){

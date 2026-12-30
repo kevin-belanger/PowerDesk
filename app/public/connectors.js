@@ -1,6 +1,13 @@
 const connectorApi=(path='',body)=>envApi('/api/connectors'+path,body);
 const connectorKinds={google:'Google Workspace',mcp:'MCP HTTP',rclone:'Stockage Rclone',mail:'Courriel IMAP / SMTP'};
 const googleLabels={gmail:'Gmail',drive:'Google Drive',calendar:'Google Agenda',docs:'Google Docs',sheets:'Google Sheets',slides:'Google Slides',tasks:'Google Tasks',chat:'Google Chat'};
+const driveAccessLabels={read:'Lecture seule',limited:'Écriture limitée',full:'Accès complet'};
+const driveAccessHelp={
+  read:'Consulter et télécharger les fichiers. Les opérations d’écriture de Drive sont désactivées.',
+  limited:'Lire tous les fichiers accessibles ; modifier les fichiers créés par cette application ou partagés avec elle.',
+  full:'Gérer tous les fichiers accessibles à ton compte, y compris les déplacer, les renommer et les mettre à la corbeille. Google doit accorder cette permission étendue.'
+};
+let updateDriveEditor=()=>{};
 let connectorEditing=null,connectorBusy=false,connectorGeneration=0,connectorInputs={};
 const connectorStatus=value=>{$('connectorStatus').textContent=value;};
 function connectorAction(label,fn,primary=false){
@@ -17,7 +24,10 @@ async function loadConnectors(){
       const row=el('article','connector-card'),info=el('div','connector-info'),actions=el('div','ai-actions');
       const title=el('strong','',c.name),kind=el('small','',connectorKinds[c.kind]+(c.readOnly?' · Lecture seule':'')+(c.kind==='google'?' · '+(c.connected?'Connecté':'À connecter'):' · Configuré'));
       info.append(title,kind);
-      if(c.kind==='google')info.append(el('p','small-copy',c.config.services.map(s=>googleLabels[s]).join(' · ')));
+      if(c.kind==='google'){
+        info.append(el('p','small-copy',c.config.services.map(s=>googleLabels[s]).join(' · ')));
+        if(c.config.services.includes('drive'))info.append(el('p','small-copy','Drive : '+driveAccessLabels[c.readOnly?'read':c.config.driveAccess||'limited']));
+      }
       if(c.kind==='mail')info.append(el('p','small-copy',c.config.fromAddress));
       if(c.kind==='mcp')info.append(el('p','small-copy',c.config.url));
       if(c.kind==='rclone')info.append(el('p','small-copy',c.config.type));
@@ -58,7 +68,7 @@ function connectorField(root,key,label,{value='',type='text',required=false,plac
   wrap.append(input);root.append(wrap);connectorInputs[key]=input;return input;
 }
 function renderConnectorFields(){
-  const root=$('connectorFields'),kind=$('connectorKind').value,c=connectorEditing?.config||{};root.replaceChildren();connectorInputs={};
+  const root=$('connectorFields'),kind=$('connectorKind').value,c=connectorEditing?.config||{};root.replaceChildren();connectorInputs={};updateDriveEditor=()=>{};
   if(kind==='google'){
     const help=el('p','small-copy','Crée un client OAuth Web dans Google Cloud (mode Personnel conseillé), destiné à un agent IA. Active les API MCP des services choisis et enregistre cette URL de retour :');
     const redirect=el('code','connector-redirect',location.origin+'/auth/connectors/google/callback');
@@ -69,7 +79,21 @@ function renderConnectorFields(){
     root.append(el('h3','','Services Google'));
     const checks=el('div','connector-services');connectorInputs.services=[];
     for(const [key,label] of Object.entries(googleLabels)){const wrap=el('label','connector-check'),input=el('input');input.type='checkbox';input.value=key;input.checked=(c.services||['gmail','drive']).includes(key);wrap.append(input,document.createTextNode(label));checks.append(wrap);connectorInputs.services.push(input);}
-    root.append(checks,el('p','small-copy','Les demandes d’approbation Google apparaissent dans le chat. Modifier les services, le client OAuth ou le niveau de lecture seule nécessite une reconnexion.'));
+    root.append(checks);
+    const driveFields=el('div','connector-fields');
+    const driveSelect=connectorField(driveFields,'driveAccess','Accès Google Drive',{value:c.driveAccess||'limited',options:Object.entries(driveAccessLabels)});
+    const driveHelp=el('p','small-copy');driveFields.append(driveHelp);root.append(driveFields);
+    updateDriveEditor=()=>{
+      driveFields.hidden=!connectorInputs.services.some(x=>x.value==='drive'&&x.checked);
+      const forced=$('connectorReadOnly').checked;
+      driveSelect.disabled=forced;
+      driveHelp.textContent=forced?'Lecture seule imposée à tous les services.':driveAccessHelp[driveSelect.value]+(driveSelect.value==='full'?' Les conversations déjà autorisées en écriture auront aussi cet accès après reconnexion.':'')+' Ce réglage concerne les outils Drive ; les autres services conservent leurs propres permissions.';
+    };
+    driveSelect.addEventListener('change',updateDriveEditor);
+    for(const field of connectorInputs.services)field.addEventListener('change',updateDriveEditor);
+    updateDriveEditor();
+    root.append(el('p','small-copy','Les demandes d’approbation Google apparaissent dans le chat. Modifier les services, le client OAuth ou les permissions nécessite une reconnexion.'));
+
   }else if(kind==='mcp'){
     connectorField(root,'url','URL du serveur MCP Streamable HTTP',{value:c.url||'',placeholder:'https://exemple.com/mcp',required:true,max:2000});
     connectorField(root,'bearer','Jeton Bearer (facultatif)',{type:'password',placeholder:connectorEditing?'Laisser vide pour conserver':'',max:8000});
@@ -103,14 +127,15 @@ $('connectorRefresh').addEventListener('click',()=>{$('connectorAuthLink').hidde
 $('connectorBack').addEventListener('click',closeConnectorEditor);
 $('connectorCancel').addEventListener('click',closeConnectorEditor);
 $('connectorKind').addEventListener('change',renderConnectorFields);
+$('connectorReadOnly').addEventListener('change',()=>updateDriveEditor());
 $('connectorForm').addEventListener('submit',async e=>{
   e.preventDefault();if(connectorBusy)return;
   connectorBusy=true;$('connectorSave').disabled=true;connectorStatus('Enregistrement…');
   try{
     const body={name:$('connectorName').value,kind:$('connectorKind').value,readOnly:$('connectorReadOnly').checked};
     for(const [key,field] of Object.entries(connectorInputs))body[key]=Array.isArray(field)?field.filter(x=>x.checked).map(x=>x.value):field.type==='checkbox'?field.checked:field.value;
-    await connectorApi(connectorEditing?'/'+connectorEditing.id+'/edit':'',body);
-    connectorBusy=false;closeConnectorEditor();connectorStatus('Connecteur enregistré. Teste la connexion avant de l’utiliser.');
+    const saved=await connectorApi(connectorEditing?'/'+connectorEditing.id+'/edit':'',body);
+    connectorBusy=false;closeConnectorEditor();connectorStatus(saved.kind==='google'&&!saved.connected?'Connecteur enregistré. Clique sur « Connecter Google » pour autoriser les permissions, puis teste la connexion.':'Connecteur enregistré. Teste la connexion avant de l’utiliser.');
   }catch(e){connectorStatus(e.message);}finally{connectorBusy=false;$('connectorSave').disabled=false;}
 });
 async function renderConnectorGrants(root,grants=[]){

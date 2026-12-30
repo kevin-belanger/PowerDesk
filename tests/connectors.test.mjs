@@ -110,6 +110,74 @@ test('Google Workspace : OAuth PKCE, renouvellement, protocole stateless et appr
   }finally{await rm(dir,{recursive:true,force:true});}
 });
 
+test('Google Drive : trois niveaux OAuth, ancien connecteur conservé, consentement et filtrage',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'pp-drive-'));
+  const stateFile=join(dir,'connectors/state.json'),prefix='https://www.googleapis.com/auth/',redirect='https://pilot.example/auth/connectors/google/callback';
+  const driveScopes=['drive','drive.readonly','drive.file'];
+  let granted='',calls=0,tokenCount=0;
+  const fetcher=async(url,options)=>{
+    if(url==='https://oauth2.googleapis.com/token')return Response.json({access_token:'access-'+(++tokenCount),refresh_token:'refresh-'+tokenCount,expires_in:3600,scope:granted});
+    const msg=JSON.parse(options.body);
+    const drive=url.includes('drivemcp.');
+    if(msg.method==='server/discover')return Response.json(response(msg,{}));
+    if(msg.method==='tools/list')return Response.json(response(msg,{tools:drive?[
+      {name:'search_files',inputSchema:schema},{name:'trash_file',inputSchema:{type:'object',properties:{fileId:{type:'string'}}}}
+    ]:[{name:'read_doc',inputSchema:schema},{name:'update_doc',inputSchema:writeSchema}]}));
+    calls++;return Response.json(response(msg,{content:[{type:'text',text:'ok'}]}));
+  };
+  try{
+    let service=await createConnectors(dir,{runner:noopRunner,fetcher});
+    let c=await service.create({kind:'google',name:'Google',clientId:'client',clientSecret:'secret',services:['drive','docs']});
+    assert.equal(c.config.driveAccess,'limited');
+    const grants=[{id:c.id,mode:'write'}];
+    const attempt=async(expected,{accept=expected,readOnly=false}={})=>{
+      const login=await service.begin(c.id,'owner',redirect),url=new URL(login.url),scopes=url.searchParams.get('scope').split(' ').map(s=>s.replace(prefix,''));
+      assert.deepEqual(scopes.filter(s=>driveScopes.includes(s)).sort(),[...expected].sort());
+      assert.ok(scopes.includes('documents.readonly'));
+      assert.equal(scopes.includes('documents'),!readOnly);
+      granted=scopes.filter(s=>!driveScopes.includes(s)).concat(accept).map(s=>prefix+s).join(' ');
+      return service.callback(new URLSearchParams({state:url.searchParams.get('state'),code:'c'}),redirect);
+    };
+    assert.equal(await attempt(['drive.readonly','drive.file']),true);
+    // Simulate the state saved before v0.12.2 with no Drive mode property.
+    const rows=JSON.parse(await readFile(stateFile,'utf8'));delete rows[0].config.driveAccess;
+    await writeFile(stateFile,JSON.stringify(rows));
+    service=await createConnectors(dir,{runner:noopRunner,fetcher});
+    assert.equal(service.list()[0].config.driveAccess,'limited');
+    c=await service.edit(c.id,{name:'Google renommé',driveAccess:'limited'});
+    assert.equal(c.connected,true);
+    assert.equal((await service.test(c.id)).tools,4);
+    await assert.rejects(()=>service.edit(c.id,{driveAccess:'invalid'}),{status:400});
+    assert.equal(service.list()[0].connected,true);
+
+    const oldLogin=new URL((await service.begin(c.id,'owner',redirect)).url);
+    c=await service.edit(c.id,{driveAccess:'full'});assert.equal(c.connected,false);
+    assert.equal(await service.callback(new URLSearchParams({state:oldLogin.searchParams.get('state'),code:'c'}),redirect),false);
+    await assert.rejects(()=>service.tools(c.id,grants),{status:409});
+    assert.equal(await attempt(['drive.readonly','drive'],{accept:['drive.readonly','drive.file']}),false);
+    assert.equal(service.list()[0].connected,false);
+    assert.equal(await attempt(['drive.readonly','drive']),true);
+    assert.equal((await service.call(c.id,'drive__trash_file',{fileId:'existing'},grants)).content[0].text,'ok');
+    assert.equal(calls,1);
+
+    c=await service.edit(c.id,{driveAccess:'read'});assert.equal(c.connected,false);
+    assert.equal(await attempt(['drive.readonly'],{accept:['drive.readonly','drive']}),false);
+    assert.equal(await attempt(['drive.readonly']),true);
+    assert.equal((await service.test(c.id)).tools,3);
+    assert.deepEqual((await service.catalog(c.id)).map(t=>t.name),['drive__search_files','docs__read_doc','docs__update_doc']);
+    assert.deepEqual((await service.tools(c.id,grants)).map(t=>t.name),['drive__search_files','docs__read_doc','docs__update_doc']);
+    await assert.rejects(()=>service.call(c.id,'drive__trash_file',{fileId:'existing'},grants),{status:403});
+    assert.equal(calls,1);
+    await service.call(c.id,'docs__update_doc',{text:'ok'},grants);
+    assert.equal(calls,2);
+    await service.edit(c.id,{driveAccess:'full',readOnly:true});
+    assert.equal(await attempt(['drive.readonly'],{readOnly:true}),true);
+    assert.equal((await service.test(c.id)).tools,2);
+    assert.deepEqual((await service.tools(c.id,grants)).map(t=>t.name),['drive__search_files','docs__read_doc']);
+    assert.doesNotMatch(JSON.stringify(service.list()),/refresh-|access-|clientSecret/);
+  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
 test('MCP HTTP : diagnostic des erreurs sans exposer les secrets',async()=>{
   const client=createMcpClient({url:'https://example.com/mcp',google:true,fetcher:async()=>Response.json({error:{code:400,status:'FAILED_PRECONDITION',message:'secret-token',details:[{reason:'SERVICE_DISABLED',metadata:{token:'secret-token'}}]}},{status:400})});
   await assert.rejects(()=>client.list(),err=>{

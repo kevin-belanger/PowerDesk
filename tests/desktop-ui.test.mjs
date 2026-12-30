@@ -246,3 +246,36 @@ test('Connecteurs : création, édition, aperçu des services et permissions exp
   select.value='write';assert.equal(JSON.stringify(read()),JSON.stringify([{id:'id1',mode:'write'}]));
   rows[0].readOnly=true;const forced=await vm.runInContext("renderConnectorGrants(grantRoot,[{id:'id1',mode:'write'}])",ctx);assert.equal(JSON.stringify(forced()),JSON.stringify([{id:'id1',mode:'read'}]));
 });
+
+test('Connecteurs : choix du niveau Drive, priorité de la lecture seule et reconnexion',async()=>{
+  const {$}=nodesFromHtml(),doc=new Element();doc.createElement=()=>new Element();doc.createTextNode=t=>t;
+  $('connectorForm').hidden=true;
+  const rows=[{id:'google',name:'Google',kind:'google',config:{services:['drive','gmail'],clientId:'client'},readOnly:false,connected:true}],requests=[];
+  const ctx=vm.createContext({$,document:doc,location:{origin:'https://pilot.example'},confirm:()=>true,
+    el:(tag,cls,text)=>{const n=new Element('',cls||'');n.tag=tag;n.textContent=text||'';return n;},
+    commandButton:(label,fn)=>{const b=new Element();b.textContent=label;b.addEventListener('click',fn);return b;},
+    envApi:async(path,body)=>{
+      requests.push({path,body});
+      if(path.endsWith('/edit')){rows[0].config.driveAccess=body.driveAccess;rows[0].connected=false;return rows[0];}
+      return rows;
+    }
+  });
+  vm.runInContext(scripts.connectors,ctx);
+  await vm.runInContext('loadConnectors()',ctx);
+  const card=$('connectorList').children[0];assert.match(card.children[0].children.at(-1).textContent,/Écriture limitée/);
+  await card.children[1].children.find(b=>b.textContent==='Modifier').listeners.get('click')();
+  const drive=vm.runInContext('connectorInputs.driveAccess',ctx),fields=drive.parent.parent;
+  assert.equal(drive.value,'limited');
+  assert.deepEqual(drive.children.map(x=>x.value),['read','limited','full']);
+  drive.value='full';drive.listeners.get('change')();assert.match(fields.children.at(-1).textContent,/conversations déjà autorisées/);
+  $('connectorReadOnly').checked=true;$('connectorReadOnly').listeners.get('change')();assert.equal(drive.disabled,true);
+  $('connectorReadOnly').checked=false;$('connectorReadOnly').listeners.get('change')();assert.equal(drive.disabled,false);
+  const driveCheck=vm.runInContext("connectorInputs.services.find(x=>x.value==='drive')",ctx);
+  driveCheck.checked=false;driveCheck.listeners.get('change')();assert.equal(fields.hidden,true);
+  driveCheck.checked=true;driveCheck.listeners.get('change')();assert.equal(fields.hidden,false);
+  await $('connectorForm').listeners.get('submit')({preventDefault(){}});
+  assert.equal(requests.find(x=>x.path.endsWith('/edit')).body.driveAccess,'full');
+  assert.match($('connectorStatus').textContent,/Connecter Google/);
+  await vm.runInContext('loadConnectors()',ctx);
+  assert.match($('connectorList').children[0].children[0].children.at(-1).textContent,/Accès complet/);
+});
