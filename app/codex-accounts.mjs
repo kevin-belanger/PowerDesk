@@ -187,7 +187,13 @@ export function createCodexAccounts(environments,ssh,{version='0.7.1',loginTimeo
     async models(id){return withRpc(id,async rpc=>{
       const result=await rpc.request('model/list',{limit:100});
       const models=Array.isArray(result?.data)?result.data:[];
-      return models.filter(m=>!m.hidden&&typeof m.model==='string').map(m=>({id:m.model,name:typeof m.displayName==='string'?m.displayName:m.model}));
+      const efforts=new Set(['none','minimal','low','medium','high','xhigh','max']);
+      return models.filter(m=>m&&!m.hidden&&typeof m.model==='string').map(m=>({
+        id:m.model,name:typeof m.displayName==='string'?m.displayName:m.model,
+        ...(m.isDefault===true?{isDefault:true}:{}),
+        ...(efforts.has(m.defaultReasoningEffort)?{defaultEffort:m.defaultReasoningEffort}:{}),
+        ...(Array.isArray(m.supportedReasoningEfforts)?{efforts:[...new Set(m.supportedReasoningEfforts.map(e=>e?.reasoningEffort).filter(e=>efforts.has(e)))]}:{})
+      }));
     });},
     async quota(id){return withRpc(id,async rpc=>{
       const account=publicAccount(await rpc.request('account/read',{refreshToken:false}));

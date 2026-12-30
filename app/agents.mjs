@@ -92,12 +92,17 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
     row.sessionId=null;row.model='';row.effort='';row.usage=null;row.error='';
   }
   const updateConversation=(id,fn)=>mutate(s=>fn(s.conversations.find(c=>c.id===id)));
-  async function authStatus(id,owner){
-    const provider=availableAccount(id).provider;
+  // Metadata requests and login checks share the same per-account RPC queue.
+  // Quota polling must not race a conversation starting or a model catalogue read.
+  async function accountOperation(id,fn){
+    availableAccount(id);
     const prior=authChecks.get(id)||Promise.resolve();
-    const check=prior.catch(()=>{}).then(()=>provider==='codex'?codex.status(id,owner):claude.status(id));
+    const check=prior.catch(()=>{}).then(()=>fn(availableAccount(id)));
     authChecks.set(id,check);
     try{return await check;}finally{if(authChecks.get(id)===check)authChecks.delete(id);}
+  }
+  async function authStatus(id,owner){
+    return accountOperation(id,a=>a.provider==='codex'?codex.status(id,owner):claude.status(id));
   }
   async function run(c,prompt,job,owner){
     const a=account(c.accountId),token=randomBytes(32).toString('hex');
@@ -312,9 +317,9 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
     },
     prepare(id){availableAccount(id);runtime.ensure(id).catch(()=>{});return {ok:true};},
     status:authStatus,
-    async login(id,owner){if(availableAccount(id).provider!=='codex')throw fail(400,'Utilise le terminal Claude.');return codex.begin(id,owner);},
+    async login(id,owner){return accountOperation(id,a=>{if(a.provider!=='codex')throw fail(400,'Utilise le terminal Claude.');return codex.begin(id,owner);});},
     poll:(id,owner)=>codex.poll(id,owner),cancelLogin:(id,owner)=>codex.cancel(id,owner),
-    async logout(id){if(state.conversations.some(c=>c.accountId===id&&c.status==='queued')||[...jobs.values()].some(j=>j.accountId===id))throw fail(409,'Interromps les conversations avant de déconnecter ce compte.');return (availableAccount(id).provider==='codex'?codex:claude).logout(id);},
+    async logout(id){return accountOperation(id,a=>{if(state.conversations.some(c=>c.accountId===id&&c.status==='queued')||[...jobs.values()].some(j=>j.accountId===id))throw fail(409,'Interromps les conversations avant de déconnecter ce compte.');return (a.provider==='codex'?codex:claude).logout(id);});},
     terminal(id){availableAccount(id);return runtime.terminal(id);},
     listConversations(search=''){const q=String(search).slice(0,160).toLowerCase().trim();return state.conversations.filter(c=>!isAgent(c)&&(!q||[c.name,c.project,c.instructions,...c.messages.map(m=>m.text)].some(t=>String(t||'').toLowerCase().includes(q)))).map(summary);},
     getConversation:id=>view(conversation(id)),
@@ -386,8 +391,8 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
       try{return await runtime.workspace(c.accountId,id,action,path,input);}
       finally{const count=(fileOps.get(id)||1)-1;if(count)fileOps.set(id,count);else fileOps.delete(id);}
     },
-    async models(id){if(availableAccount(id).provider!=='codex')throw fail(422,'Catalogue direct indisponible pour ce fournisseur.');return codex.models(id);},
-    async quota(id){if(availableAccount(id).provider!=='codex')throw fail(422,'Quota direct indisponible pour ce fournisseur.');return codex.quota(id);},
+    async models(id){return accountOperation(id,a=>{if(a.provider!=='codex')throw fail(422,'Catalogue direct indisponible pour ce fournisseur.');return codex.models(id);});},
+    async quota(id){return accountOperation(id,a=>{if(a.provider!=='codex')throw fail(422,'Quota direct indisponible pour ce fournisseur.');return codex.quota(id);});},
     send:(id,body,owner)=>startTurn(id,body.text,owner),
     async stop(id){
       const c=conversation(id);const job=jobs.get(id);

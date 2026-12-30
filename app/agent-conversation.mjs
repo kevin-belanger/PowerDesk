@@ -5,7 +5,7 @@ export const configOf=c=>({project:c.project||'',pinned:!!c.pinned,archived:!!c.
 export function conversationConfig(body){
   const model=bounded(body.model??'',100,'Modèle').trim(),effort=body.effort??'';
   if(model&&!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,99}$/.test(model))throw fail(400,'Modèle invalide.');
-  if(!['','minimal','low','medium','high','xhigh','max'].includes(effort))throw fail(400,'Effort invalide.');
+  if(!['','none','minimal','low','medium','high','xhigh','max'].includes(effort))throw fail(400,'Effort invalide.');
   return {
     project:bounded(body.project??'',80,'Projet').trim(),model,effort,
     memory:bounded(body.memory??'',20000,'Mémoire'),

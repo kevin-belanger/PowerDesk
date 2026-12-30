@@ -31,7 +31,7 @@ test('Agents dans Chromium : navigation, ressources, brouillons, images, survol 
   const rows=ids.map((id,i)=>({id,name:'Conversation '+(i+1),provider:'codex',accountName:'ChatGPT',accountId,status:'sleeping',updatedAt:Date.now()+i,project:'',projectId:null,messages:[{role:'assistant',text:'**Bienvenue**\n\n```js\nconst x=1;\n```',at:Date.now()}],environmentIds:[],instructions:'',memory:'',draft:'',activity:[],workspace:'/home/node/conversations/'+id}));
   const projectId='01234567-0000-4000-8000-000000000003';
   rows[1].projectId=projectId;rows[1].project='Mon projet';
-  const uploads=[],edits=[],png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9GQAAAAASUVORK5CYII=','base64');
+  let quotaReads=0;const uploads=[],edits=[],png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAZAAAADICAIAAABJdyC1AAACrElEQVR4nO3UQQ0AIBDAsFOCKxzgXwMW+JElTSpgr83aByBhvhcAPDIsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsIAMwwIyDAvIMCwgw7CADMMCMgwLyDAsIMOwgAzDAjIMC8gwLCDDsICMCwjogtsfRaA1AAAAAElFTkSuQmCC','base64');
   let update={state:'available',version:'test',availableVersion:'test-next',online:true,pending:false,current:'a'.repeat(40),latest:'b'.repeat(40),message:'Nouvelle version.'};
   const server=createServer(async(req,res)=>{
     const url=new URL(req.url,'http://localhost'),path=url.pathname;
@@ -42,6 +42,8 @@ test('Agents dans Chromium : navigation, ressources, brouillons, images, survol 
     }
     let body={};const reqParts=[];for await(const chunk of req)reqParts.push(chunk);
     if(path==='/api/agents/accounts')body=[{id:accountId,name:'ChatGPT',provider:'codex',state:'sleeping'}];
+    else if(path==='/api/agents/accounts/'+accountId+'/models')body=[{id:'gpt-test',name:'GPT Test',isDefault:true,efforts:['low','high'],defaultEffort:'low'},{id:'gpt-other',name:'Autre GPT',efforts:['medium']}];
+    else if(path==='/api/agents/accounts/'+accountId+'/quota'){quotaReads++;body={primary:{usedPercent:25,windowDurationMins:300,resetsAt:Date.now()/1000+3600},secondary:{usedPercent:60,windowDurationMins:10080}};}
     else if(path==='/api/agents/projects')body=[{id:projectId,name:'Mon projet',description:'',archived:false,conversationCount:1}];
     else if(['/api/agents/tasks','/api/agents/runs'].includes(path))body=[];
     else if(path==='/api/environments')body=[{id:'env1',name:'Ubuntu',state:'running'}];
@@ -89,8 +91,18 @@ test('Agents dans Chromium : navigation, ressources, brouillons, images, survol 
     assert.ok(edits.some(e=>JSON.stringify(e.environmentIds)==='["env1"]'&&!('connectorGrants'in e)));
     await one.locator('[data-role=connectorToggle]').click();await one.locator('.connector-grant select').selectOption('read');await one.getByRole('button',{name:'Enregistrer les accès'}).click();
     assert.ok(edits.some(e=>e.connectorGrants?.[0]?.mode==='read'&&!('environmentIds'in e)));
-    await one.locator('[data-role=configToggle]').click();await one.getByLabel('Instructions',{exact:true}).waitFor();assert.equal(await one.getByLabel('Modèle (vide = défaut du moteur)').count(),0);assert.equal(await one.getByLabel('Ubuntu').count(),0);
-    await one.locator('[data-role=engineToggle]').click();await one.getByLabel('Modèle (vide = défaut du moteur)').waitFor();
+    await one.locator('[data-role=configToggle]').click();await one.getByLabel('Instructions',{exact:true}).waitFor();assert.equal(await one.getByLabel('Modèle',{exact:true}).count(),0);assert.equal(await one.getByLabel('Ubuntu').count(),0);
+    await one.locator('[data-role=engineToggle]').click();
+    await one.getByLabel('Modèle',{exact:true}).selectOption('gpt-test');
+    assert.equal(await one.getByLabel('Effort de raisonnement').locator('option[value=medium]').count(),0);
+    await one.getByLabel('Effort de raisonnement').selectOption('high');
+    await one.getByRole('button',{name:'Appliquer les réglages'}).click();
+    await page.waitForFunction(()=>document.querySelector('.engine-notice:not([hidden])')?.textContent.includes('Enregistré'));
+    assert.ok(edits.some(e=>e.model==='gpt-test'&&e.effort==='high'));
+    await one.getByText('75 % restant',{exact:true}).waitFor();
+    const readCount=quotaReads;await one.getByRole('button',{name:'Actualiser le quota'}).click();
+    await page.waitForFunction(()=>!document.querySelector('[aria-label="Actualiser le quota"]').disabled);
+    assert.ok(quotaReads>readCount);assert.equal(await one.locator('.engine-section pre').count(),0);
     await one.locator('[data-role=panelClose]').click();
     await one.locator('[data-role=prompt]').evaluate((node,b64)=>{const dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],'collee.png',{type:'image/png'}));node.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));},png.toString('base64'));
     await one.locator('.chat-attachment img').waitFor();await page.waitForFunction(()=>document.querySelector('.chat-attachment img')?.naturalWidth>0);
@@ -100,6 +112,11 @@ test('Agents dans Chromium : navigation, ressources, brouillons, images, survol 
     await one.locator('[data-role=send]').click();await one.locator('[data-role=stop]').waitFor();
     assert.deepEqual(uploads,['test.txt','gardee.png']);assert.ok(rows[0].messages.at(-1).text.includes('attachments/gardee.png'));assert.ok(!rows[0].messages.at(-1).text.includes('collee.png'));
     await one.locator('.chat-sent-image').waitFor();await page.waitForFunction(()=>document.querySelector('.chat-sent-image')?.naturalWidth>0);
+    const picture=await one.locator('.chat-sent-image').boundingBox();assert.ok(picture.width<=210&&picture.height<=145);assert.ok(Math.abs(picture.width/picture.height-2)<0.03);
+    const user=one.locator('.chat-message.user').last(),bubble=await user.locator('.chat-user-content').boundingBox(),footer=await user.locator('.chat-message-meta').boundingBox();
+    assert.ok(footer.y>=bubble.y+bubble.height);assert.equal(await user.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
+    await one.getByRole('button',{name:'Agrandir gardee.png'}).click();await page.locator('#chatImageViewer[open]').waitFor();
+    assert.equal(await page.locator('#chatImageDownload').getAttribute('download'),'gardee.png');await page.locator('#chatImageClose').click();
     assert.equal(await one.locator('[data-role=feedback]').isVisible(),false);
     await one.locator('[data-role=stop]').click();assert.equal(await two.locator('[data-role=prompt]').inputValue(),'');
     await page.locator('#updateNotice').click();await page.locator('#applyUpdate').click();await page.locator('#updateOverlay[open]').waitFor();
@@ -122,6 +139,9 @@ test('Pièces jointes : aperçus locaux, retrait avant transfert, envoi et image
     addEventListener(name,fn){this.listeners[name]=fn;}
     setAttribute(key,value){this[key]=value;}
     click(){return this.listeners.click?.();}
+    showModal(){this.open=true;}
+    close(){this.open=false;this.listeners.close?.();}
+    removeAttribute(k){delete this[k];}
   }
   const nodes=new Map(),uploads=[],calls=[],revoked=[],chatNode=(...args)=>new Node(...args);
   const chatButton=(label,fn,cls)=>{const b=chatNode('button',cls,label);b.addEventListener('click',fn);return b;};
@@ -142,9 +162,13 @@ test('Pièces jointes : aperçus locaux, retrait avant transfert, envoi et image
   await vm.runInContext('sendChat(chat)',ctx);
   assert.deepEqual(uploads,['garder.png']);assert.equal(chat.attachments.length,0);assert.equal(r('attachments').hidden,true);assert.equal(r('prompt').value,'');
   const sent=calls.find(c=>c.path.endsWith('/send')).body.text;assert.equal(sent,'Analyse ceci\n\nFichier joint : attachments/garder.png');
-  ctx.sent=sent;const body=vm.runInContext('renderUserMessage(chat,sent)',ctx);assert.equal(body.children[1].children[0].tag,'img');
-  assert.equal(body.children[1].children[1].textContent,'garder.png');
-  await chat.imageCache.get('attachments/garder.png');assert.match(body.children[1].children[0].src,/^blob:/);
+  ctx.sent=sent;const body=vm.runInContext('renderUserMessage(chat,sent)',ctx);
+  const wrap=body.children[1].children[0],preview=wrap.children[0],image=preview.children[0];
+  assert.equal(image.tag,'img');assert.equal(wrap.children[1].textContent,'garder.png');
+  await chat.imageCache.get('attachments/garder.png');assert.match(image.src,/^blob:/);
+  image.onload();assert.equal(preview.hidden,false);assert.equal(wrap.children[1].hidden,true);
+  preview.click();assert.equal(nodes.get('chatImageViewer').open,true);assert.equal(nodes.get('chatImageDownload').download,'garder.png');
+  nodes.get('chatImageClose').click();assert.equal(nodes.get('chatImageViewer').open,false);
 });
 
 test('Mise à jour : indicateur, dialogue bloquant, reconnexion, restauration et rechargement',async()=>{
@@ -173,4 +197,48 @@ test('Mise à jour : indicateur, dialogue bloquant, reconnexion, restauration et
   $('updateOverlayClose').listeners.click();assert.equal($('updateOverlay').open,false);
   update={...update,state:'available'};await vm.runInContext('refreshUpdate()',ctx);await vm.runInContext("sendUpdate('apply')",ctx);
   update={...update,state:'current',version:'0.13.4',current:update.latest};await vm.runInContext('refreshUpdate()',ctx);assert.equal(reloads,1);
+});
+
+test('Panneau Moteur : catalogue natif, efforts compatibles, saisie manuelle, quotas périodiques et arrêt hors écran',async()=>{
+  const source=await readFile('app/public/agent-chat.js','utf8');
+  class Node{
+    constructor(tag='',cls='',text=''){this.tag=tag;this.className=cls;this.textContent=text;this.children=[];this.hidden=false;this.disabled=false;this.value='';this.listeners={};this.dataset={};this.classList={toggle(){}};}
+    append(...children){for(const child of children){if(child.parentElement)child.parentElement.children=child.parentElement.children.filter(x=>x!==child);child.parentElement=this;this.children.push(child);}}
+    replaceChildren(...children){for(const child of this.children)child.parentElement=null;this.children=[];this.append(...children);}
+    addEventListener(name,fn){this.listeners[name]=fn;}
+    setAttribute(key,value){this[key]=value;}
+    click(){return this.listeners.click?.();}
+  }
+  const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id);};
+  const chatNode=(...args)=>new Node(...args),chatButton=(text,fn,cls)=>{const b=chatNode('button',cls,text);b.addEventListener('click',fn);return b;};
+  let quotaCalls=0,failQuota=false;
+  const recorded=[],ctx=vm.createContext({$,document:{hidden:false},window:{addEventListener(){}},chatNode,chatButton,console,
+    agentApi:async(path)=>{if(path.endsWith('/models'))return [{id:'gpt-native',name:'GPT natif',isDefault:true,efforts:['low','high'],defaultEffort:'low'},{id:'gpt-alt',name:'Alternative',efforts:['medium']}];
+      if(path.endsWith('/quota')){quotaCalls++;if(failQuota)throw Error('Réseau');return {primary:{usedPercent:25,windowDurationMins:300,resetsAt:2000000000},secondary:{usedPercent:92,windowDurationMins:10080}};}
+      if(path==='/accounts')return [{id:'acc',name:'Mon compte',provider:'codex',state:'sleeping'}];return [];},
+    setTimeout(){},clearTimeout(){}});
+  vm.runInContext(source,ctx);
+  const fields=new Map(),r=id=>{if(!fields.has(id))fields.set(id,new Node());return fields.get(id);};
+  const chat={id:'test',panel:'engine',panelToken:1,record:{accountId:'acc',accountName:'Mon compte',provider:'codex',status:'sleeping',model:'',effort:''},w:{hidden:false},r};
+  ctx.chat=chat;ctx.recorded=recorded;vm.runInContext('editChat=async(id,patch)=>{recorded.push(patch);Object.assign(chat.record,patch);return chat.record;};',ctx);
+  await vm.runInContext('renderEnginePanel(chat)',ctx);await new Promise(r=>setImmediate(r));
+  const walk=n=>[n,...n.children.flatMap(walk)],all=()=>walk(r('panelContent'));
+  const label=t=>all().find(n=>n.tag==='label'&&n.textContent===t).children[0];
+  const model=label('Modèle'),effort=label('Effort de raisonnement'),manual=label('Identifiant du modèle');
+  assert.equal(model.tag,'select');assert.ok(model.children.some(n=>n.value==='gpt-native'));assert.equal(manual.parentElement.hidden,true);
+  assert.equal(quotaCalls,1);assert.ok(all().some(n=>n.textContent==='75 % restant'));assert.ok(all().some(n=>n.textContent==='8 % restant'));
+  assert.equal(all().filter(n=>n.tag==='progress').length,2);assert.equal(all().some(n=>n.tag==='pre'),false);
+  model.value='gpt-native';model.listeners.change();assert.deepEqual(effort.children.map(n=>n.value),['','low','high']);effort.value='high';effort.listeners.change();
+  const apply=all().find(n=>n.textContent==='Appliquer les réglages');assert.equal(apply.disabled,false);await apply.click();assert.deepEqual(JSON.parse(JSON.stringify(recorded[0])),{model:'gpt-native',effort:'high'});
+  model.value='gpt-alt';model.listeners.change();assert.equal(effort.value,'');assert.deepEqual(effort.children.map(n=>n.value),['','medium']);
+  model.value='__custom__';model.listeners.change();assert.equal(manual.parentElement.hidden,false);manual.value='gpt-custom';manual.listeners.input();assert.equal(apply.disabled,false);
+  chat.record.status='running';chat.enginePanel.sync();assert.equal(apply.disabled,true);chat.record.status='sleeping';chat.enginePanel.sync();
+  await vm.runInContext('refreshEngineQuota(chat)',ctx);assert.equal(quotaCalls,1);
+  chat.enginePanel.quotaNext=0;await vm.runInContext('refreshEngineQuota(chat)',ctx);assert.equal(quotaCalls,2);
+  failQuota=true;await vm.runInContext('refreshEngineQuota(chat,true)',ctx);assert.equal(quotaCalls,3);assert.ok(all().some(n=>n.textContent==='75 % restant'));assert.match(chat.enginePanel.quotaStatus.textContent,/actualisation impossible/);
+  chat.w.hidden=true;await vm.runInContext('refreshEngineQuota(chat,true)',ctx);assert.equal(quotaCalls,3);
+  chat.w.hidden=false;ctx.document.hidden=true;await vm.runInContext('refreshEngineQuota(chat,true)',ctx);assert.equal(quotaCalls,3);
+  // Claude gets documented aliases without a fake quota or a Codex quota request.
+  ctx.document.hidden=false;Object.assign(chat.record,{provider:'claude',model:'',effort:''});chat.panelToken++;
+  await vm.runInContext('renderEnginePanel(chat)',ctx);assert.ok(label('Modèle').children.some(n=>n.value==='sonnet'));assert.equal(quotaCalls,3);assert.ok(all().some(n=>n.textContent.includes('quota d’abonnement Claude')));
 });

@@ -377,6 +377,13 @@
   <div class="dock-divider"></div><div id="taskbar" class="taskbar" role="toolbar" aria-label="Fenêtres ouvertes"></div>
   <div class="dock-spacer"></div><div class="dock-divider"></div><div class="clock" id="clock"></div>
 </footer>
+<dialog id="chatImageViewer" class="chat-image-viewer" aria-labelledby="chatImageTitle">
+  <header class="chat-image-viewer-head">
+    <strong id="chatImageTitle"></strong>
+    <div><a class="button secondary" id="chatImageDownload" download>Télécharger</a><button type="button" class="chat-button" id="chatImageClose" aria-label="Fermer l’image">×</button></div>
+  </header>
+  <div class="chat-image-viewer-body"><img id="chatImageFull" alt=""></div>
+</dialog>
 <dialog id="updateOverlay" class="update-overlay" aria-labelledby="updateOverlayTitle">
   <div class="update-overlay-card">
     <div id="updateSpinner" class="update-spinner" aria-hidden="true"></div>

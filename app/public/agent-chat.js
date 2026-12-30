@@ -160,7 +160,7 @@ async function makeBranch(chat,index,{draft='',send=false}={}){
 }
 function renderChatRecord(chat,c){
   if(!chatWindows.has(chat.id))return;
-  const previousAccount=chat.record.accountId;chat.record=c;const r=chat.r;
+  const previousAccount=chat.record.accountId,previousStatus=chat.record.status;chat.record=c;const r=chat.r;
   r('title').textContent=c.name;r('name').textContent=c.name;chat.w.setAttribute('aria-label',c.name);chat.w.dataset.status=c.approvals?.length?'Autorisation requise':chatStates[c.status]||c.status;
   r('identity').textContent=(c.accountId?c.accountName+' · '+engineLabel(c.provider):'Aucun moteur attribué')+(c.project?' · '+c.project:'');r('state').textContent=chatStates[c.status]||c.status;r('state').dataset.state=c.status;r('state').hidden=c.status==='sleeping';r('state').title=chatStates[c.status]||c.status;
   r('model').textContent=c.accountId?(c.model||'Modèle par défaut'):'Choisir un moteur';updateChatComposer(chat);r('prompt').disabled=!!c.archived;r('stop').hidden=!['running','queued'].includes(c.status);
@@ -193,7 +193,10 @@ function renderChatRecord(chat,c){
   }
   renderChatApproval(chat);
   if(chat.panel==='activity')renderActivity(chat);
-  if(previousAccount!==c.accountId&&chat.panel==='engine'&&!chat.changingEngine)renderEnginePanel(chat);
+  if(chat.panel==='engine'&&!chat.changingEngine){
+    if(!chat.enginePanel||previousAccount!==c.accountId)renderEnginePanel(chat);
+    else {chat.enginePanel.sync();refreshEngineQuota(chat,previousStatus==='running'&&c.status!=='running');}
+  }
   updateDock();if(typeof updateWorkbenchChat==='function')updateWorkbenchChat(chat);
 }
 async function refreshChat(chat){
@@ -205,12 +208,12 @@ async function refreshChat(chat){
 }
 const chatPanels=[['engineToggle','engine'],['environmentToggle','environments'],['connectorToggle','connectors'],['filesToggle','files'],['configToggle','config']];
 function closeChatPanel(chat){
-  chat.panel='';chat.panelToken++;chat.r('panel').hidden=true;
+  chat.panel='';chat.enginePanel=null;chat.panelToken++;chat.r('panel').hidden=true;
   for(const [role] of chatPanels)chat.r(role).setAttribute('aria-pressed','false');
 }
 function toggleChatPanel(chat,panel){
   if(chat.panel===panel&&!chat.r('panel').hidden){closeChatPanel(chat);return;}
-  chat.panel=panel;chat.panelToken++;chat.r('panel').hidden=false;chat.r('panelTitle').textContent={activity:'Journal d’activité',files:'Dossier de travail',config:'Réglages',engine:'Moteur',environments:'Environnements autorisés',connectors:'Connecteurs autorisés'}[panel];
+  chat.panel=panel;chat.enginePanel=null;chat.panelToken++;chat.r('panel').hidden=false;chat.r('panelTitle').textContent={activity:'Journal d’activité',files:'Dossier de travail',config:'Réglages',engine:'Moteur',environments:'Environnements autorisés',connectors:'Connecteurs autorisés'}[panel];
   for(const [role,name] of chatPanels)chat.r(role).setAttribute('aria-pressed',String(name===panel));
   if(panel==='activity'){chat.activitySignature='';renderActivity(chat);}
   if(panel==='files')loadChatFiles(chat,'');
@@ -219,32 +222,99 @@ function toggleChatPanel(chat,panel){
   if(panel==='environments')renderChatEnvironments(chat);
   if(panel==='connectors')renderChatConnectors(chat);
 }
+const engineEffortLabels={none:'Aucun',minimal:'Minimal',low:'Faible',medium:'Moyen',high:'Élevé',xhigh:'Très élevé',max:'Maximal'};
+const engineLocked=chat=>chat.sending||chat.changingEngine||['running','switching','queued'].includes(chat.record.status);
+const enginePanelCurrent=(chat,state)=>chat.panel==='engine'&&chat.enginePanel===state&&chat.panelToken===state.token&&chat.record.accountId===state.accountId;
+function engineOption(select,value,label){const option=chatNode('option','',label);option.value=value;select.append(option);return option;}
+function engineSection(panel,title){const section=chatNode('section','engine-section');section.append(chatNode('h3','',title));panel.append(section);return section;}
+function enginePanelNotice(root,text='',error=false){root.textContent=text;root.hidden=!text;root.classList.toggle('engine-notice-error',error);}
 async function renderEnginePanel(chat){
-  const c=chat.record,panel=chat.r('panelContent'),token=chat.panelToken;
-  panel.replaceChildren(chatNode('p','small-copy','Moteur actuel : '+(c.accountId?c.accountName+' · '+engineLabel(c.provider):'Aucun')));
-  if(c.accountId)renderModelSettings(chat,panel,c);
-  const select=chatField(panel,'Nouveau moteur','','select'),placeholder=chatNode('option','','Choisir un compte IA');placeholder.value='';select.append(placeholder);
+  const c=chat.record,panel=chat.r('panelContent'),state={token:chat.panelToken,accountId:c.accountId,provider:c.provider,quotaNext:0,quotaPending:false,quotaData:null};
+  chat.enginePanel=state;panel.replaceChildren();
+  const accountSection=engineSection(panel,'Compte IA'),select=chatNode('select','engine-account-select'),notice=chatNode('div','engine-notice');
+  select.setAttribute('aria-label','Compte utilisé');accountSection.append(select);
+  engineOption(select,c.accountId||'',c.accountId?c.accountName+' · '+engineLabel(c.provider):'Choisir un compte');select.value=c.accountId||'';select.disabled=true;
+  const apply=chatButton('Changer de compte',async()=>{
+    if(!select.value||select.value===chat.record.accountId||engineLocked(chat))return;
+    if(c.accountId&&!confirm('Changer de moteur ? Les fichiers et l’historique restent en place. La prochaine réponse utilisera une nouvelle session native.'))return;
+    chat.changingEngine=true;state.sync();enginePanelNotice(notice,'Transfert de la conversation…');
+    let success=false;
+    try{
+      await saveChatDraft(chat).catch(()=>{});
+      const record=await agentApi(chatPath(chat.id,'switch-engine'),{accountId:select.value});
+      success=true;renderChatRecord(chat,record);await loadAgentConversations();chatFeedback(chat);chatToast('Moteur changé.');
+    }catch(e){if(enginePanelCurrent(chat,state))enginePanelNotice(notice,e.message,true);}
+    finally{chat.changingEngine=false;if(chat.panel==='engine'){if(success||chat.enginePanel!==state)renderEnginePanel(chat);else state.sync();}}
+  },'button');
+  apply.hidden=true;
+  const management=chatButton('Gérer les comptes IA',()=>openApp('aiAccounts'));management.className='chat-button engine-text-button';
+  accountSection.append(apply,notice,management);
+  state.sync=()=>{
+    const locked=engineLocked(chat);select.disabled=locked||!state.accountsReady;
+    apply.hidden=!select.value||select.value===chat.record.accountId;apply.disabled=locked;
+    state.modelSync?.();
+    if(state.lockNotice)enginePanelNotice(state.lockNotice,locked?'Modifications disponibles après le tour en cours.':'');
+  };
+  select.addEventListener('change',()=>{enginePanelNotice(notice);state.sync();});
+  state.lockNotice=chatNode('div','engine-notice');panel.append(state.lockNotice);
+  if(c.accountId)renderModelSettings(chat,engineSection(panel,'Modèle et raisonnement'),c,state);
+  const quotas=engineSection(panel,'Quota du compte');
+  if(c.provider==='codex'&&c.accountId){
+    const title=quotas.children[0],heading=chatNode('div','engine-section-heading');
+    heading.append(title);state.quotaRefresh=chatButton('↻',()=>refreshEngineQuota(chat,true));state.quotaRefresh.title='Actualiser le quota';state.quotaRefresh.setAttribute('aria-label','Actualiser le quota');heading.append(state.quotaRefresh);quotas.append(heading);
+    state.quotaBody=chatNode('div','engine-quota-list');state.quotaStatus=chatNode('small','engine-quota-status','Chargement du quota…');quotas.append(state.quotaBody,state.quotaStatus);
+    refreshEngineQuota(chat,true);
+  }else quotas.append(chatNode('p','small-copy',c.accountId?'Le quota d’abonnement Claude n’est pas accessible directement par cette intégration.':'Choisis un compte pour voir son quota.'));
+  if(c.engineHistory?.length){
+    const history=chatNode('details','engine-history'),summary=chatNode('summary','','Historique des moteurs');history.append(summary);
+    for(const item of c.engineHistory.slice().reverse())history.append(chatNode('p','small-copy',item.name+' · '+engineLabel(item.provider)+' — '+new Date(item.at).toLocaleString('fr-CA')));
+    panel.append(history);
+  }
+  state.sync();
   try{
-    const accounts=await agentApi('/accounts');if(chat.panelToken!==token||chat.panel!=='engine'||chat.record.accountId!==c.accountId)return;
-    for(const a of accounts.filter(a=>a.id!==c.accountId&&a.state!=='deleting')){const option=chatNode('option','',a.name+' · '+engineLabel(a.provider));option.value=a.id;select.append(option);}
-    const apply=chatButton('Changer de moteur',async()=>{
-      if(!select.value||chat.changingEngine)return;
-      if(!confirm('Changer le moteur de cette conversation ? Les fichiers et l’historique restent en place. La prochaine réponse utilise une nouvelle session native.'))return;
-      chat.changingEngine=true;apply.disabled=true;
-      try{
-        await saveChatDraft(chat).catch(()=>{});
-        const record=await agentApi(chatPath(chat.id,'switch-engine'),{accountId:select.value});
-        renderChatRecord(chat,record);await loadAgentConversations();chatFeedback(chat);chatToast('Moteur changé.');
-      }catch(e){chatFeedback(chat,e.message);}
-      finally{chat.changingEngine=false;if(chat.panel==='engine')renderEnginePanel(chat);}
-    },'button');
-    const enable=()=>apply.disabled=!select.value||['running','switching'].includes(chat.record.status)||chat.changingEngine;
-    select.addEventListener('change',enable);enable();panel.append(apply);
-    if(accounts.every(a=>a.id===c.accountId||a.state==='deleting'))panel.append(chatNode('p','small-copy','Aucun autre compte IA disponible.'));
-    if(['running','switching'].includes(c.status))panel.append(chatNode('p','small-copy','Attends la fin du tour ou interromps-le, puis rouvre ce panneau.'));
-    panel.append(chatButton('Gérer les comptes IA',()=>openApp('aiAccounts')));
-    if(c.engineHistory?.length){panel.append(chatNode('h3','','Moteurs précédents'));for(const item of c.engineHistory.slice().reverse())panel.append(chatNode('p','small-copy',item.name+' · '+engineLabel(item.provider)+' — '+new Date(item.at).toLocaleString('fr-CA')));}
-  }catch(e){if(chat.panel==='engine')panel.append(chatNode('p','chat-error',e.message));}
+    const accounts=await agentApi('/accounts');if(!enginePanelCurrent(chat,state))return;
+    for(const a of accounts.filter(a=>a.id!==c.accountId&&!['deleting','preparing','new','error'].includes(a.state)))engineOption(select,a.id,a.name+' · '+engineLabel(a.provider));
+    state.accountsReady=true;state.sync();
+  }catch(e){if(enginePanelCurrent(chat,state))enginePanelNotice(notice,'Comptes indisponibles : '+e.message,true);}
+}
+function engineQuotaPeriod(minutes,fallback){
+  if(!Number.isFinite(minutes)||minutes<=0)return fallback;
+  if(minutes>=1440)return (minutes/1440).toLocaleString('fr-CA',{maximumFractionDigits:1})+' j';
+  if(minutes>=60)return (minutes/60).toLocaleString('fr-CA',{maximumFractionDigits:1})+' h';
+  return minutes+' min';
+}
+function renderEngineQuota(root,data){
+  root.replaceChildren();
+  for(const [key,fallback] of [['primary','Quota principal'],['secondary','Quota secondaire']]){
+    const q=data?.[key];if(!q||!Number.isFinite(q.usedPercent))continue;
+    const used=Math.max(0,Math.min(100,q.usedPercent)),remaining=100-used,card=chatNode('div','engine-quota-card'),line=chatNode('div','engine-quota-top');
+    const format=n=>n.toLocaleString('fr-CA',{maximumFractionDigits:1})+' %';
+    line.append(chatNode('strong','',engineQuotaPeriod(q.windowDurationMins,fallback)),chatNode('strong','engine-quota-remaining',format(remaining)+' restant'));
+    const meter=chatNode('progress','engine-quota-meter');meter.max=100;meter.value=used;meter.dataset.level=used>=95?'critical':used>=75?'warning':'normal';meter.setAttribute('aria-label',fallback+' utilisé');meter.setAttribute('aria-valuetext',format(used)+' utilisé');
+    card.append(line,meter,chatNode('small','',format(used)+' utilisé'));
+    if(Number.isFinite(q.resetsAt)&&q.resetsAt>0)card.append(chatNode('small','engine-quota-reset','Réinitialisation : '+new Date(q.resetsAt*1000).toLocaleString('fr-CA',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})));
+    root.append(card);
+  }
+  if(!root.children.length)root.append(chatNode('p','small-copy','Aucune limite chiffrée renvoyée par le compte.'));
+}
+async function refreshEngineQuota(chat,force=false){
+  const state=chat.enginePanel;
+  if(!state||!state.quotaBody||!enginePanelCurrent(chat,state)||chat.w.hidden||document.hidden||(!force&&Date.now()<state.quotaNext))return;
+  if(state.quotaPending){if(force)state.quotaAgain=true;return;}
+  state.quotaPending=true;state.quotaRefresh.disabled=true;
+  if(!state.quotaData)state.quotaStatus.textContent='Chargement du quota…';
+  try{
+    const result=await agentApi('/accounts/'+state.accountId+'/quota');
+    if(!enginePanelCurrent(chat,state))return;
+    state.quotaData=result;state.quotaAt=Date.now();renderEngineQuota(state.quotaBody,result);
+    state.quotaStatus.textContent='Actualisé à '+new Date(state.quotaAt).toLocaleTimeString('fr-CA',{hour:'2-digit',minute:'2-digit',second:'2-digit'})+' · toutes les 30 s';
+    state.quotaStatus.title='Valeurs déclarées par le compte Codex.';
+  }catch(e){
+    if(!enginePanelCurrent(chat,state))return;
+    if(!state.quotaData)state.quotaBody.replaceChildren(chatNode('p','small-copy','Quota indisponible.'));
+    state.quotaStatus.textContent=state.quotaAt?'Dernière mesure à '+new Date(state.quotaAt).toLocaleTimeString('fr-CA',{hour:'2-digit',minute:'2-digit'})+' · actualisation impossible':'Actualisation impossible · réessaie.';
+    state.quotaStatus.title=e.message;
+  }finally{state.quotaPending=false;state.quotaNext=state.quotaAgain?0:Date.now()+30000;state.quotaAgain=false;state.quotaRefresh.disabled=false;}
 }
 function renderChatApproval(chat){
   const root=chat.r('approval'),p=chat.record.approvals?.[0];
@@ -319,19 +389,38 @@ function stageChatFiles(chat,files){
   }
   renderChatAttachments(chat);
 }
+function openChatImage(src,name){
+  const dialog=$('chatImageViewer'),image=$('chatImageFull'),download=$('chatImageDownload');
+  $('chatImageTitle').textContent=name;image.alt=name;image.src=src;download.href=src;download.download=name;
+  if(!dialog.open)dialog.showModal();
+}
+$('chatImageClose').addEventListener('click',()=>$('chatImageViewer').close());
+$('chatImageViewer').addEventListener('click',e=>{if(e.target===$('chatImageViewer'))$('chatImageViewer').close();});
+$('chatImageViewer').addEventListener('close',()=>{$('chatImageFull').removeAttribute('src');$('chatImageDownload').removeAttribute('href');});
 function renderUserMessage(chat,text){
   const lines=String(text||'').split('\n'),body=chatNode('div','chat-user-content'),attachments=[];
   const copy=lines.filter(line=>{const match=/^Fichier joint : (attachments\/[^/\r\n]+)$/.exec(line);if(!match)return true;attachments.push(match[1]);return false;}).join('\n').trim();
   if(copy)body.append(renderChatMarkdown(copy,chat.id));
-  for(const path of attachments){
-    const wrap=chatNode('div','chat-sent-attachment'),url='/api/agents'+chatPath(chat.id,'download')+'?path='+encodeURIComponent(path),type=chatImageExt(path);
-    const link=chatNode('a','',path.split('/').at(-1));link.href=url;link.download=link.textContent;
-    if(type){
-      const image=chatNode('img','chat-sent-image');image.alt=link.textContent;wrap.append(image);
-      if(!chat.imageCache.has(path))chat.imageCache.set(path,fetch(url).then(async r=>{if(!r.ok)throw Error('Image indisponible');return URL.createObjectURL(new Blob([await r.arrayBuffer()],{type:'image/'+type}));}));
-      chat.imageCache.get(path).then(src=>{image.src=src;}).catch(()=>{image.hidden=true;});
+  if(attachments.length){
+    const gallery=chatNode('div','chat-sent-attachments');body.append(gallery);
+    for(const path of attachments){
+      const wrap=chatNode('div','chat-sent-attachment'),url='/api/agents'+chatPath(chat.id,'download')+'?path='+encodeURIComponent(path),type=chatImageExt(path),name=path.split('/').at(-1);
+      const link=chatNode('a','chat-sent-file',name);link.href=url;link.download=name;
+      if(type){
+        wrap.className+=' is-image';
+        let src;
+        const preview=chatButton('',()=>{if(src)openChatImage(src,name);},'chat-sent-preview'),image=chatNode('img','chat-sent-image');
+        preview.setAttribute('aria-label','Agrandir '+name);preview.title='Agrandir '+name;preview.hidden=true;image.alt=name;preview.append(image);wrap.append(preview);
+        image.onload=()=>{preview.hidden=false;link.hidden=true;};
+        image.onerror=()=>{preview.hidden=true;link.hidden=false;};
+        if(!chat.imageCache.has(path)){
+          const pending=fetch(url).then(async r=>{if(!r.ok)throw Error('Image indisponible');return URL.createObjectURL(new Blob([await r.arrayBuffer()],{type:'image/'+type}));});
+          chat.imageCache.set(path,pending);pending.catch(()=>{if(chat.imageCache.get(path)===pending)chat.imageCache.delete(path);});
+        }
+        chat.imageCache.get(path).then(value=>{src=value;image.src=value;}).catch(()=>{preview.hidden=true;});
+      }
+      wrap.append(link);gallery.append(wrap);
     }
-    wrap.append(link);body.append(wrap);
   }
   return body;
 }
@@ -384,19 +473,53 @@ function chatSaveButton(chat,label,changes){
     finally{button.disabled=false;}
   },'button');return button;
 }
-function renderModelSettings(chat,panel,c){
-  const model=chatField(panel,'Modèle (vide = défaut du moteur)',c.model),effort=chatField(panel,'Effort de raisonnement','','select');
-  for(const [v,label] of [['','Par défaut'],['low','Faible'],['medium','Moyen'],['high','Élevé'],['xhigh','Très élevé'],...(c.provider==='codex'?[['minimal','Minimal']]:[['max','Maximal']])]){const option=chatNode('option','',label);option.value=v;effort.append(option);}effort.value=c.effort||'';
-  panel.append(chatSaveButton(chat,'Enregistrer le modèle',()=>({model:model.value.trim(),effort:effort.value})));
-  if(c.provider==='codex'){
-    const extra=chatNode('div','chat-model-extra');panel.append(extra);
-    extra.append(managerAction('Catalogue Codex',async()=>{
-      const models=await agentApi('/accounts/'+c.accountId+'/models');if(chat.panel!=='engine'||chat.record.accountId!==c.accountId)return;
-      const select=chatNode('select');select.append(chatNode('option','','Choisir un modèle'));
-      for(const m of models){const option=chatNode('option','',m.name);option.value=m.id;select.append(option);}
-      select.addEventListener('change',()=>{if(select.selectedIndex>0)model.value=select.value;});extra.append(select);
-    }),managerAction('Quota Codex',async()=>{const quota=await agentApi('/accounts/'+c.accountId+'/quota');if(chat.panel==='engine'&&chat.record.accountId===c.accountId)extra.append(chatNode('pre','',JSON.stringify(quota,null,2)));}));
+async function renderModelSettings(chat,panel,c,state){
+  const model=chatField(panel,'Modèle','','select'),manual=chatField(panel,'Identifiant du modèle',c.model),effort=chatField(panel,'Effort de raisonnement','','select'),notice=chatNode('div','engine-notice');
+  manual.maxLength=100;manual.placeholder='Identifiant exact du modèle';manual.parentElement.hidden=true;
+  const custom='__custom__';
+  let models=[],ready=false,saving=false;
+  const fallbackEfforts=c.provider==='codex'?['none','minimal','low','medium','high','xhigh']:['low','medium','high','xhigh','max'];
+  const chosenModel=()=>model.value===custom?manual.value.trim():model.value;
+  const chosenEntry=()=>models.find(m=>m.id===chosenModel()||(model.value===''&&m.isDefault));
+  const chosenEffort=()=>effort.value;
+  const apply=chatButton('Appliquer les réglages',async()=>{
+    if(apply.disabled||engineLocked(chat))return;
+    saving=true;state.modelSync();enginePanelNotice(notice);
+    try{await editChat(chat.id,{model:chosenModel(),effort:chosenEffort()});if(enginePanelCurrent(chat,state)){chatFeedback(chat);enginePanelNotice(notice,'Enregistré. Appliqué au prochain message.');}}
+    catch(e){if(enginePanelCurrent(chat,state))enginePanelNotice(notice,e.message,true);}
+    finally{saving=false;if(enginePanelCurrent(chat,state))state.modelSync();}
+  },'button');
+  const hint=chatNode('small','engine-field-hint');panel.append(hint,apply,notice);
+  function setEfforts(value){
+    const entry=chosenEntry(),available=Array.isArray(entry?.efforts)?entry.efforts:fallbackEfforts;
+    effort.replaceChildren();
+    engineOption(effort,'',entry?.defaultEffort?'Par défaut · '+(engineEffortLabels[entry.defaultEffort]||entry.defaultEffort):'Par défaut du moteur');
+    for(const level of available)if(Object.hasOwn(engineEffortLabels,level))engineOption(effort,level,engineEffortLabels[level]);
+    effort.value=available.includes(value)?value:'';
+    if(value&&!available.includes(value))enginePanelNotice(notice,'Cet effort n’est pas proposé pour le modèle sélectionné. Utilise le réglage par défaut.');
   }
+  state.modelSync=()=>{
+    const locked=engineLocked(chat)||saving||!ready;
+    model.disabled=effort.disabled=manual.disabled=locked;manual.parentElement.hidden=model.value!==custom;
+    const valid=model.value!==custom||/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,99}$/.test(manual.value.trim());
+    apply.disabled=locked||!valid||(chosenModel()===(chat.record.model||'')&&chosenEffort()===(chat.record.effort||''));
+  };
+  model.addEventListener('change',()=>{enginePanelNotice(notice);setEfforts(effort.value);state.modelSync();});
+  manual.addEventListener('input',()=>{enginePanelNotice(notice);setEfforts(effort.value);state.modelSync();});
+  effort.addEventListener('change',()=>{enginePanelNotice(notice);state.modelSync();});
+  engineOption(model,'','Chargement des modèles…');engineOption(effort,'','Par défaut');state.modelSync();
+  try{
+    models=c.provider==='codex'?await agentApi('/accounts/'+c.accountId+'/models'):[
+      {id:'sonnet',name:'Claude Sonnet'},{id:'opus',name:'Claude Opus'},{id:'haiku',name:'Claude Haiku'}];
+    if(!enginePanelCurrent(chat,state))return;
+    if(!Array.isArray(models))throw Error('Catalogue indisponible.');
+    hint.textContent=c.provider==='codex'?'Catalogue du client Codex. L’accès dépend de ton abonnement.':'Alias du client Claude Code. L’accès dépend de ton abonnement.';
+  }catch(e){if(!enginePanelCurrent(chat,state))return;models=[];hint.textContent='Catalogue indisponible. Choisis le modèle par défaut ou saisis un identifiant.';hint.title=e.message;}
+  const current=chat.record.model||'',defaultModel=models.find(m=>m.isDefault);
+  model.replaceChildren();engineOption(model,'',defaultModel?'Par défaut · '+defaultModel.name:'Par défaut du moteur');
+  for(const m of models)if(m.id&&m.id!==custom)engineOption(model,m.id,m.name||m.id);
+  engineOption(model,custom,'Autre modèle…');
+  model.value=current?(models.some(m=>m.id===current)?current:custom):'';manual.value=current;setEfforts(chat.record.effort||'');ready=true;state.modelSync();
 }
 async function renderChatEnvironments(chat){
   const panel=chat.r('panelContent'),token=chat.panelToken;

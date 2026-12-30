@@ -28,6 +28,7 @@ function runtime(){
       }
       if(msg.method==='account/login/cancel'){assert.equal(msg.params.loginId,loginId);p.complete(false);}
       if(msg.method==='account/logout')accounts.delete(id);
+      if(msg.method==='model/list')result={data:[{model:'gpt-test',displayName:'GPT Test',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:[{reasoningEffort:'none'},{reasoningEffort:'medium'},{reasoningEffort:'unrecognized'},{reasoningEffort:'medium'}],secret:'not public'},{model:'hidden',hidden:true}]};
       if(msg.method==='account/rateLimits/read')result={rateLimits:{primary:{usedPercent:25,windowDurationMins:300,resetsAt:1000},secondary:{usedPercent:44,windowDurationMins:10080,resetsAt:1234},secret:'do-not-expose'}};
       p.send({id:msg.id,result});
     });
@@ -55,6 +56,7 @@ test('Codex natif : connexion par code, isolation par environnement et session, 
     process.complete();
     const finished=m.poll(login.attemptId,'owner');assert.equal(finished.status,'done');assert.equal(finished.userCode,undefined);assert.equal(process.closed,true);
     assert.deepEqual(await m.status(dockerId,'owner'),{installed:true,connected:true,method:'chatgpt',email:'test@example.com',subscription:'plus'});
+    assert.deepEqual(await m.models(dockerId),[{id:'gpt-test',name:'GPT Test',isDefault:true,defaultEffort:'medium',efforts:['none','medium']}]);
     assert.deepEqual(await m.quota(dockerId),{ok:true,primary:{usedPercent:25,windowDurationMins:300,resetsAt:1000},secondary:{usedPercent:44,windowDurationMins:10080,resetsAt:1234}});
     await assert.rejects(m.begin(dockerId,'owner'),/Déconnecte/);
     assert.deepEqual(await m.logout(dockerId),{ok:true});assert.equal((await m.status(dockerId,'owner')).connected,false);

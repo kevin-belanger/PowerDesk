@@ -31,7 +31,7 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
       const stdin=new PassThrough(),stdout=new PassThrough();
       stdin.on('data',raw=>{
         const request=JSON.parse(raw);if(request.id===undefined)return;
-        const result=request.method==='account/read'?{account:{type:'chatgpt',email:'test@example.com'}}:{};
+        const result=request.method==='account/read'?{account:{type:'chatgpt',email:'test@example.com'}}:request.method==='model/list'?{data:[{model:'gpt-test',supportedReasoningEfforts:[{reasoningEffort:'high'}]}]}:request.method==='account/rateLimits/read'?{rateLimits:{primary:{usedPercent:10,windowDurationMins:300,resetsAt:10000}}}:{};
         stdout.write(JSON.stringify({id:request.id,result})+'\n');
       });
       return {stdin,stdout,close(){stdin.end();stdout.end();}};
@@ -71,7 +71,11 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
     await agents.editConversation(scratch.id,{archived:true});await assert.rejects(()=>agents.send(scratch.id,{text:'Test'},'owner'),{status:409});
     assert.equal(agents.listConversations('Laboratoire')[0].id,scratch.id);
     await agents.removeConversation(scratch.id);assert.deepEqual(workspaceCalls[0],[codex.id,scratch.id,'remove']);
+    // A model list, quota refresh and native run can start at the same time.
+    const catalogue=agents.models(codex.id),quota=agents.quota(codex.id);
     await agents.send(c.id,{text:'Premier message'},'owner');
+    const [modelRows,limits]=await Promise.all([catalogue,quota]);
+    assert.deepEqual(modelRows,[{id:'gpt-test',name:'gpt-test',efforts:['high']}]);assert.equal(limits.primary.usedPercent,10);
     await agents.send(d.id,{text:'Bonjour'},'owner');
     await assert.rejects(()=>agents.send(third.id,{text:'Troisième'},'owner'),{status:409});
     await waitFor(()=>runs.length===2);
