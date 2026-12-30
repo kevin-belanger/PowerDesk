@@ -1,4 +1,4 @@
-let sshKeys=[],sshMode='local',sshTarget='remote',sshHostAddress='host.docker.internal',sshFingerprint=null,sshBusy=false,keyBusy=false,exportId=null;
+let sshKeys=[],sshMode='local',sshTarget='remote',sshHostAddress='host.docker.internal',sshHostName='Machine hôte',sshFingerprint=null,sshBusy=false,keyBusy=false,exportId=null;
 function sshStatus(id,text,kind=''){$(id).textContent=text;$(id).className='ssh-status'+(kind?' '+kind:'')}
 function setSshMode(mode,target='remote'){
   if(sshBusy)return;
@@ -52,14 +52,14 @@ function applyRemoteTarget(){
   $('sshRemoteTitle').textContent=host?'Configurer la machine hôte':'Nouvelle connexion SSH';
   $('sshHostHelp').hidden=!host;
   $('sshRemoteName').readOnly=host;$('sshRemoteHost').readOnly=host;
-  if(host){$('sshRemoteName').value='Machine hôte';$('sshRemoteHost').value=sshHostAddress;}
+  if(host){$('sshRemoteName').value=sshHostName;$('sshRemoteHost').value=sshHostAddress;}
   $('sshRemoteHelp').textContent=host
     ?'Le service SSH de l’hôte doit être accessible depuis le conteneur PowerPilot AI. Utilise ton compte SSH habituel ou une clé autorisée.'
     :'La machine doit être accessible depuis le serveur PowerPilot AI. Aucun logiciel supplémentaire n’est installé sur la machine distante.';
 }
 function configureHostEnvironment(item){
   if(sshBusy)return;
-  sshHostAddress=item.host;setSshMode('remote','host');$('sshRemotePort').value=item.port||22;clearFingerprint();
+  sshHostAddress=item.host;sshHostName=item.name;setSshMode('remote','host');$('sshRemotePort').value=item.port||22;clearFingerprint();
   $('sshRemoteForm').scrollIntoView({block:'nearest'});$('sshRemoteUser').focus();
 }
 function remoteAddress(){return {target:sshTarget,host:$('sshRemoteHost').value.trim(),port:Number($('sshRemotePort').value)}}

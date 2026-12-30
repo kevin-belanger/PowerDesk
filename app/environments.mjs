@@ -1,18 +1,44 @@
 import { PassThrough } from 'node:stream';
 import { randomUUID } from 'node:crypto';
+import { readFile,writeFile,rename,unlink } from 'node:fs/promises';
+import { resolve } from 'node:path';
 export const LABEL = 'io.powerpilot.environment';
 const NAME = 'io.powerpilot.name';
 export const images = ['ubuntu:24.04','debian:bookworm-slim','alpine:3.23'];
 const fail = (status,message) => Object.assign(new Error(message),{status});
-export function options(body) {
-  const {name,image,memory=1024,cpus=1} = body || {};
+function nameOf(name){
   if(typeof name!=='string'||!name.trim()||name.trim().length>48||/[\x00-\x1f\x7f]/.test(name)) throw fail(400,'Nom invalide (1 à 48 caractères)');
+  return name.trim();
+}
+export function options(body) {
+  const {image,memory=1024,cpus=1} = body || {};
+  const name=nameOf(body?.name);
   if(!images.includes(image)) throw fail(400,'Image non prise en charge');
   if(![0,256,512,1024,2048,4096,8192,16384].includes(memory)||![0,0.5,1,2,4,8].includes(cpus)) throw fail(400,'Limites de ressources invalides');
-  return {name:name.trim(),image,memory,cpus};
+  return {name,image,memory,cpus};
 }
-export function createEnvironments(docker,{sharedPath}={}) {
+export function createEnvironments(docker,{sharedPath,dataDir}={}) {
   const pulls = new Map();
+  // Les labels Docker sont immuables. Un alias persistant garde l'identifiant,
+  // les références des agents et les sessions existantes intacts.
+  const nameFile=dataDir?resolve(dataDir,'environment-names.json'):null;
+  let names,queue=Promise.resolve();
+  function getNames(){
+    if(!names)names=nameFile?readFile(nameFile,'utf8').then(JSON.parse).catch(e=>{if(e.code==='ENOENT')return {};throw e;}):Promise.resolve({});
+    return names;
+  }
+  function updateNames(fn){
+    const operation=queue.then(async()=>{
+      const next={...await getNames()},result=await fn(next);
+      if(nameFile){
+        const temporary=nameFile+'.'+randomUUID()+'.tmp';
+        try{await writeFile(temporary,JSON.stringify(next),{mode:0o600});await rename(temporary,nameFile);}
+        finally{await unlink(temporary).catch(()=>{});}
+      }
+      names=Promise.resolve(next);return result;
+    });
+    queue=operation.catch(()=>{});return operation;
+  }
   async function pull(image) {
     if (pulls.has(image)) return pulls.get(image);
     const job=(async()=>{
@@ -38,7 +64,8 @@ export function createEnvironments(docker,{sharedPath}={}) {
   return {
     async list() {
       const rows=await docker.listContainers({all:true,filters:{label:[LABEL+'=true']}});
-      return rows.filter(row=>row.Labels?.[LABEL]==='true').map(row=>({id:row.Id,name:row.Labels[NAME]||row.Names[0],image:row.Image,state:row.State,status:row.Status,shared:row.Mounts?.some(m=>m.Type==='bind'&&m.Destination==='/shared'&&m.Source===sharedPath)||false}));
+      const aliases=await getNames();
+      return rows.filter(row=>row.Labels?.[LABEL]==='true').map(row=>({id:row.Id,name:aliases[row.Id]||row.Labels[NAME]||row.Names[0],image:row.Image,state:row.State,status:row.Status,shared:row.Mounts?.some(m=>m.Type==='bind'&&m.Destination==='/shared'&&m.Source===sharedPath)||false}));
     },
     async create(body) {
       const {name,image,memory,cpus}=options(body);
@@ -51,11 +78,16 @@ export function createEnvironments(docker,{sharedPath}={}) {
       try { await c.start(); } catch(e) {await c.remove().catch(()=>{});throw e;}
       return {id:c.id,name,image,state:'running'};
     },
+    async rename(id,body){
+      const name=nameOf(body?.name);
+      return updateNames(async next=>{await owned(id);next[id]=name;return {id,name};});
+    },
     async action(id,action) {
       const {container,info}=await owned(id);
       if(action==='start') {if(!info.State.Running)await container.start();}
       else if(action==='stop') {if(info.State.Running)await container.stop({t:5});}
-      else if(action==='delete') {if(info.State.Running)throw fail(409,'Arrête cet environnement avant de le supprimer');await container.remove({v:true});}
+      else if(action==='delete') {if(info.State.Running)throw fail(409,'Arrête cet environnement avant de le supprimer');await container.remove({v:true});
+        await updateNames(next=>{delete next[id];}).catch(e=>console.error('Alias environnement : '+e.message));}
       else throw fail(400,'Action invalide');
       return {ok:true};
     },

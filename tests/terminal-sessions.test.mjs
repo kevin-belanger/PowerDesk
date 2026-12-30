@@ -11,6 +11,7 @@ test('gestion des sessions de terminal et des raccourcis clavier',async()=>{
     replaceChildren(...items){this.children=[];this.append(...items);}
     setAttribute(){}
     querySelector(){return null;}
+    querySelectorAll(){return [];}
     remove(){this.parent.children=this.parent.children.filter(child=>child!==this);}
   }
   class Socket {
@@ -36,6 +37,8 @@ test('gestion des sessions de terminal et des raccourcis clavier',async()=>{
   let copied='';
   const ctx=vm.createContext({
     $,document:{createElement:()=>new Element(),execCommand(){}},
+    prompt:()=> 'Ubuntu renommé',
+    fetch:async(path,options)=>({ok:true,json:async()=>path.endsWith('/rename')?{id:'env-a',name:'Ubuntu renommé'}:[]}),
     window:{addEventListener(){}},location:{host:'localhost',protocol:'http:'},active:'terminal',
     openApp(){},requestAnimationFrame:fn=>fn(),Terminal,WebSocket:Socket,
     ResizeObserver:class{observe(){}},FitAddon:{FitAddon:class{fit(){}}},
@@ -47,6 +50,11 @@ test('gestion des sessions de terminal et des raccourcis clavier',async()=>{
   assert.equal(run('sessions.size'),2);
   assert.equal(Socket.sockets[0].closed,false);
   assert.equal(run('currentSession().id'),'terminal-session-2');
+  await run("renameEnvironment({id:'env-a',name:'Ubuntu'})");
+  assert.equal(run('currentSession().item.name'),'Ubuntu renommé');
+  assert.equal(run("sessions.get('terminal-session-1').item.name"),'Ubuntu renommé');
+  assert.equal(Socket.sockets[0].closed,false);
+  assert.equal(Socket.sockets[1].closed,false);
   run("sessions.get('terminal-session-1').term.data('first');currentSession().term.data('second')");
   assert.equal(Socket.sockets[0].sent.filter(s=>s.type==='input')[0].data,'first');
   assert.equal(Socket.sockets[1].sent.filter(s=>s.type==='input')[0].data,'second');

@@ -39,6 +39,7 @@ async function loadEnvironments(){
       }else{
         controls.append(commandButton('Démarrer',()=>changeEnvironment(item,'start'),true),commandButton('Supprimer',()=>changeEnvironment(item,'delete')));
       }
+      controls.append(commandButton('Renommer',()=>renameEnvironment(item)));
       row.append(left,controls);envList.append(row);
     }
     envStatus.textContent=list.length+' environnement'+(list.length!==1?'s':'')+(failures.length?' · '+failures.join(' · '):'');
@@ -49,6 +50,23 @@ function lockEnvironments(value){
   $('envCreate').querySelectorAll('input,select,button').forEach(b=>b.disabled=value);
   envList.querySelectorAll('button').forEach(b=>b.disabled=value);
   $('envRefresh').disabled=value;
+}
+async function renameEnvironment(item){
+  if(envBusy)return;
+  const input=prompt('Nouveau nom de l’environnement',item.name);
+  if(input===null||input.trim()===item.name)return;
+  const name=input.trim();
+  if(!name||name.length>48){envStatus.textContent='Nom invalide (1 à 48 caractères).';return;}
+  lockEnvironments(true);envStatus.textContent='Renommage…';
+  try{
+    const base=item.kind==='host'||item.kind==='ssh'?'/api/remote-environments':'/api/environments';
+    const result=await envApi(base+'/'+item.id+'/rename',{name});
+    item.name=result.name;
+    if(item.kind==='host'){sshHostName=result.name;if(sshTarget==='host')$('sshRemoteName').value=result.name;}
+    for(const session of sessions.values())if(session.item.id===item.id)session.item.name=result.name;
+    if(sessions.size)renderTerminals();
+    lockEnvironments(false);await loadEnvironments();
+  }catch(e){envStatus.textContent=e.message;}finally{lockEnvironments(false);}
 }
 async function changeEnvironment(item,action){
   if(envBusy)return;

@@ -28,7 +28,7 @@ const Docker = require('dockerode');
 const { WebSocketServer, WebSocket } = require('ws');
 const shared = await createSharedFiles(dataDir,process.env.POWERPILOT_HOST_DIR);
 const docker = new Docker(process.env.POWERPILOT_TEST_DOCKER_PORT ? {host:'127.0.0.1',port:Number(process.env.POWERPILOT_TEST_DOCKER_PORT),protocol:'http'} : {socketPath:'/var/run/docker.sock'});
-const environments=createEnvironments(docker,{sharedPath:shared.hostPath});
+const environments=createEnvironments(docker,{sharedPath:shared.hostPath,dataDir});
 const ssh = await createSshManager(dataDir,require('ssh2'),{hostAddress:process.env.POWERPILOT_HOST_SSH_HOST||'host.docker.internal'});
 const sharedMounts=await createSharedMounts(dataDir,ssh,{port:Number(process.env.POWERPILOT_SHARE_PORT||2222),scriptsDir:here});
 const ai=await createAiAccounts(dataDir);
@@ -269,16 +269,18 @@ const server = http.createServer(async (req, res) => {
         return json(res,201,await environments.create(await readJson(req)));
       }
     }
-    const actionPath=/^\/api\/environments\/([a-f0-9]{64})\/(start|stop|delete)$/.exec(path);
+    const actionPath=/^\/api\/environments\/([a-f0-9]{64})\/(start|stop|delete|rename)$/.exec(path);
     if(req.method==='POST'&&actionPath){
       if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
+      if(actionPath[2]==='rename')return json(res,200,await environments.rename(actionPath[1],await readJson(req)));
       return json(res,200,await environments.action(actionPath[1],actionPath[2]));
     }
     if(path==='/api/ssh-keys'&&req.method==='GET')return json(res,200,ssh.listKeys());
     if(path==='/api/remote-environments'&&req.method==='GET')return json(res,200,ssh.listRemotes());
     const keyAction=/^\/api\/ssh-keys\/(key-[a-f0-9]{32})\/(delete|export|rename)$/.exec(path);
     const remoteAction=/^\/api\/remote-environments\/(ssh-[a-f0-9]{32})\/delete$/.exec(path);
-    if(req.method==='POST'&&(path==='/api/ssh-keys'||keyAction||path==='/api/remote-environments'||path==='/api/remote-environments/probe'||remoteAction)){
+    const remoteRename=/^\/api\/remote-environments\/(ssh-[a-f0-9]{32}|host)\/rename$/.exec(path);
+    if(req.method==='POST'&&(path==='/api/ssh-keys'||keyAction||path==='/api/remote-environments'||path==='/api/remote-environments/probe'||remoteAction||remoteRename)){
       if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
       const body=await readJson(req);
       if(path==='/api/ssh-keys')return json(res,201,await ssh.createKey(body));
@@ -293,6 +295,7 @@ const server = http.createServer(async (req, res) => {
       }
       if(path==='/api/remote-environments/probe')return json(res,200,await ssh.probe(body));
       if(path==='/api/remote-environments')return json(res,201,await ssh.createRemote(body));
+      if(remoteRename)return json(res,200,await ssh.renameRemote(remoteRename[1],body));
       if(remoteAction){
         if(sharedMounts.has(remoteAction[1]))return json(res,409,{error:'Désactive d’abord le montage dans Environnements → Dossier partagé.'});
         const result=await ssh.deleteRemote(remoteAction[1]);

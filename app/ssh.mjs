@@ -158,7 +158,7 @@ export async function createSshManager(dataDir,{Client,utils},{hostAddress='host
     listRemotes(){
       const host=vault.remotes.find(r=>r.target==='host');
       return [
-        host?describe(host):{id:'host',name:'Machine hôte',kind:'host',state:'unconfigured',host:hostAddress,port:22},
+        host?describe(host):{id:'host',name:vault.hostName||'Machine hôte',kind:'host',state:'unconfigured',host:hostAddress,port:22},
         ...vault.remotes.filter(r=>r.target!=='host').map(describe)
       ];
     },
@@ -178,7 +178,7 @@ export async function createSshManager(dataDir,{Client,utils},{hostAddress='host
       }));
     },
     async createRemote(body){
-      const target=targetOf(body),name=target==='host'?'Machine hôte':nameOf(body?.name),address=addressOf(body),username=usernameOf(body?.username);
+      const target=targetOf(body),name=target==='host'?(vault.hostName||'Machine hôte'):nameOf(body?.name),address=addressOf(body),username=usernameOf(body?.username);
       if(target==='host'&&vault.remotes.some(r=>r.target==='host'))throw fail(409,'La machine hôte est déjà configurée. Réinitialise sa connexion pour la modifier.');
       if(!validFingerprint(body.fingerprint)||body.confirmFingerprint!==true)throw fail(400,'Confirme l’empreinte vérifiée du serveur SSH');
       if(!['key','password'].includes(body.auth))throw fail(400,'Méthode d’authentification invalide');
@@ -193,7 +193,18 @@ export async function createSshManager(dataDir,{Client,utils},{hostAddress='host
         if(target==='host'&&next.remotes.some(r=>r.target==='host'))throw fail(409,'La machine hôte est déjà configurée');
         if(next.remotes.length>=100)throw fail(409,'Maximum de 100 connexions SSH');
         if(record.keyId&&!next.keys.some(k=>k.id===record.keyId))throw fail(409,'La clé SSH a été supprimée');
+        if(target==='host')record.name=next.hostName||'Machine hôte';
         next.remotes.push(record);return describe(record);
+      });
+    },
+    async renameRemote(id,body){
+      const name=nameOf(body?.name);
+      return mutate(next=>{
+        const remote=next.remotes.find(r=>id==='host'?r.target==='host':r.id===id);
+        if(!remote&&id!=='host')throw fail(404,'Connexion SSH introuvable');
+        if(!remote||remote.target==='host')next.hostName=name;
+        if(remote){remote.name=name;return describe(remote);}
+        return {id:'host',name,kind:'host',state:'unconfigured',host:hostAddress,port:22};
       });
     },
     async deleteRemote(id){

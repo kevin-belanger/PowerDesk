@@ -97,6 +97,10 @@ test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:1
       });
     });
     assert.equal(execCount,2);assert.equal(ws.readyState,WebSocket.OPEN);
+    const renamed=await api('/api/environments/'+id+'/rename',{name:'Agent renommé'});
+    assert.deepEqual(renamed,{id,name:'Agent renommé'});
+    assert.equal((await api('/api/environments'))[0].name,'Agent renommé');
+    assert.equal(running,true);assert.equal(ws.readyState,WebSocket.OPEN);assert.equal(ws2.readyState,WebSocket.OPEN);
     const echo=(socket,input)=>new Promise((resolve,reject)=>{
       const listener=(data,binary)=>{if(binary&&data.toString().includes(input)){socket.off('message',listener);resolve();}};
       socket.on('message',listener);socket.once('error',reject);

@@ -84,6 +84,10 @@ test('coffre central SSH, génération/import/export, empreinte et shells réels
     const remotePassword=await manager.createRemote({...base,name:'Password',auth:'password',password:testPassword});
     assert.equal(remote.secret,undefined);assert.equal(remotePassword.secret,undefined);assert.equal(manager.listRemotes().length,3);
     await assert.rejects(manager.deleteKey(key.id),/utilisée/);
+    const renamed=await manager.renameRemote(remote.id,{name:'Serveur de développement'});
+    assert.equal(renamed.id,remote.id);assert.equal(renamed.name,'Serveur de développement');
+    assert.equal(renamed.keyId,remote.keyId);assert.equal(renamed.fingerprint,remote.fingerprint);
+    await assert.rejects(manager.renameRemote(remote.id,{name:' '}),{status:400});
     const onDisk=await readFile(join(dir,'ssh-vault.json'),'utf8');
     assert.doesNotMatch(onDisk,/PRIVATE KEY|test-password-not-a-real-credential|phrase-test/);
     assert.equal((await stat(join(dir,'ssh-master.key'))).mode&0o777,0o600);
@@ -91,6 +95,7 @@ test('coffre central SSH, génération/import/export, empreinte et shells réels
     manager=await createSshManager(dir,ssh2);
     assert.equal(manager.listKeys().length,2);assert.equal(manager.listRemotes().length,3);
     assert.equal(manager.exportKey(key.id).privateKey,exported);
+    assert.equal(manager.listRemotes().find(r=>r.id===remote.id).name,'Serveur de développement');
     assert.equal(await manager.command(remote.id,'test','script distant'), 'script distant');
     await assert.rejects(manager.command(remote.id,'failure','script'),/échec simulé/);
     const channel=await manager.stdio(remote.id,'stdio-test');
@@ -137,12 +142,13 @@ test('API authentifiée, export privé protégé et machine hôte par SSH WebSoc
     assert.match((await ok('/api/ssh-keys/'+key.id+'/export',{password:adminPassword})).privateKey,/BEGIN OPENSSH PRIVATE KEY/);
     const initial=await ok('/api/remote-environments');
     assert.deepEqual(initial,[{id:'host',name:'Machine hôte',kind:'host',state:'unconfigured',host:'127.0.0.1',port:22}]);
+    assert.equal((await ok('/api/remote-environments/host/rename',{name:'VPS principal'})).name,'VPS principal');
     // Une requête host ne peut pas substituer un hôte arbitraire fourni par le navigateur.
     const address={target:'host',host:'not-the-host.invalid',port:host.port};
     const fp=await ok('/api/remote-environments/probe',address);
     const profile={...address,name:'Nom ignoré',username:'testuser',auth:'key',keyId:key.id,fingerprint:fp.fingerprint,confirmFingerprint:true};
     const remote=await ok('/api/remote-environments',profile);
-    assert.equal(remote.name,'Machine hôte');assert.equal(remote.kind,'host');assert.equal(remote.host,'127.0.0.1');
+    assert.equal(remote.name,'VPS principal');assert.equal(remote.kind,'host');assert.equal(remote.host,'127.0.0.1');
     assert.equal((await ok('/api/remote-environments'))[0].id,remote.id);
     const duplicate=await api('/api/remote-environments',profile);assert.equal(duplicate.status,409);
     // La machine hôte persiste comme les autres profils, sans exposer ses identifiants.
@@ -157,10 +163,15 @@ test('API authentifiée, export privé protégé et machine hôte par SSH WebSoc
         else{const msg=JSON.parse(data);if(msg.type==='error')reject(Error(msg.message));if(msg.type==='ready'){assert.equal(msg.username,'testuser');ws.send(JSON.stringify({type:'input',data:'ping-ssh'}));}}
       });
     });
+    const renamed=await ok('/api/remote-environments/'+remote.id+'/rename',{name:'Serveur principal'});
+    assert.equal(renamed.id,remote.id);assert.equal(renamed.name,'Serveur principal');
+    assert.equal(ws.readyState,WebSocket.OPEN);
+    const echoed=new Promise(resolve=>ws.on('message',(data,binary)=>{if(binary&&data.toString().includes('apres-renommage'))resolve();}));
+    ws.send(JSON.stringify({type:'input',data:'apres-renommage'}));await echoed;
     const closed=once(ws,'close');
     await ok('/api/remote-environments/'+remote.id+'/delete',{});await closed;
     await ok('/api/ssh-keys/'+key.id+'/delete',{});
-    assert.deepEqual(await ok('/api/remote-environments'),initial);
+    assert.deepEqual(await ok('/api/remote-environments'),[{...initial[0],name:'Serveur principal'}]);
   }finally{
     ws?.terminate();
     if(child.exitCode===null){const ended=once(child,'exit');child.kill();await ended;}
