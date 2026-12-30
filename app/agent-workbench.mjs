@@ -10,7 +10,7 @@ export const projectOf=(s,id)=>{const p=s.projects.find(p=>p.id===id);if(!p)thro
 export const taskOf=(s,id)=>{const t=s.tasks.find(t=>t.id===id);if(!t)throw fail(404,'Tâche introuvable.');return t;};
 export function newProject(body){
   const at=Date.now();
-  return {id:randomUUID(),name:label(body.name),description:bounded(body.description??'',8000,'Description'),instructions:bounded(body.instructions??'',20000,'Instructions'),archived:false,createdAt:at,updatedAt:at};
+  return {id:randomUUID(),name:label(body.name),description:bounded(body.description??'',8000,'Description'),instructions:bounded(body.instructions??'',20000,'Instructions'),environmentIds:[],connectorGrants:[],archived:false,createdAt:at,updatedAt:at};
 }
 // Earlier versions used a free-text project label. Keep the name and assign a durable ID.
 export function migrateWorkbench(s){
@@ -74,7 +74,7 @@ export function taskRecord(s,body,old=null){
 export const taskBlocked=(s,t)=>t.dependencies.some(id=>s.tasks.find(x=>x.id===id)?.status!=='done');
 export function projectView(s,p){
   const conversations=s.conversations.filter(c=>c.projectId===p.id);
-  return {...p,conversationCount:conversations.filter(c=>!isAgent(c)).length,agentCount:conversations.filter(isAgent).length,taskCount:s.tasks.filter(t=>t.projectId===p.id).length,folder:'/conversations/'+p.id};
+  return {...p,environmentIds:p.environmentIds||[],connectorGrants:p.connectorGrants||[],conversationCount:conversations.filter(c=>!isAgent(c)).length,agentCount:conversations.filter(isAgent).length,taskCount:s.tasks.filter(t=>t.projectId===p.id).length,folder:'/conversations/'+p.id};
 }
 export function taskView(s,t){
   return {...t,projectName:s.projects.find(p=>p.id===t.projectId)?.name||'',blocked:taskBlocked(s,t),runs:s.conversations.filter(c=>c.taskId===t.id).map(c=>({id:c.id,accountId:c.accountId,status:c.status,updatedAt:c.updatedAt,createdAt:c.createdAt}))};

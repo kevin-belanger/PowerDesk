@@ -114,13 +114,13 @@ async function loadAgentChoices(){
     const envs=[...remote,...local].filter(i=>i.state!=='unconfigured');
     for(const item of envs){
       const label=el('label'),check=el('input');check.type='checkbox';check.value=item.id;check.checked=checks.has(item.id);
-      label.append(check,document.createTextNode(item.name));allowed.append(label);
+      const detail=el('span','resource-choice-text',item.name);if(typeof resourceSummary==='function')detail.append(el('small','small-copy',[resourceSummary(item),item.description].filter(Boolean).join(' · ')));label.append(check,detail);allowed.append(label);
     }
     if(!envs.length)allowed.append(el('p','small-copy','Aucun environnement configuré. Les accès MCP sont facultatifs.'));
     if(typeof renderConnectorGrants==='function'){const read=await renderConnectorGrants($('agentConnectorAllowed'),readAgentConnectorGrants()||[]);if(request!==agentChoicesGeneration)return;readAgentConnectorGrants=read;}
     if(agentPreset===preset)agentPreset=null;
     $('agentCreate').querySelector('button[type=submit]').disabled=!available.length;
-    $('agentSetupStatus').textContent=!available.length?'Crée et connecte d’abord un compte dédié dans Comptes IA.':'Les accès MCP sont facultatifs.';
+    $('agentSetupStatus').textContent=!available.length?'Crée et connecte d’abord un compte dédié dans Comptes IA.':'Les accès MCP supplémentaires sont facultatifs ; les ressources du projet sont héritées.';
   }catch(e){if(request===agentChoicesGeneration)$('agentSetupStatus').textContent=e.message;}
 }
 $('agentOpenAccounts').addEventListener('click',()=>openApp('aiAccounts'));

@@ -24,6 +24,7 @@ async function loadConnectors(){
       const row=el('article','connector-card'),info=el('div','connector-info'),actions=el('div','ai-actions');
       const title=el('strong','',c.name),kind=el('small','',connectorKinds[c.kind]+(c.readOnly?' · Lecture seule':'')+(c.kind==='google'?' · '+(c.connected?'Connecté':'À connecter'):' · Configuré'));
       info.append(title,kind);
+      if(typeof resourceLinks==='function'){info.append(resourceLinks(c,{links:true}));actions.append(connectorAction('Utilité',async()=>{if(await editResourceDescription(c))await loadConnectors();}));}
       if(c.kind==='google'){
         info.append(el('p','small-copy',c.config.services.map(s=>googleLabels[s]).join(' · ')));
         if(c.config.services.includes('drive'))info.append(el('p','small-copy','Drive : '+driveAccessLabels[c.readOnly?'read':c.config.driveAccess||'limited']));

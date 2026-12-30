@@ -9,6 +9,9 @@ import {bounded,configOf,conversationConfig,summarizeActivity,nativeActivity,usa
 
 import {contextDocuments,promptWithContext,historyPage} from './agent-context.mjs';
 import {migrateWorkbench,newProject,linkProject,projectOf,editProject,projectView,taskRecord,taskOf,taskView,taskBlocked,isAgent,activeAgent,updateRunTask} from './agent-workbench.mjs';
+import {effectiveResources,resourceAssociations,resourceInstruction,unique} from './agent-resources.mjs';
+import {inspectLocalResources,inspectRemoteResources,checkCreationCapacity} from './host-resources.mjs';
+import {options as environmentOptions,images} from './environments.mjs';
 import {createApprovalQueue} from './connector-approvals.mjs';
 
 const fail=(status,message)=>Object.assign(new Error(message),{status});
@@ -23,6 +26,19 @@ const tools=[
   {name:'read_conversation_history',description:'Lit les messages conservés de cette conversation PowerPilot, y compris ceux des anciens moteurs. Pagination par offset (0 par défaut), limite de 1 à 15. Pour lire intégralement un message abrégé, indique messageIndex et charOffset.',inputSchema:{type:'object',properties:{offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:15},messageIndex:{type:'integer',minimum:0},charOffset:{type:'integer',minimum:0}},additionalProperties:false}},
   {name:'list_environments',description:'Liste les environnements PowerPilot autorisés pour cette conversation.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
   {name:'execute_command',description:'Exécute une commande shell dans un environnement PowerPilot autorisé. Utilise son identifiant exact, obtenu avec list_environments.',inputSchema:{type:'object',properties:{environmentId:{type:'string'},command:{type:'string'}},required:['environmentId','command'],additionalProperties:false}}
+];
+const scopeSchema={type:'string',enum:['conversation','project']};
+const purposeSchema={type:'string',minLength:1,maxLength:1000};
+const resourceTools=[
+  {name:'get_work_context',description:'Identité de la conversation, projet et instructions, dossier, accès effectifs et tâches du contexte.',inputSchema:{type:'object',properties:{}}},
+  {name:'list_available_environments',description:'Découvre les environnements, même non autorisés, leurs usages, ressources, projets et conversations. Le catalogue ne donne aucun accès. '+resourceInstruction,inputSchema:{type:'object',properties:{}}},
+  {name:'get_host_resources',description:'Capacités actuelles du serveur Docker local (hostId local, par défaut) ou d’une connexion SSH autorisée. Les limites des conteneurs ne sont pas des réservations.',inputSchema:{type:'object',properties:{hostId:{type:'string'}}}},
+  {name:'request_environment_access',description:'Demande une autorisation explicite pour un environnement existant adapté au travail. '+resourceInstruction,inputSchema:{type:'object',properties:{environmentId:{type:'string'},purpose:purposeSchema,scope:scopeSchema},required:['environmentId','purpose']}},
+  {name:'request_environment_creation',description:'Demande un conteneur local après lecture de get_host_resources. La création et les accès nécessitent une approbation utilisateur. '+resourceInstruction,inputSchema:{type:'object',properties:{name:{type:'string'},image:{enum:images},memory:{enum:[256,512,1024,2048,4096,8192,16384],description:'Limite RAM en Mio'},cpus:{enum:[0.5,1,2,4,8]},purpose:purposeSchema,scope:scopeSchema,hostId:{type:'string',enum:['local']}},required:['name','image','memory','cpus','purpose']}}
+];
+const connectorResourceTools=[
+  {name:'list_available_connectors',description:'Découvre les connecteurs et leurs associations sans révéler les secrets ni accorder un accès.',inputSchema:{type:'object',properties:{}}},
+  {name:'request_connector_access',description:'Demande un accès à un connecteur existant avec approbation utilisateur. Préfère la lecture seule.',inputSchema:{type:'object',properties:{connectorId:{type:'string'},mode:{enum:['read','write']},purpose:purposeSchema,scope:scopeSchema},required:['connectorId','mode','purpose']}}
 ];
 const workTools=[
   {name:'list_work_tasks',description:'Liste les tâches du projet ou celles déléguées depuis cette conversation indépendante, avec leurs exécutions.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
@@ -41,6 +57,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
   let state=await readFile(file,'utf8').then(JSON.parse).catch(e=>{if(e.code==='ENOENT')return {accounts:[],conversations:[]};throw e;});
   let queue=Promise.resolve();
   const needsMigration=migrateWorkbench(state);
+  state.resourceDescriptions??={};
   function mutate(fn){
     const job=queue.then(async()=>{
       const next=structuredClone(state),result=fn(next),tmp=file+'.tmp';
@@ -68,21 +85,56 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
     const local=await environments.list().catch(()=>[]);
     return [...local,...ssh.listRemotes()].filter(e=>ids.includes(e.id)&&e.state!=='unconfigured');
   }
+  const effective=c=>effectiveResources(state,c);
+  const catalogAssociations=(kind,id)=>resourceAssociations(state,kind,id,id=>jobs.has(id),(cid,rid)=>[...(jobs.get(cid)?.resourceActivity.values()||[])].includes(rid));
+  const resourceMetadata=(kind,id)=>({description:state.resourceDescriptions?.[id]||'',...catalogAssociations(kind,id)});
+  async function environmentCatalog({ui=false}={}){
+    let local=[],warning='';
+    try{local=await environments.list();}catch(e){warning='Docker : '+e.message;}
+    const remote=ssh.listRemotes(),rows=[...remote.filter(e=>e.kind==='host'),...local,...remote.filter(e=>e.kind!=='host')];
+    return {environments:rows.map(e=>({
+      id:e.id,name:e.name,kind:e.kind||'docker',state:e.state,image:e.image,memory:e.memory??null,cpus:e.cpus??null,shared:!!e.shared,
+      hostId:e.kind==='ssh'?e.id:'local',...resourceMetadata('environment',e.id),
+      ...(ui?{host:e.host,port:e.port,username:e.username}: {})
+    })),warning};
+  }
+  function connectorCatalog(){
+    return (connectors?.list?.()||[]).map(c=>({id:c.id,name:c.name,kind:c.kind,readOnly:c.readOnly,connected:c.connected,services:c.kind==='google'?c.config?.services:undefined,
+      ...resourceMetadata('connector',c.id)}));
+  }
+  async function hostResources(hostId='local',caller=null){
+    if(hostId==='local')return inspectLocalResources(docker,environments,dataDir);
+    if(caller&&!effective(caller).environmentIds.includes(hostId))throw fail(403,'Cette connexion SSH n’est pas autorisée.');
+    const remote=ssh.listRemotes().find(e=>e.id===hostId&&e.state!=='unconfigured');
+    if(!remote)throw fail(404,'Serveur introuvable.');
+    return inspectRemoteResources(ssh,remote);
+  }
   const engineOf=c=>state.accounts.find(a=>a.id===c.accountId);
   const attribution=a=>({accountId:a.id,provider:a.provider,name:a.name});
   const projectContext=c=>c.projectId?state.projects.find(p=>p.id===c.projectId):null;
   const withProject=c=>({...c,projectContext:projectContext(c)});
   const view=c=>{const {seed,queuedPrompt,...publicConversation}=c;return {...publicConversation,...configOf(c),provider:engineOf(c)?.provider||null,accountName:engineOf(c)?.name||'Aucun moteur',
-    status:jobs.has(c.id)?'running':switching.has(c.id)?'switching':c.status,connectorGrants:c.connectorGrants||[],approvals:jobs.get(c.id)?.approvals.list()||[],partial:jobs.get(c.id)?.partial||'',
+    status:jobs.has(c.id)?'running':switching.has(c.id)?'switching':c.status,environmentIds:c.environmentIds||[],connectorGrants:c.connectorGrants||[],excludedEnvironmentIds:c.excludedEnvironmentIds||[],excludedConnectorIds:c.excludedConnectorIds||[],effectiveResources:effective(c),projectResources:c.inheritProjectResources===false?null:projectContext(c)?{environmentIds:projectContext(c).environmentIds||[],connectorGrants:projectContext(c).connectorGrants||[]}:null,approvals:jobs.get(c.id)?.approvals.list()||[],partial:jobs.get(c.id)?.partial||'',
     activity:[...(c.activity||[]),...(jobs.get(c.id)?.activity||[])].slice(-150),usage:jobs.get(c.id)?.usage||c.usage||null,
     workspace:'/home/node/conversations/'+c.id};};
   const summary=c=>({id:c.id,name:c.name,accountId:c.accountId,status:jobs.has(c.id)?'running':switching.has(c.id)?'switching':c.status,updatedAt:c.updatedAt,project:c.project||'',projectId:c.projectId||null,kind:c.kind||'conversation',pinned:!!c.pinned,archived:!!c.archived,provider:engineOf(c)?.provider||null,accountName:engineOf(c)?.name||c.engineHistory?.at(-1)?.name||'Aucun moteur',messageCount:c.messages.length,assistantMessageCount:c.messages.filter(m=>m.role==='assistant').length,approvalCount:jobs.get(c.id)?.approvals.list().length||0});
   const usableConversation=id=>{const c=conversation(id);if(c.accountId)availableAccount(c.accountId);if(switching.has(id))throw fail(409,'Changement de moteur en cours.');if(removingConversations.has(id))throw fail(409,'Suppression de la conversation en cours.');return c;};
   async function validateEnvironments(value){
-    const ids=Array.isArray(value)?[...new Set(value)]:[];
+    if(value!==undefined&&!Array.isArray(value))throw fail(400,'Environnements invalides');
+    const ids=unique(value);
     if(ids.length>100||ids.some(id=>typeof id!=='string'||!/^(?:[a-f0-9]{64}|ssh-[a-f0-9]{32})$/.test(id)))throw fail(400,'Environnements invalides');
-    if((await allowedEnvironments(ids)).length!==ids.length)throw fail(400,'Un environnement sélectionné n’existe plus.');
+    if(ids.length&&(await allowedEnvironments(ids)).length!==ids.length)throw fail(400,'Un environnement sélectionné n’existe plus.');
     return ids;
+  }
+  function exclusions(value){
+    if(!Array.isArray(value)||value.length>100||value.some(id=>typeof id!=='string'||id.length>100))throw fail(400,'Exclusions invalides.');
+    return unique(value);
+  }
+  async function projectResourceChanges(body){
+    const changes={};
+    if('environmentIds'in body)changes.environmentIds=await validateEnvironments(body.environmentIds);
+    if('connectorGrants'in body)changes.connectorGrants=connectors?connectors.validate(body.connectorGrants):[];
+    return changes;
   }
   function retireEngine(row,a,reason){
     if(!a)return;
@@ -107,7 +159,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
   async function run(c,prompt,job,owner){
     const a=account(c.accountId),token=randomBytes(32).toString('hex');
     let release=()=>{};
-    tokens.set(token,{allowed:c.environmentIds,grants:c.connectorGrants||[],job,token,conversationId:c.id,owner,delegated:0});job.token=token;
+    tokens.set(token,{job,token,conversationId:c.id,owner,delegated:0});job.token=token;
     summarizeActivity(job,{label:'Préparation du moteur',state:'running',key:'prepare'},token);
     let nativeId=c.sessionId,answer='',stderr='',failure='',exitCode,contextReady=false;
     try{
@@ -213,7 +265,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
     if(fileOps.get(id))throw fail(409,'Attends la fin des opérations de fichiers.');
     if(typeof prompt!=='string'||!prompt.trim()||prompt.length>30000)throw fail(400,'Message invalide (maximum 30 000 caractères).');
     if(jobs.has(id)||jobs.size>=maxConcurrent)throw fail(409,'Limite de '+maxConcurrent+' tâches simultanées atteinte ou conversation déjà active.');
-    const job={accountId:c.accountId,partial:'',cancelled:false,activity:[],usage:null,controller:new AbortController(),approvals:createApprovalQueue(),privateActivity:new Set()};
+    const job={accountId:c.accountId,partial:'',cancelled:false,activity:[],usage:null,controller:new AbortController(),approvals:createApprovalQueue(),privateActivity:new Set(),resourceActivity:new Map()};
     jobs.set(id,job);
     try{await mutate(s=>{const row=s.conversations.find(x=>x.id===id);
       if(autonomous&&row.status!=='queued')throw fail(409,'Agent annulé.');
@@ -226,10 +278,25 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
   const agentPrompt=(t,note='')=>('Exécute cette tâche de manière autonome. Vérifie le résultat, enregistre les livrables dans le dossier du projet s’il existe, sinon dans ton dossier de travail. Termine par un compte rendu factuel, les tests ou vérifications et les limites. Si tu délègues, consulte l’état des agents et ne déclare pas leurs tâches terminées sans résultat.\n\nObjectif : '+t.title+'\n'+t.description+'\nLivrables : '+t.deliverables+(note?'\n\nConsigne de reprise : '+note:'')).slice(0,30000);
   function scopedTasks(c){return state.tasks.filter(t=>c.projectId?t.projectId===c.projectId:!t.projectId&&(t.sourceConversationId===c.id||t.id===c.taskId));}
   const api={
+    resourceMetadata,
+    async resources(){return {...await environmentCatalog({ui:true}),connectors:connectorCatalog()};},
+    hostResources,
+    async describeResource(id,body){
+      const all=await environmentCatalog();
+      if(!all.environments.some(e=>e.id===id)&&!connectorCatalog().some(c=>c.id===id))throw fail(404,'Ressource introuvable.');
+      const description=bounded(body.description??'',1000,'Description').trim();
+      return mutate(s=>{s.resourceDescriptions??={};if(description)s.resourceDescriptions[id]=description;else delete s.resourceDescriptions[id];return {id,description};});
+    },
+    async forgetResource(kind,id){
+      return mutate(s=>{delete s.resourceDescriptions?.[id];for(const row of [...s.projects,...s.conversations]){
+        if(kind==='environment'){row.environmentIds=(row.environmentIds||[]).filter(x=>x!==id);if(row.excludedEnvironmentIds)row.excludedEnvironmentIds=row.excludedEnvironmentIds.filter(x=>x!==id);}
+        else {row.connectorGrants=(row.connectorGrants||[]).filter(g=>g.id!==id);if(row.excludedConnectorIds)row.excludedConnectorIds=row.excludedConnectorIds.filter(x=>x!==id);}
+      }});
+    },
     listProjects(){return state.projects.map(p=>projectView(state,p));},
     getProject(id){return projectView(state,projectOf(state,id));},
-    async createProject(body){const p=newProject(body);return mutate(s=>{s.projects.push(p);return projectView(s,p);});},
-    async editProject(id,body){return mutate(s=>projectView(s,editProject(s,id,body)));},
+    async createProject(body){const p=Object.assign(newProject(body),await projectResourceChanges(body));return mutate(s=>{s.projects.push(p);return projectView(s,p);});},
+    async editProject(id,body){const changes=await projectResourceChanges(body);return mutate(s=>projectView(s,Object.assign(editProject(s,id,body),changes)));},
     async projectFiles(id,action,path='',input){
       projectOf(state,id);
       if(!['list','read','put','mkdir','rename','remove-entry'].includes(action))throw fail(400,'Action fichier invalide.');
@@ -264,9 +331,9 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
       if(source&&!(scopedTasks(source).some(x=>x.id===t.id)))throw fail(403,'Cette tâche n’est pas accessible.');
       const depth=source?(source.depth||0)+1:0;
       if(depth>3)throw fail(409,'Profondeur de délégation maximale atteinte.');
-      const ids=source?source.environmentIds:await validateEnvironments(body.environmentIds);
-      const grants=source?(source.connectorGrants||[]):connectors?connectors.validate(body.connectorGrants):[];
-      const c={id:randomUUID(),kind:'agent',taskId:t.id,projectId:t.projectId,project:t.projectName||state.projects.find(p=>p.id===t.projectId)?.name||'',parentConversationId:source?.id||null,depth,accountId,name:t.title.slice(0,80),instructions:source?.instructions||bounded(body.instructions??'',20000,'Instructions'),environmentIds:ids,connectorGrants:grants,sessionId:null,messages:[],status:'queued',error:'',createdAt:Date.now(),updatedAt:Date.now(),...conversationConfig({project:t.projectName||state.projects.find(p=>p.id===t.projectId)?.name||'',model:body.model||'',effort:body.effort||''}),activity:[],queuedPrompt:agentPrompt(t)};
+      const ids=source?effective(source).environmentIds:await validateEnvironments(body.environmentIds);
+      const grants=source?effective(source).connectorGrants:connectors?connectors.validate(body.connectorGrants):[];
+      const c={id:randomUUID(),kind:'agent',taskId:t.id,projectId:t.projectId,project:t.projectName||state.projects.find(p=>p.id===t.projectId)?.name||'',parentConversationId:source?.id||null,depth,accountId,name:t.title.slice(0,80),instructions:source?.instructions||bounded(body.instructions??'',20000,'Instructions'),environmentIds:ids,connectorGrants:grants,inheritProjectResources:!source,sessionId:null,messages:[],status:'queued',error:'',createdAt:Date.now(),updatedAt:Date.now(),...conversationConfig({project:t.projectName||state.projects.find(p=>p.id===t.projectId)?.name||'',model:body.model||'',effort:body.effort||''}),activity:[],queuedPrompt:agentPrompt(t)};
       await mutate(s=>{
         availableAccount(accountId);const current=taskOf(s,t.id);
         if(current.status==='done'||current.status==='cancelled')throw fail(409,'Rouvre cette tâche avant de lancer un agent.');
@@ -333,7 +400,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
       await mutate(s=>{
         availableAccount(c.accountId);
         Object.assign(c,linkProject(s,body));s.conversations.push(c);
-      });return c;
+      });return view(c);
     },
     async editConversation(id,body){
       const c=usableConversation(id);
@@ -341,16 +408,17 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
       const projectChange=Object.hasOwn(body,'projectId')||Object.hasOwn(body,'project');
       if(isAgent(c)&&('archived'in body||'pinned'in body))throw fail(409,'Les exécutions sont conservées dans l’historique des tâches.');
       if(projectChange&&(jobs.has(id)||isAgent(c)))throw fail(409,'Le projet ne peut pas être modifié pendant cette exécution.');
-      for(const key of ['name','pinned','archived','draft','memory','model','effort','instructions','environmentIds','connectorGrants']){
+      for(const key of ['name','pinned','archived','draft','memory','model','effort','instructions','environmentIds','connectorGrants','excludedEnvironmentIds','excludedConnectorIds']){
         if(!Object.hasOwn(body,key))continue;
-        if(['memory','model','effort','instructions','environmentIds','connectorGrants'].includes(key)&&(jobs.has(id)||c.status==='queued'))throw fail(409,'Attends la fin de la tâche pour modifier la configuration.');
+        if(['memory','model','effort','instructions'].includes(key)&&(jobs.has(id)||c.status==='queued'))throw fail(409,'Attends la fin de la tâche pour modifier la configuration.');
         if(key==='name'){changes.name=name(body.name);changes.autoTitle=false;}
         else if(key==='instructions')changes.instructions=bounded(body.instructions,20000,'Instructions');
         else if(key==='environmentIds')changes.environmentIds=await validateEnvironments(body.environmentIds);
         else if(key==='connectorGrants')changes.connectorGrants=connectors?connectors.validate(body.connectorGrants):[];
+        else if(['excludedEnvironmentIds','excludedConnectorIds'].includes(key))changes[key]=exclusions(body[key]);
         else changes[key]=conversationConfig({...configOf(c),[key]:body[key]})[key];
       }
-      return mutate(s=>{const row=s.conversations.find(c=>c.id===id);usableConversation(id);if(projectChange){if(jobs.has(id))throw fail(409,'Conversation active.');Object.assign(changes,linkProject(s,body,row.projectId));}if(jobs.has(id)&&['memory','model','effort','instructions','environmentIds','connectorGrants'].some(k=>Object.hasOwn(changes,k)))throw fail(409,'Conversation active.');Object.assign(row,changes);return view(row);});
+      return mutate(s=>{const row=s.conversations.find(c=>c.id===id);usableConversation(id);if(projectChange){if(jobs.has(id))throw fail(409,'Conversation active.');const link=linkProject(s,body,row.projectId);if(link.projectId!==row.projectId)Object.assign(changes,{excludedEnvironmentIds:[],excludedConnectorIds:[]});Object.assign(changes,link);}if(jobs.has(id)&&['memory','model','effort','instructions'].some(k=>Object.hasOwn(changes,k)))throw fail(409,'Conversation active.');Object.assign(row,changes);return view(row);});
     },
     async switchEngine(id,body){
       const c=usableConversation(id),target=availableAccount(body.accountId);
@@ -408,14 +476,81 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
       const {id,method,params}=message||{};
       const result=value=>({jsonrpc:'2.0',id,result:value});
       const error=(code,message)=>({jsonrpc:'2.0',id,error:{code,message}});
-      if(method==='initialize')return result({protocolVersion:params?.protocolVersion||'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'powerpilot',version}});
+      if(method==='initialize')return result({protocolVersion:params?.protocolVersion||'2024-11-05',capabilities:{tools:{}},instructions:resourceInstruction,serverInfo:{name:'powerpilot',version}});
       if(id===undefined)return null;
       if(method==='ping')return result({});
-      if(method==='tools/list')return result({tools:[...tools,...(connectors?connectorTools:[]),...workTools.filter(t=>!t.name.includes('project_file')||conversation(permission.conversationId).projectId)]});
+      if(method==='tools/list')return result({tools:[...tools,...resourceTools,...(connectors?[...connectorTools,...connectorResourceTools]:[]),...workTools.filter(t=>!t.name.includes('project_file')||conversation(permission.conversationId).projectId)]});
       if(method!=='tools/call')return error(-32601,'Méthode inconnue');
       const content=(text,isError=false)=>result({content:[{type:'text',text}],isError});
       try{
         const caller=conversation(permission.conversationId),args=params.arguments||{},visible=scopedTasks(caller);
+        const access=()=>effective(conversation(permission.conversationId));
+        const json=value=>content(JSON.stringify(value));
+        const assertActive=()=>{if(tokens.get(token)!==permission||permission.job.controller.signal.aborted)throw Error('Tour interrompu.');};
+        const toolName=params?.name;
+        if(toolName==='get_work_context'){
+          const p=projectContext(caller);
+          return json({conversation:{id:caller.id,name:caller.name,kind:caller.kind||'conversation',instructions:caller.instructions||'',workspace:'/home/node/conversations/'+caller.id},project:p?{id:p.id,name:p.name,description:p.description,instructions:p.instructions,workspace:'/conversations/'+p.id}:null,
+            ...access(),environments:(await environmentCatalog()).environments.filter(e=>access().environmentIds.includes(e.id)),connectors:connectors?.available(access().connectorGrants)||[],tasks:visible.map(t=>taskView(state,t))});
+        }
+        if(toolName==='list_available_environments'){const catalog=await environmentCatalog();return json({...catalog,environments:catalog.environments.map(e=>({...e,authorized:access().environmentIds.includes(e.id)}))});}
+        if(toolName==='get_host_resources')return json(await hostResources(args.hostId??'local',caller));
+        if(toolName==='list_available_connectors'&&connectors){const grants=connectors.available(access().connectorGrants);return json(connectorCatalog().map(c=>({...c,access:grants.find(g=>g.id===c.id)?.access||null})));}
+        if(['request_environment_access','request_environment_creation','request_connector_access'].includes(toolName)){
+          const creation=toolName==='request_environment_creation',connector=toolName==='request_connector_access',scope=args.scope??'conversation';
+          const purpose=bounded(args.purpose,1000,'Justification').trim();
+          if(!purpose)throw Error('Justification requise.');
+          if(!['conversation','project'].includes(scope)||scope==='project'&&(!caller.projectId||projectContext(caller)?.archived))throw Error('Portée de la demande invalide.');
+          const project=projectContext(caller);
+          const targetId=connector?args.connectorId:args.environmentId;
+          let item,host,config;
+          if(creation){
+            if(args.hostId&&args.hostId!=='local')throw Error('La création Docker distante n’est pas disponible.');
+            if(!Object.hasOwn(args,'memory')||!Object.hasOwn(args,'cpus'))throw Error('Précise les limites mémoire et CPU.');
+            config=environmentOptions(args);host=await hostResources();checkCreationCapacity(config,host);
+          }else{
+            item=connector?connectorCatalog().find(c=>c.id===targetId):(await environmentCatalog()).environments.find(e=>e.id===targetId&&e.state!=='unconfigured');
+            if(!item)throw Error('Ressource introuvable.');
+            if(connector){if(!['read','write'].includes(args.mode)||item.readOnly&&args.mode==='write')throw Error('Mode d’accès invalide.');connectors.validate([{id:targetId,mode:args.mode}]);}
+          }
+          assertActive();
+          const scopes=project&&!project.archived?['conversation','project']:['conversation'];
+          const schema={type:'object',properties:{scope:{type:'string',title:'Association',enum:scopes,enumNames:scopes.map(x=>x==='project'?'Projet · '+project.name:'Conversation · '+caller.name),default:scope}},required:['scope']};
+          if(creation)Object.assign(schema.properties,{
+            memory:{type:'integer',enum:[256,512,1024,2048,4096,8192,16384].filter(n=>host.memoryTotalMiB==null||n<=host.memoryTotalMiB),title:'Limite mémoire (Mio)',default:config.memory},
+            cpus:{type:'number',enum:[0.5,1,2,4,8].filter(n=>host.cpus==null||n<=host.cpus),title:'Limite processeurs (vCPU)',default:config.cpus}
+          });
+          if(creation)schema.required.push('memory','cpus');
+          if(connector){schema.properties.mode={type:'string',enum:args.mode==='write'?['read','write']:['read'],enumNames:args.mode==='write'?['Lecture seule','Lecture et écriture']:['Lecture seule'],title:'Accès',default:args.mode};schema.required.push('mode');}
+          const associations=item?[item.description,...item.projects.map(p=>'Projet : '+p.name),...item.conversations.map(c=>'Conversation : '+c.name+' ('+(c.inUse?'utilisation en cours':c.status)+')')].filter(Boolean).join('\n').slice(0,4000):'';
+          const capacity=host?'\nServeur PowerPilot : '+(host.memoryAvailableMiB??'?')+' Mio disponibles / '+(host.memoryTotalMiB??'?')+' Mio, '+(host.cpus??'?')+' vCPU. Limites des conteneurs actifs : '+host.configuredMemoryMiB+' Mio / '+host.configuredCpus+' vCPU.'+(host.unlimitedMemory||host.unlimitedCpus?' Conteneurs sans limite : '+host.unlimitedMemory+' RAM / '+host.unlimitedCpus+' CPU.':'')+(host.memoryAvailableMiB!=null&&config.memory>host.memoryAvailableMiB?' Attention : la limite demandée dépasse la RAM actuellement disponible.':''):'';
+          const decision=await permission.job.approvals.request({message:(creation?'Créer '+config.name+' ('+config.image+')':(connector?'Connecteur : ':'Environnement : ')+item.name)+'\nMotif : '+purpose+'\n'+associations+capacity,schema},permission.job.controller.signal);
+          if(decision.action!=='accept')return json({approved:false,action:decision.action});
+          assertActive();
+          const chosen=decision.content.scope;
+          if(chosen==='project'&&(!project||projectOf(state,project.id).archived))throw Error('Projet indisponible.');
+          if(creation){
+            config=environmentOptions({...config,memory:decision.content.memory,cpus:decision.content.cpus});checkCreationCapacity(config,await hostResources());assertActive();
+            item=await environments.create(config);
+          }else if(connector)connectors.validate([{id:targetId,mode:decision.content.mode}]);
+          else if(!(await allowedEnvironments([targetId])).length)throw Error('Environnement indisponible.');
+          if(creation&&(tokens.get(token)!==permission||permission.job.controller.signal.aborted)){await mutate(s=>{s.resourceDescriptions[item.id]=purpose;});throw Error('Tour interrompu : environnement créé sans association.');}
+          assertActive();
+          await mutate(s=>{
+            assertActive();const row=s.conversations.find(c=>c.id===caller.id),p=chosen==='project'?projectOf(s,project.id):null;
+            if(p?.archived)throw Error('Projet archivé.');
+            if(creation){s.resourceDescriptions??={};s.resourceDescriptions[item.id]=purpose;}
+            const grant=target=>{
+              if(connector){target.connectorGrants=[...(target.connectorGrants||[]).filter(g=>g.id!==item.id),{id:item.id,mode:decision.content.mode}];target.excludedConnectorIds=(target.excludedConnectorIds||[]).filter(id=>id!==item.id);}
+              else {target.environmentIds=unique([...(target.environmentIds||[]),item.id]);target.excludedEnvironmentIds=(target.excludedEnvironmentIds||[]).filter(id=>id!==item.id);}
+            };
+            if(p){grant(p);p.updatedAt=Date.now();}
+            if(!p||row.inheritProjectResources===false)grant(row);
+            else if(connector){row.connectorGrants=(row.connectorGrants||[]).filter(g=>g.id!==item.id);row.excludedConnectorIds=(row.excludedConnectorIds||[]).filter(id=>id!==item.id);}
+            else {row.environmentIds=(row.environmentIds||[]).filter(id=>id!==item.id);row.excludedEnvironmentIds=(row.excludedEnvironmentIds||[]).filter(id=>id!==item.id);}
+          });
+          return json({approved:true,id:item.id,name:item.name,scope:chosen,access:connector?decision.content.mode:'shell',state:item.state});
+        }
         const visibleTask=id=>{const t=visible.find(t=>t.id===id);if(!t)throw fail(403,'Tâche hors du contexte autorisé.');return t;};
         if(params?.name==='list_work_tasks')return content(JSON.stringify(visible.map(t=>taskView(state,t))));
         if(params?.name==='create_work_task'){
@@ -444,22 +579,22 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
           const value=bounded(args.text,500000,'Document');return content(JSON.stringify(await api.projectFiles(caller.projectId,'put',args.path,Buffer.from(value))));
         }
         if(params?.name==='read_conversation_history')return content(JSON.stringify(historyPage(conversation(permission.conversationId),params.arguments||{})));
-        if(params?.name==='list_connectors'&&connectors)return content(JSON.stringify(connectors.available(permission.grants)));
+        if(params?.name==='list_connectors'&&connectors)return content(JSON.stringify(connectors.available(access().connectorGrants)));
         if(params?.name==='list_connector_tools'&&connectors){
           const {connectorId,offset=0,limit=20,query=''}=params.arguments||{};
           if(!Number.isInteger(offset)||offset<0||!Number.isInteger(limit)||limit<1||limit>50||typeof query!=='string'||query.length>150)throw Error('Pagination invalide.');
-          const catalog=(await connectors.tools(connectorId,permission.grants,permission.job.controller.signal)).filter(t=>(t.name+' '+t.description).toLowerCase().includes(query.toLowerCase()));
+          const catalog=(await connectors.tools(connectorId,access().connectorGrants,permission.job.controller.signal)).filter(t=>(t.name+' '+t.description).toLowerCase().includes(query.toLowerCase()));
           return content(JSON.stringify({total:catalog.length,offset,next:offset+limit<catalog.length?offset+limit:null,tools:catalog.slice(offset,offset+limit)}));
         }
         if(params?.name==='call_connector_tool'&&connectors){
           const args=params.arguments||{},c=conversation(permission.conversationId),job=permission.job;
-          const conn=connectors.available(permission.grants).find(x=>x.id===args.connectorId);
+          const conn=connectors.available(access().connectorGrants).find(x=>x.id===args.connectorId);
           if(!conn)throw Error('Ce connecteur n’est pas autorisé.');
           const key='connector-'+randomUUID(),label='Connecteur · '+conn.name+' · '+String(args.tool||'').slice(0,150);
-          summarizeActivity(job,{key,label,state:'running'},token);
+          summarizeActivity(job,{key,label,state:'running'},token);job.resourceActivity.set(key,conn.id);
           const signal=job.controller.signal;
           try{
-            const response=await connectors.call(conn.id,args.tool,args.arguments||{},permission.grants,{signal,workspaceId:c.id,
+            const response=await connectors.call(conn.id,args.tool,args.arguments||{},access().connectorGrants,{signal,workspaceId:c.id,
               approve:request=>job.approvals.request(request,signal),
               files:{read:async path=>Buffer.from((await runtime.workspace(c.accountId,c.id,'read',path)).data,'base64'),
                 write:(name,bytes)=>runtime.workspace(c.accountId,c.id,'upload',name,bytes)}
@@ -467,23 +602,23 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
             summarizeActivity(job,{key,label,state:response?.isError?'error':'completed'},token);
             // Don't forward upstream metadata, approval bindings or credentials.
             return result({content:Array.isArray(response?.content)?response.content:[],...(response?.structuredContent!==undefined?{structuredContent:response.structuredContent}:{}),isError:!!response?.isError});
-          }catch(e){summarizeActivity(job,{key,label,state:'error'},token);throw e;}
+          }catch(e){summarizeActivity(job,{key,label,state:'error'},token);throw e;}finally{job.resourceActivity.delete(key);}
         }
-        if(params?.name==='list_environments'){const result=JSON.stringify((await allowedEnvironments(permission.allowed)).map(e=>({id:e.id,name:e.name,state:e.state,kind:e.kind||'docker'})));summarizeActivity(permission.job,{label:'Environnements autorisés',result,state:'completed'},token);return content(result);}
+        if(params?.name==='list_environments'){const result=JSON.stringify((await environmentCatalog()).environments.filter(e=>access().environmentIds.includes(e.id)&&e.state!=='unconfigured'));summarizeActivity(permission.job,{label:'Environnements autorisés',result,state:'completed'},token);return content(result);}
         if(params?.name==='execute_command'){
           const {environmentId,command}=params.arguments||{};
           const eventKey='mcp-'+randomUUID();
-          if(!permission.allowed.includes(environmentId))throw Error('Cet environnement n’est pas autorisé.');
+          if(!access().environmentIds.includes(environmentId))throw Error('Cet environnement n’est pas autorisé.');
           if(typeof command!=='string'||!command.trim()||command.length>20000)throw Error('Commande invalide.');
           const env=(await allowedEnvironments([environmentId]))[0];
-          if(!tokens.has(token))throw Error('Tour interrompu.');
+          assertActive();if(!env||!access().environmentIds.includes(environmentId))throw Error('Environnement indisponible ou non autorisé.');
           const label='Commande · '+(env?.name||environmentId);
-          summarizeActivity(permission.job,{key:eventKey,label,detail:command,state:'running'},token);
+          summarizeActivity(permission.job,{key:eventKey,label,detail:command,state:'running'},token);permission.job.resourceActivity.set(eventKey,environmentId);
           try{
             const output=environmentId.startsWith('ssh-')?await ssh.command(environmentId,command,'',{timeout:120000}):await environments.command(environmentId,command,{timeout:120000});
             summarizeActivity(permission.job,{key:eventKey,label,detail:command,result:output,state:'completed'},token);
             return content(output||'(commande terminée sans sortie)');
-          }catch(e){summarizeActivity(permission.job,{key:eventKey,label,detail:command,result:e.message,state:'error'},token);throw e;}
+          }catch(e){summarizeActivity(permission.job,{key:eventKey,label,detail:command,result:e.message,state:'error'},token);throw e;}finally{permission.job.resourceActivity.delete(eventKey);}
         }
         return content('Outil inconnu',true);
       }catch(e){return content(e.message,true);}

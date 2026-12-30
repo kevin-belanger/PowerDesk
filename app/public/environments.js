@@ -18,13 +18,14 @@ async function loadEnvironments(){
     if(request!==envLoad||envBusy)return;
     const remoteList=remote.status==='fulfilled'&&Array.isArray(remote.value)?remote.value:[];
     envItems=[...remoteList.filter(item=>item.kind==='host'),...(local.status==='fulfilled'&&Array.isArray(local.value)?local.value:[]),...remoteList.filter(item=>item.kind!=='host')];
+    if(typeof renderHostCapacity==='function')renderHostCapacity($('envCapacity'));
     envFailures=[local.status==='rejected'?'Docker : '+local.reason.message:'',remote.status==='rejected'?'SSH : '+remote.reason.message:''].filter(Boolean);
     renderEnvironmentList();
   }catch(e){if(request===envLoad)envStatus.textContent=e.message;}
 }
 function renderEnvironmentList(){
   const query=($('envSearch').value||'').trim().toLocaleLowerCase();
-  const list=envItems.filter(item=>[item.name,item.host,item.image,item.username].filter(Boolean).join(' ').toLocaleLowerCase().includes(query));
+  const list=envItems.filter(item=>[item.name,item.host,item.image,item.username,item.description,...(item.projects||[]).map(p=>p.name),...(item.conversations||[]).map(c=>c.name)].filter(Boolean).join(' ').toLocaleLowerCase().includes(query));
   envList.replaceChildren();
   if(!list.length)envList.append(el('p','empty-env',query?'Aucun résultat.':'Aucun environnement. Utilise « Nouvel environnement » pour commencer.'));
   for(const item of list){
@@ -32,10 +33,11 @@ function renderEnvironmentList(){
     const description=item.kind==='host'
       ?(item.state==='unconfigured'?'Serveur PowerPilot AI · À configurer':'Serveur PowerPilot AI · SSH · '+item.username)
       :item.kind==='ssh'?'SSH · '+item.username+'@'+item.host+':'+item.port
-      :item.image+' · '+(item.shared?'/shared · ':'Sans partage · ')+(item.state==='running'?'En marche':item.state==='exited'?'Arrêté':item.state);
+      :(typeof resourceSummary==='function'?resourceSummary(item):item.image)+' · '+(item.shared?'/shared':'Sans partage');
     const title=el('strong','',item.name),info=el('small','',description),light=el('i','dot'+(item.state==='running'?' online':''));
     if(item.kind==='host')row.classList.add('host-environment');
     left.append(light,title,info);
+    if(typeof resourceLinks==='function')left.append(resourceLinks(item,{links:true}));
     if(item.kind==='host'){
       controls.append(commandButton('Swap',()=>openApp('hostSwap')));
       if(item.state==='unconfigured')controls.append(commandButton('Configurer',()=>configureHostEnvironment(item),true));
@@ -48,6 +50,9 @@ function renderEnvironmentList(){
       controls.append(commandButton('Démarrer',()=>changeEnvironment(item,'start'),true),commandButton('Supprimer',()=>changeEnvironment(item,'delete')));
     }
     controls.append(commandButton('Renommer',()=>renameEnvironment(item)));
+    if(typeof editResourceDescription==='function')controls.append(commandButton('Utilité',async()=>{try{if(await editResourceDescription(item))loadEnvironments();}catch(e){envStatus.textContent=e.message;}}));
+    if((item.kind==='ssh'||item.kind==='host')&&item.state!=='unconfigured'&&typeof renderHostCapacity==='function')controls.append(commandButton('Ressources',()=>{const existing=row.querySelector('.resource-capacity');if(existing){existing.remove();return;}const box=el('div','resource-capacity');left.append(box);renderHostCapacity(box,item.id);}));
+
     row.append(left,controls);envList.append(row);
   }
   envStatus.textContent=(query?list.length+' sur '+envItems.length:envItems.length)+' environnement'+(envItems.length!==1?'s':'')+(envFailures.length?' · '+envFailures.join(' · '):'');
@@ -55,12 +60,14 @@ function renderEnvironmentList(){
 function beginEnvironmentCreation({origin='environments',onCreated=null,mode='local',host=null,context=''}={}){
   if(envBusy||sshBusy){openApp('environmentCreate');return;}
   envCreation={origin,onCreated};
+  if($('envPurpose'))$('envPurpose').value='';
   $('envCreateTitle').textContent=host?'Configurer la machine hôte':'Nouvel environnement';
   $('envCreateContext').textContent=context||'Crée un conteneur Linux ou ajoute une connexion SSH.';
   $('envCreateStatus').textContent='';$('sshRemoteStatus').textContent='';
   if(host){sshHostAddress=host.host;sshHostName=host.name;setSshMode('remote','host');$('sshRemotePort').value=host.port||22;clearFingerprint();}
   else setSshMode(mode,'remote');
   openApp('environmentCreate');
+  if(typeof renderHostCapacity==='function')renderHostCapacity($('envCreateCapacity'));
   requestAnimationFrame(()=>$(mode==='remote'||host?'sshRemoteUser':'envName').focus());
 }
 function cancelEnvironmentCreation(){
@@ -69,14 +76,17 @@ function cancelEnvironmentCreation(){
 }
 async function completeEnvironmentCreation(item){
   const request=envCreation;envCreation=null;
+  const purpose=$('envPurpose')?.value.trim();
   closeApp('environmentCreate',{completed:true});
+  if(purpose)try{await envApi('/api/agents/resources/'+item.id+'/description',{description:purpose});}catch(e){if(typeof chatError==='function')chatError(Error('Environnement créé, utilité non enregistrée : '+e.message));else envStatus.textContent=e.message;}
   if(!$('environments').hidden)loadEnvironments();
   const origin=request?.origin||'environments';
   openApp(origin);
-  if(request?.onCreated)await request.onCreated(item);
+  if(request?.onCreated)try{await request.onCreated(item);}catch(e){if(typeof chatError==='function')chatError(Error('Environnement créé, association non enregistrée : '+e.message));else envStatus.textContent=e.message;}
 }
 function lockEnvironments(value){
   envBusy=value;
+  if($('envPurpose'))$('envPurpose').disabled=value;
   $('envCreate').querySelectorAll('input,select,button').forEach(b=>b.disabled=value);
   envList.querySelectorAll('button').forEach(b=>b.disabled=value);
   $('envRefresh').disabled=value;
@@ -102,7 +112,7 @@ async function renameEnvironment(item){
 }
 async function changeEnvironment(item,action){
   if(envBusy)return;
-  if(action==='delete'&&!confirm('Supprimer définitivement « '+item.name+' » et tous ses fichiers locaux ? Le dossier partagé sera conservé.'))return;
+  if(action==='delete'&&!confirm('Supprimer définitivement « '+item.name+' » et tous ses fichiers locaux ? Les associations aux projets et conversations seront retirées. Le dossier partagé sera conservé.'))return;
   lockEnvironments(true);envStatus.textContent='Opération en cours…';
   try{
     await envApi('/api/environments/'+item.id+'/'+action,{});

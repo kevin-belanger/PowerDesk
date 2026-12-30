@@ -145,7 +145,7 @@ test('API authentifiée, export privé protégé et machine hôte par SSH WebSoc
     assert.match((await ok('/api/ssh-keys/'+key.id+'/export',{password:adminPassword})).privateKey,/BEGIN OPENSSH PRIVATE KEY/);
     const initial=await ok('/api/remote-environments');
     assert.deepEqual(await ok('/api/environments/host/swap'),{configured:false,busy:false});
-    assert.deepEqual(initial,[{id:'host',name:'Machine hôte',kind:'host',state:'unconfigured',host:'127.0.0.1',port:22}]);
+    assert.deepEqual(initial,[{id:'host',name:'Machine hôte',kind:'host',state:'unconfigured',host:'127.0.0.1',port:22,description:'',projects:[],conversations:[]}]);
     assert.equal((await ok('/api/remote-environments/host/rename',{name:'VPS principal'})).name,'VPS principal');
     // Une requête host ne peut pas substituer un hôte arbitraire fourni par le navigateur.
     const address={target:'host',host:'not-the-host.invalid',port:host.port};

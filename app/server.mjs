@@ -188,7 +188,7 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&['/assets/environments.js','/assets/host-swap.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/connectors.js','/assets/agent-chat.js','/assets/chat-render.js','/assets/marked.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css','/assets/workbench.js','/assets/workbench.css'].includes(path)){
+    if(req.method==='GET'&&['/assets/environments.js','/assets/host-swap.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/connectors.js','/assets/agent-chat.js','/assets/chat-render.js','/assets/marked.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css','/assets/workbench.js','/assets/workbench.css','/assets/resources.js'].includes(path)){
       res.writeHead(200,{...headers,'Content-Type':path.endsWith('.css')?'text/css; charset=utf-8':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
@@ -198,7 +198,7 @@ const server = http.createServer(async (req, res) => {
     const query=new URL(req.url,'http://localhost').searchParams;
     if(path.startsWith('/api/connectors')){
       if(req.method==='POST'&&!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
-      if(path==='/api/connectors'&&req.method==='GET')return json(res,200,connectors.list());
+      if(path==='/api/connectors'&&req.method==='GET')return json(res,200,connectors.list().map(c=>({...c,...agents.resourceMetadata('connector',c.id)})));
       if(path==='/api/connectors'&&req.method==='POST')return json(res,201,await connectors.create(await readJson(req)));
       const action=/^\/api\/connectors\/([a-f0-9-]{36})\/(edit|remove|test|connect|disconnect|catalog|repositories)$/.exec(path);
       if(action&&action[2]==='repositories'&&req.method==='GET')return json(res,200,await connectors.repositories(action[1],Number(query.get('page')||1)));
@@ -206,12 +206,18 @@ const server = http.createServer(async (req, res) => {
       if(action&&req.method==='POST'&&action[2]!=='catalog'){
         const [,id,operation]=action,body=await readJson(req);
         if(operation==='connect')return json(res,200,connectors.begin(id,own.token,transport(req)+'://'+req.headers.host+'/auth/connectors/google/callback'));
-        return json(res,200,await connectors[operation](id,body));
+        const result=await connectors[operation](id,body);
+        if(operation==='remove')await agents.forgetResource('connector',id);
+        return json(res,200,result);
       }
       return json(res,404,{error:'Action connecteur introuvable'});
     }
     if(path.startsWith('/api/agents/')){
       if(req.method==='POST'&&!path.endsWith('/upload')&&!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
+      if(path==='/api/agents/resources'&&req.method==='GET')return json(res,200,await agents.resources());
+      if(path==='/api/agents/resources/host'&&req.method==='GET')return json(res,200,await agents.hostResources(query.get('id')||'local'));
+      const description=/^\/api\/agents\/resources\/([a-z0-9-]{1,100})\/description$/.exec(path);
+      if(description&&req.method==='POST')return json(res,200,await agents.describeResource(description[1],await readJson(req)));
       if(path==='/api/agents/accounts'&&req.method==='GET')return json(res,200,await agents.listAccounts());
       if(path==='/api/agents/accounts'&&req.method==='POST')return json(res,201,await agents.createAccount(await readJson(req)));
       if(path==='/api/agents/conversations'&&req.method==='GET')return json(res,200,agents.listConversations(query.get('q')||''));
@@ -339,7 +345,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if(path==='/api/environments'){
-      if(req.method==='GET') return json(res,200,await environments.list());
+      if(req.method==='GET') return json(res,200,(await environments.list()).map(e=>({...e,...agents.resourceMetadata('environment',e.id)})));
       if(req.method==='POST'){
         if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
         return json(res,201,await environments.create(await readJson(req)));
@@ -349,10 +355,12 @@ const server = http.createServer(async (req, res) => {
     if(req.method==='POST'&&actionPath){
       if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
       if(actionPath[2]==='rename')return json(res,200,await environments.rename(actionPath[1],await readJson(req)));
-      return json(res,200,await environments.action(actionPath[1],actionPath[2]));
+      const result=await environments.action(actionPath[1],actionPath[2]);
+      if(actionPath[2]==='delete')await agents.forgetResource('environment',actionPath[1]);
+      return json(res,200,result);
     }
     if(path==='/api/ssh-keys'&&req.method==='GET')return json(res,200,ssh.listKeys());
-    if(path==='/api/remote-environments'&&req.method==='GET')return json(res,200,ssh.listRemotes());
+    if(path==='/api/remote-environments'&&req.method==='GET')return json(res,200,ssh.listRemotes().map(e=>({...e,...agents.resourceMetadata('environment',e.id)})));
     const keyAction=/^\/api\/ssh-keys\/(key-[a-f0-9]{32})\/(delete|export|rename)$/.exec(path);
     const remoteAction=/^\/api\/remote-environments\/(ssh-[a-f0-9]{32})\/delete$/.exec(path);
     const remoteRename=/^\/api\/remote-environments\/(ssh-[a-f0-9]{32}|host)\/rename$/.exec(path);
@@ -375,6 +383,7 @@ const server = http.createServer(async (req, res) => {
       if(remoteAction){
         if(sharedMounts.has(remoteAction[1]))return json(res,409,{error:'Désactive d’abord le montage dans Environnements → Montages partagés.'});
         const result=await ssh.deleteRemote(remoteAction[1]);
+        await agents.forgetResource('environment',remoteAction[1]);
         for(const ws of wss.clients)if(ws.environmentId===remoteAction[1])ws.terminate();
         return json(res,200,result);
       }

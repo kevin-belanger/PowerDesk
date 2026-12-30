@@ -123,3 +123,81 @@ test('Documents de projet : création de dossiers, fichier sans écrasement, ren
     assert.ok(exec('remove-entry','docs/plan.md').data);assert.ok(exec('remove-entry','docs').data);
   }finally{await rm(temp,{recursive:true,force:true});}
 });
+
+test('Ressources contextualisées : héritage, exclusions, découverte, création et approbations pendant le tour',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'pp-resources-')),runs=[],docs=[],files=[],stops=[],commands=[],created=[];let releaseCommand;
+  const newId='d'.repeat(64),remoteId='ssh-'+'e'.repeat(32),connectorId='01234567-0000-4000-8000-000000000011';
+  const envs=[{id:allowed,name:'Projet développement',state:'running',memory:1024,cpus:1},{id:forbidden,name:'Autre usage',state:'running',memory:2048,cpus:2}];
+  const conn=[{id:connectorId,name:'Git privé',kind:'git',readOnly:false,connected:true,config:{token:'secret-token'}}];
+  const connectors={list:()=>conn,validate:grants=>grants||[],available:grants=>conn.filter(c=>grants.some(g=>g.id===c.id)).map(c=>({id:c.id,name:c.name,access:grants.find(g=>g.id===c.id).mode})),tools:async()=>[]};
+  const info={MemTotal:8*1024**3,NCPU:4};
+  const options={runtimeFactory:mockRuntime(runs,docs,files,stops),docker:{info:async()=>info},maxConcurrent:4,connectors,
+    environments:{list:async()=>envs,command:async(id,cmd)=>{commands.push([id,cmd]);if(cmd==='attendre')await new Promise(resolve=>releaseCommand=resolve);return 'OK';},create:async config=>{created.push(config);const item={id:newId,kind:'docker',state:'running',...config};envs.push(item);return item;}},
+    ssh:{listRemotes:()=>[{id:remoteId,name:'Autre VPS',kind:'ssh',state:'remote',username:'secret-user',password:'secret-password'}],command:async()=>{throw Error('Cette connexion ne doit pas être interrogée sans accès.');}},version:'test'};
+  let service;
+  try{
+    service=await createAgents(dir,options);
+    const a=await service.createAccount({provider:'claude',name:'Claude'});
+    const project=await service.createProject({name:'Développement',environmentIds:[allowed],connectorGrants:[{id:connectorId,mode:'write'}]});
+    const chat=await service.createConversation({accountId:a.id,name:'Principal',projectId:project.id});
+    const other=await service.createConversation({accountId:a.id,name:'Autre conversation',environmentIds:[forbidden]});
+    const peer=await service.createConversation({accountId:a.id,name:'Pair',projectId:project.id});
+    await service.describeResource(forbidden,{description:'Production indépendante'});
+    await service.editConversation(chat.id,{excludedConnectorIds:[connectorId]});
+    assert.deepEqual(service.getConversation(chat.id).effectiveResources,{environmentIds:[allowed],connectorGrants:[]});
+    assert.deepEqual(service.getConversation(peer.id).effectiveResources.connectorGrants,[{id:connectorId,mode:'write'}]);
+    await service.editConversation(peer.id,{excludedEnvironmentIds:[allowed],connectorGrants:[{id:connectorId,mode:'read'}]});
+    assert.deepEqual(service.getConversation(peer.id).effectiveResources,{environmentIds:[],connectorGrants:[{id:connectorId,mode:'read'}]});
+    await service.send(chat.id,{text:'Travail'},'owner');await waitFor(()=>runs.length===1);
+    const run=runs[0],call=async(name,args={})=>(await service.mcp('Bearer '+run.token,{id:1,method:'tools/call',params:{name,arguments:args}})).result;
+    const value=async(name,args)=>{const result=await call(name,args);assert.equal(result.isError,false,result.content[0].text);return JSON.parse(result.content[0].text);};
+    const approval=async(action,fields={})=>{const pending=await waitFor(()=>service.getConversation(chat.id).approvals[0]);service.answerApproval(chat.id,{id:pending.id,action,content:fields});return pending;};
+    const context=await value('get_work_context');assert.equal(context.project.id,project.id);assert.equal(context.conversation.id,chat.id);assert.deepEqual(context.environmentIds,[allowed]);assert.deepEqual(context.connectors,[]);
+    const catalog=await value('list_available_environments');assert.equal(catalog.environments.find(e=>e.id===allowed).authorized,true);const busy=catalog.environments.find(e=>e.id===forbidden);assert.equal(busy.authorized,false);assert.equal(busy.description,'Production indépendante');assert.equal(busy.conversations[0].id,other.id);assert.equal(busy.memory,2048);assert.equal(catalog.environments.find(e=>e.id===allowed).conversations[0].status,'running');
+    assert.ok(!JSON.stringify(catalog).includes('secret-user'));assert.ok(!JSON.stringify(catalog).includes('secret-password'));
+    assert.ok(!JSON.stringify(await value('list_available_connectors')).includes('secret-token'));
+    assert.equal((await call('get_host_resources',{hostId:remoteId})).isError,true);
+    const host=await value('get_host_resources');assert.equal(host.memoryTotalMiB,8192);assert.equal(host.cpus,4);assert.equal(host.configuredMemoryMiB,3072);assert.equal(host.runningEnvironments,2);
+    assert.equal((await call('execute_command',{environmentId:allowed,command:'pwd'})).isError,false);
+    const command=call('execute_command',{environmentId:allowed,command:'attendre'});await waitFor(()=>releaseCommand);
+    assert.equal((await service.resources()).environments.find(e=>e.id===allowed).conversations.find(c=>c.id===chat.id).inUse,true);
+    releaseCommand();assert.equal((await command).isError,false);
+    assert.equal((await service.resources()).environments.find(e=>e.id===allowed).conversations.find(c=>c.id===chat.id).inUse,false);
+    assert.equal((await call('execute_command',{environmentId:forbidden,command:'pwd'})).isError,true);
+    // Revocation from a project takes effect in an existing turn.
+    await service.editProject(project.id,{environmentIds:[]});
+    assert.equal((await call('execute_command',{environmentId:allowed,command:'pwd'})).isError,true);
+    const denied=value('request_environment_access',{environmentId:forbidden,purpose:'Tester',scope:'conversation'});
+    const review=await approval('decline');assert.match(review.message,/Production indépendante/);assert.match(review.message,/Autre conversation/);
+    assert.equal((await denied).approved,false);
+    assert.equal((await call('execute_command',{environmentId:forbidden,command:'pwd'})).isError,true);
+    const approved=value('request_environment_access',{environmentId:allowed,purpose:'Développer',scope:'project'});
+    await approval('accept',{scope:'project'});assert.equal((await approved).approved,true);
+    assert.equal((await call('execute_command',{environmentId:allowed,command:'pwd'})).isError,false);
+    assert.deepEqual(service.getProject(project.id).environmentIds,[allowed]);
+    assert.deepEqual(service.getConversation(peer.id).effectiveResources.environmentIds,[]);
+    const rejected=await call('request_environment_creation',{name:'Trop gros',image:'ubuntu:24.04',memory:16384,cpus:4,purpose:'Test'});
+    assert.equal(rejected.isError,true);assert.match(rejected.content[0].text,/capacité/);assert.equal(created.length,0);
+    assert.equal((await call('request_environment_creation',{name:'Distant',image:'ubuntu:24.04',memory:512,cpus:1,purpose:'Test',hostId:remoteId})).isError,true);
+    const create=value('request_environment_creation',{name:'Sandbox',image:'ubuntu:24.04',memory:1024,cpus:1,purpose:'Tests isolés',scope:'conversation'});
+    const confirm=await approval('accept',{scope:'conversation',memory:512,cpus:0.5});assert.match(confirm.message,/Serveur PowerPilot/);assert.equal(confirm.schema.properties.memory.default,1024);
+    assert.equal((await create).id,newId);assert.deepEqual(created,[{name:'Sandbox',image:'ubuntu:24.04',memory:512,cpus:0.5}]);
+    assert.equal((await call('execute_command',{environmentId:newId,command:'pwd'})).isError,false);
+    assert.deepEqual(service.getConversation(peer.id).effectiveResources.environmentIds,[]);
+    assert.equal((await service.resources()).environments.find(e=>e.id===newId).description,'Tests isolés');
+    const connector=value('request_connector_access',{connectorId,mode:'write',purpose:'Lire le dépôt'});
+    await approval('accept',{scope:'conversation',mode:'read'});assert.equal((await connector).access,'read');
+    assert.deepEqual(await value('list_connectors'),[{id:connectorId,name:'Git privé',access:'read'}]);
+    // A delegated agent receives only the effective permissions, not a broader project grant.
+    const t=await value('create_work_task',{title:'Tâche'});
+    const sub=await value('launch_task_agent',{taskId:t.id});await waitFor(()=>runs.length===2);
+    assert.deepEqual(service.getConversation(sub.agentId).effectiveResources.connectorGrants,[{id:connectorId,mode:'read'}]);
+    assert.deepEqual(service.getConversation(sub.agentId).effectiveResources.environmentIds,[allowed,newId]);
+    runs[1].success();await waitFor(()=>service.getConversation(sub.agentId).status==='completed');
+    run.success();await waitFor(()=>service.getConversation(chat.id).status==='sleeping');
+    await service.removeConversation(other.id);assert.equal((await service.resources()).environments.find(e=>e.id===forbidden).conversations.length,0);assert.equal(envs.length,3);
+    await service.forgetResource('environment',newId);assert.ok(!service.getConversation(chat.id).environmentIds.includes(newId));
+    service.close();service=await createAgents(dir,options);
+    assert.deepEqual(service.getProject(project.id).environmentIds,[allowed]);assert.equal(service.getConversation(peer.id).excludedEnvironmentIds[0],allowed);assert.equal((await service.resources()).environments.find(e=>e.id===forbidden).description,'Production indépendante');
+  }finally{service?.close();await rm(dir,{recursive:true,force:true});}
+});

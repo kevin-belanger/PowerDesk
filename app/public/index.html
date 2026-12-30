@@ -82,7 +82,7 @@
     <div class="content">
       <div class="hero"><div><h1>Environnements Linux</h1><p>Machine hôte, conteneurs locaux et connexions SSH</p></div><button id="envNew" class="button">+ Nouvel environnement</button></div>
       <div class="app-toolbar"><button id="envRefresh" class="button secondary">Actualiser</button><button type="button" class="button secondary" data-open="mounts">Montages partagés</button><button type="button" class="button secondary" data-open="sshKeys">Clés SSH</button><label class="search-field"><input id="envSearch" type="search" aria-label="Rechercher des environnements" placeholder="Rechercher…"></label></div>
-      <div id="envList"></div><p id="envStatus" role="status" class="app-status">Chargement…</p>
+      <div id="envCapacity" class="resource-capacity"></div><div id="envList"></div><p id="envStatus" role="status" class="app-status">Chargement…</p>
     </div>
   </section>
   <section class="window" id="hostSwap" hidden data-width="940" data-height="710" data-icon="▤" aria-label="Swap de la machine hôte">
@@ -112,7 +112,8 @@
         <button type="button" class="selected" data-env-mode="local" aria-pressed="true">Conteneur local</button>
         <button type="button" data-env-mode="remote" aria-pressed="false">Connexion SSH</button>
       </div>
-      <div class="env-panel" id="envPanelLocal"><h2>Nouveau conteneur</h2>
+      <label class="resource-purpose chat-field">Utilité de l’environnement (facultatif)<input id="envPurpose" maxlength="1000" placeholder="Développement, tests, hébergement…"></label>
+      <div class="env-panel" id="envPanelLocal"><h2>Nouveau conteneur</h2><div id="envCreateCapacity" class="resource-capacity"></div>
       <form class="env-form" id="envCreate">
         <label>Nom<input id="envName" required maxlength="48" placeholder="Développement Ubuntu"></label>
         <label>Distribution<select id="envImage"><option value="ubuntu:24.04">Ubuntu 24.04 LTS</option><option value="debian:bookworm-slim">Debian 12 (slim)</option><option value="alpine:3.23">Alpine 3.23</option></select></label>
@@ -407,6 +408,7 @@
 <script src="/assets/agents.js"></script>
 <script src="/assets/marked.js"></script>
 <script src="/assets/chat-render.js"></script>
+<script src="/assets/resources.js"></script>
 <script src="/assets/agent-chat.js"></script>
 <script src="/assets/workbench.js"></script>
 </body></html>

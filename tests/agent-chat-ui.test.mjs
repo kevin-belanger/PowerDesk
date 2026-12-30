@@ -46,6 +46,7 @@ test('Agents dans Chromium : navigation, ressources, brouillons, images, survol 
     else if(path==='/api/agents/accounts/'+accountId+'/quota'){quotaReads++;body={primary:{usedPercent:25,windowDurationMins:300,resetsAt:Date.now()/1000+3600},secondary:{usedPercent:60,windowDurationMins:10080}};}
     else if(path==='/api/agents/projects')body=[{id:projectId,name:'Mon projet',description:'',archived:false,conversationCount:1}];
     else if(['/api/agents/tasks','/api/agents/runs'].includes(path))body=[];
+    else if(path==='/api/agents/resources')body={environments:[{id:'env1',name:'Ubuntu',kind:'docker',state:'running'}],connectors:[{id:'git1',name:'Git',kind:'git',readOnly:false}]};
     else if(path==='/api/environments')body=[{id:'env1',name:'Ubuntu',state:'running'}];
     else if(path==='/api/remote-environments')body=[];
     else if(path==='/api/connectors')body=[{id:'git1',name:'Git',kind:'git',readOnly:false}];
@@ -89,7 +90,7 @@ test('Agents dans Chromium : navigation, ressources, brouillons, images, survol 
     await one.locator('[data-role=environmentToggle]').click();await one.getByLabel('Ubuntu').check();await one.getByRole('button',{name:'Enregistrer les accès'}).click();
     await page.waitForFunction(()=>document.querySelector('.desktop-toast').textContent.includes('enregistrées'));
     assert.ok(edits.some(e=>JSON.stringify(e.environmentIds)==='["env1"]'&&!('connectorGrants'in e)));
-    await one.locator('[data-role=connectorToggle]').click();await one.locator('.connector-grant select').selectOption('read');await one.getByRole('button',{name:'Enregistrer les accès'}).click();
+    await one.locator('[data-role=connectorToggle]').click();await one.locator('.resource-choice select').selectOption('read');await one.getByRole('button',{name:'Enregistrer les accès'}).click();
     assert.ok(edits.some(e=>e.connectorGrants?.[0]?.mode==='read'&&!('environmentIds'in e)));
     await one.locator('[data-role=configToggle]').click();await one.getByLabel('Instructions',{exact:true}).waitFor();assert.equal(await one.getByLabel('Modèle',{exact:true}).count(),0);assert.equal(await one.getByLabel('Ubuntu').count(),0);
     await one.locator('[data-role=engineToggle]').click();

@@ -60,7 +60,7 @@ async function refreshWorkbench({render=true}={}){
     [wb.projects,wb.tasks,wb.runs,wb.accounts]=data;wbTrackRead(wb.runs,!wb.runsReady);wb.runsReady=true;
     renderWorkbenchSidebar();renderWorkbenchContext();
     if(render&&signature!==wb.signature){
-      if(['project','tasks','runs','history'].includes(wb.view.type)&&!(wb.view.type==='project'&&wb.projectTab==='Fichiers'))renderWorkbenchView();
+      if(['project','tasks','runs','history'].includes(wb.view.type)&&!(wb.view.type==='project'&&['Fichiers','Ressources'].includes(wb.projectTab)))renderWorkbenchView();
       if(wb.view.type==='home'&&!$('wbPane').querySelector('form'))renderWorkbenchView();
     }
     wb.signature=signature;
@@ -143,12 +143,13 @@ function updateWorkbenchChat(chat){
 }
 function renderWorkbenchContext(){
   const view=wb.view,record=view.type==='chat'?wbRecord(view.id):null,p=wbProject(wbSelectedProject()),tasks=wb.tasks.filter(t=>p?t.projectId===p.id:record?t.sourceConversationId===record.id||t.id===record.taskId:!t.projectId),runs=wb.runs.filter(r=>p?r.projectId===p.id:record?r.parentConversationId===record.id||r.id===record.id:wbOpenRuns().some(a=>a.id===r.id));
-  const signature=JSON.stringify([view,p,tasks,runs,record?.accountId,record?.status]);if(signature===wb.contextSignature)return;wb.contextSignature=signature;
+  const signature=JSON.stringify([view,p,tasks,runs,record?.accountId,record?.status,record?.effectiveResources]);if(signature===wb.contextSignature)return;wb.contextSignature=signature;
   const root=$('wbContext');root.replaceChildren();
   root.append(wbNode('h2','','Contexte'));
-  if(p){root.append(wbButton(p.name,()=>wbProjectNav(p.id),true));const links=wbNode('div','wb-context-links');for(const t of ['Fichiers','Instructions','Tâches','Agents'])links.append(wbButton(t,()=>wbProjectNav(p.id,t)));root.append(links);}
+  if(p){root.append(wbButton(p.name,()=>wbProjectNav(p.id),true));const links=wbNode('div','wb-context-links');for(const t of ['Ressources','Fichiers','Instructions','Tâches','Agents'])links.append(wbButton(t,()=>wbProjectNav(p.id,t)));root.append(links);}
   else if(record?.kind!=='agent'&&record){root.append(wbNode('h3','','Conversation indépendante'),wbButton('Rattacher à un projet',()=>{const chat=chatWindows.get(record.id);if(chat&&chat.panel!=='config')toggleChatPanel(chat,'config');}));}
   else root.append(wbNode('p','wb-muted','Ressources et exécutions associées au travail en cours.'));
+  if(record?.effectiveResources){const resources=record.effectiveResources;const links=wbNode('div','wb-context-links');links.append(wbButton(resources.environmentIds.length+' environnement(s)',()=>{const chat=chatWindows.get(record.id);if(chat&&chat.panel!=='environments')toggleChatPanel(chat,'environments');}),wbButton(resources.connectorGrants.length+' connecteur(s)',()=>{const chat=chatWindows.get(record.id);if(chat&&chat.panel!=='connectors')toggleChatPanel(chat,'connectors');}));root.append(links);}
   if(record?.kind==='agent'){const task=wbTask(record.taskId);if(task)root.append(wbNode('p','small-copy','Tâche : '+task.title),wbButton('Voir la tâche',()=>wbFormNav('taskForm',{taskId:task.id})));}
   const head=wbNode('div','wb-section-label');head.append(wbNode('span','','TÂCHES'),wbButton('+',()=>wbFormNav('taskForm',{projectId:p?.id||null,sourceConversationId:record?.kind==='conversation'||record&&!record.kind?record.id:undefined})));root.append(head);
   if(!tasks.length)root.append(wbNode('small','wb-muted','Aucune tâche associée.'));
@@ -251,11 +252,13 @@ function wbRunForm(root,view){
   let inherit;
   if(source){const label=wbNode('label','wb-check');inherit=wbNode('input');inherit.type='checkbox';inherit.checked=true;label.append(inherit,document.createTextNode('Hériter des accès de « '+source.name+' »'));form.append(label);}
   const resources=wbNode('div','wb-block'),allowed=wbNode('div','wb-checks'),grants=wbNode('div','connector-grants');
+  if(task.projectId)resources.append(wbNode('p','small-copy','Les ressources du projet sont héritées. Sélectionne ici des accès supplémentaires.'));
   resources.append(wbNode('h3','','Environnements autorisés'),allowed,wbNode('h3','','Connecteurs autorisés'),grants);form.append(resources);
   resources.hidden=!!inherit?.checked;inherit?.addEventListener('change',()=>resources.hidden=inherit.checked);
   submit.disabled=true;
   (async()=>{try{const envs=(await Promise.all([envApi('/api/environments').catch(()=>[]),envApi('/api/remote-environments').catch(()=>[])])).flat();
-    for(const item of envs.filter(e=>e.state!=='unconfigured')){const l=wbNode('label','wb-check'),check=wbNode('input');check.type='checkbox';check.value=item.id;l.append(check,document.createTextNode(item.name));allowed.append(l);envFields.push(check);}
+    for(const item of envs.filter(e=>e.state!=='unconfigured')){const l=wbNode('label','wb-check'),check=wbNode('input');check.type='checkbox';check.value=item.id;const detail=wbNode('span','resource-choice-text',item.name+(wbProject(task.projectId)?.environmentIds?.includes(item.id)?' · Hérité du projet':''));
+      if(typeof resourceSummary==='function'){detail.append(wbNode('small','small-copy',resourceSummary(item)));if(item.description)detail.append(wbNode('small','',item.description));}l.append(check,detail);allowed.append(l);envFields.push(check);}
     if(!envFields.length)allowed.append(wbNode('small','wb-muted','Aucun environnement configuré.'));
     readGrants=await renderConnectorGrants(grants);submit.disabled=false;
   }catch(e){wbStatus(e.message);}})();
@@ -284,6 +287,26 @@ async function wbFiles(root,p,path=wb.filePath){
     }
   }catch(e){wbStatus(e.message);}
 }
+async function wbResources(root,p){
+  const section=wbNode('div','wb-resource-sections');
+  const toolbar=wbNode('div','wb-actions');
+  toolbar.append(wbButton('+ Créer ou connecter un environnement',()=>beginEnvironmentCreation({origin:'workbench',context:'Nouvel environnement partagé par '+p.name,onCreated:async item=>{
+    await attachCreatedResource(item,{projectId:p.id});wbProjectNav(p.id,'Ressources');
+  }}),true),wbButton('Inventaire',()=>openApp('environments')),wbButton('Connecteurs',()=>openApp('connectors')),wbButton('Actualiser',async()=>{await refreshWorkbench({render:false});renderWorkbenchView();}));
+  section.append(wbNode('p','small-copy','Ces accès sont hérités par les conversations du projet. Les conversations peuvent avoir leurs propres accès ou exclusions. Retirer un accès ne supprime pas la ressource.'),toolbar);
+  const capacity=wbNode('div','resource-capacity');section.append(capacity);root.append(section);renderHostCapacity(capacity);
+  try{
+    const catalog=await resourceApi();
+    if(wb.view.type!=='project'||wb.view.id!==p.id||wb.projectTab!=='Ressources'||!section.isConnected)return;
+    for(const [kind,label,items] of [['environment','Environnements',catalog.environments],['connector','Connecteurs',catalog.connectors]]){
+      const block=wbNode('div','wb-block'),choices=wbNode('div','resource-choices');
+      block.append(wbNode('h3','',label),choices);section.append(block);
+      if(kind==='environment'&&catalog.warning){choices.append(wbNode('p','chat-error',catalog.warning));continue;}
+      const read=renderResourceChoices(choices,items,p,kind,{project:true});
+      block.append(wbButton('Enregistrer '+label.toLowerCase(),async()=>{await agentApi('/projects/'+p.id+'/edit',read());await refreshWorkbench({render:false});chatToast('Ressources du projet enregistrées.');renderWorkbenchView();},true));
+    }
+  }catch(e){section.append(wbNode('p','chat-error',e.message));}
+}
 function renderWorkbenchView(){
   const root=$('wbPane'),v=wb.view;
   if(v.type==='chat')return;root.replaceChildren();
@@ -308,9 +331,10 @@ function renderWorkbenchView(){
     $('wbBreadcrumb').textContent=p.name;root.append(wbHeading(p.name,p.description),wbNode('p','small-copy',p.archived?'Projet archivé':p.conversationCount+' conversations · '+p.taskCount+' tâches · '+p.agentCount+' agents'));
     const actions=wbNode('div','wb-actions');actions.append(wbButton('+ Conversation',()=>wbFormNav('newChat',{projectId:p.id}),true),wbButton('+ Tâche',()=>wbFormNav('taskForm',{projectId:p.id})),wbButton('Modifier',()=>wbFormNav('projectForm',{id:p.id})),wbButton(p.archived?'Restaurer':'Archiver',async()=>{if(p.archived||confirm('Archiver ce projet ? Les données restent conservées.')){await agentApi('/projects/'+p.id+'/edit',{archived:!p.archived});await refreshWorkbench();}}));
     root.append(actions);const tabs=wbNode('div','wb-project-tabs');
-    for(const t of ['Conversations','Fichiers','Instructions','Tâches','Agents']){const b=wbButton(t,()=>{wb.projectTab=t;wb.filePath='';renderWorkbenchView();});b.classList.toggle('selected',t===wb.projectTab);tabs.append(b);}root.append(tabs);
+    for(const t of ['Conversations','Ressources','Fichiers','Instructions','Tâches','Agents']){const b=wbButton(t,()=>{wb.projectTab=t;wb.filePath='';renderWorkbenchView();});b.classList.toggle('selected',t===wb.projectTab);tabs.append(b);}root.append(tabs);
     if(wb.projectTab==='Conversations')wbConversationList(root,wb.conversations.filter(c=>c.projectId===p.id));
     if(wb.projectTab==='Fichiers')wbFiles(root,p);
+    if(wb.projectTab==='Ressources')wbResources(root,p);
     if(wb.projectTab==='Instructions'){const block=wbNode('div','wb-block');block.append(p.instructions?renderChatMarkdown(p.instructions):wbEmpty('Aucune instruction commune.'),wbButton('Modifier les instructions',()=>wbFormNav('projectForm',{id:p.id}),true));root.append(block);}
     if(wb.projectTab==='Tâches')wbTaskList(root,wb.tasks.filter(t=>t.projectId===p.id));
     if(wb.projectTab==='Agents')wbRunsList(root,wb.runs.filter(r=>r.projectId===p.id));

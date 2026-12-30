@@ -65,7 +65,10 @@ export function createEnvironments(docker,{sharedPath,dataDir}={}) {
     async list() {
       const rows=await docker.listContainers({all:true,filters:{label:[LABEL+'=true']}});
       const aliases=await getNames();
-      return rows.filter(row=>row.Labels?.[LABEL]==='true').map(row=>({id:row.Id,name:aliases[row.Id]||row.Labels[NAME]||row.Names[0],image:row.Image,state:row.State,status:row.Status,shared:row.Mounts?.some(m=>m.Type==='bind'&&m.Destination==='/shared'&&m.Source===sharedPath)||false}));
+      return Promise.all(rows.filter(row=>row.Labels?.[LABEL]==='true').map(async row=>{
+        const config=await docker.getContainer(row.Id).inspect().then(i=>i.HostConfig).catch(()=>null);
+        return {id:row.Id,name:aliases[row.Id]||row.Labels[NAME]||row.Names[0],image:row.Image,state:row.State,status:row.Status,memory:config?Math.round((config.Memory||0)/1048576):null,cpus:config?(config.NanoCpus||0)/1e9:null,shared:row.Mounts?.some(m=>m.Type==='bind'&&m.Destination==='/shared'&&m.Source===sharedPath)||false};
+      }));
     },
     async create(body) {
       const {name,image,memory,cpus}=options(body);
@@ -76,7 +79,7 @@ export function createEnvironments(docker,{sharedPath,dataDir}={}) {
         HostConfig:{Init:true,NetworkMode:'bridge',RestartPolicy:{Name:'unless-stopped'},Memory:memory*1048576,NanoCpus:Math.round(cpus*1e9), PidsLimit:1024,...(sharedPath?{Mounts:[{Type:'bind',Source:sharedPath,Target:'/shared'}]}:{})}
       });
       try { await c.start(); } catch(e) {await c.remove().catch(()=>{});throw e;}
-      return {id:c.id,name,image,state:'running'};
+      return {id:c.id,name,image,memory,cpus,state:'running'};
     },
     async rename(id,body){
       const name=nameOf(body?.name);

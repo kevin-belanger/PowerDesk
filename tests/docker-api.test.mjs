@@ -26,8 +26,9 @@ test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:1
     if(url.pathname==='/images/ubuntu:24.04/json'||url.pathname==='/images/ubuntu%3A24.04/json')return send(pulled?200:404,{});
     if(url.pathname==='/images/create'){pulled=true;res.writeHead(200,{'Content-Type':'application/json'});return res.end('{"status":"Downloaded"}\n');}
     if(url.pathname==='/containers/create'){config=await body();return send(201,{Id:id,Warnings:[]});}
+    if(url.pathname==='/info')return send(200,{MemTotal:8*1024**3,NCPU:4});
     if(url.pathname==='/containers/json')return send(200,config&&!removed?[{Id:id,Labels:config.Labels,Image:config.Image,State:running?'running':'exited',Names:['/powerpilot-test'],Status:running?'Up':'Exited'}]:[]);
-    if(url.pathname==='/containers/'+id+'/json')return send(200,{Config:config,State:{Running:running}});
+    if(url.pathname==='/containers/'+id+'/json')return send(200,{Config:config,HostConfig:config.HostConfig,State:{Running:running}});
     if(url.pathname==='/containers/'+id+'/start'){running=true;return send(204);}
     if(url.pathname==='/containers/'+id+'/stop'){running=false;return send(204);}
     if(url.pathname==='/containers/'+id+'/exec'){execConfig=await body();return send(201,{Id:execIds[execCount++]});}
@@ -76,6 +77,12 @@ test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:1
     assert.equal((await api('/api/environments',{name:'Agent test',image:'ubuntu:24.04'})).id,id);
     assert.equal(pulled,true);assert.equal(running,true);
     assert.equal((await api('/api/environments'))[0].name,'Agent test');
+    const project=await api('/api/agents/projects',{name:'Test ressources',environmentIds:[id]});
+    await api('/api/agents/resources/'+id+'/description',{description:'Tests Docker'});
+    const inventory=await api('/api/agents/resources');
+    const resource=inventory.environments.find(e=>e.id===id);assert.equal(resource.memory,1024);assert.equal(resource.cpus,1);assert.equal(resource.description,'Tests Docker');assert.equal(resource.projects[0].id,project.id);
+    const host=await api('/api/agents/resources/host');assert.equal(host.cpus,4);assert.equal(host.memoryTotalMiB,8192);assert.equal(host.configuredMemoryMiB,1024);
+    assert.equal((await api('/api/environments'))[0].projects[0].id,project.id);
     const ws=new WebSocket(base.replace('http','ws')+'/api/terminal/'+id,{origin:base,headers:{Cookie:cookie}});
     await new Promise((resolve,reject)=>{
       let output='',ready=false;
@@ -114,7 +121,7 @@ test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:1
     assert.deepEqual(codex,{installed:true,connected:true,method:'chatgpt',email:'demo@example.com',subscription:'plus'});
     assert.equal(execConfig.Tty,false);assert.equal(execConfig.AttachStdin,true);
     await api('/api/environments/'+id+'/stop',{});assert.equal(running,false);
-    await api('/api/environments/'+id+'/delete',{});assert.equal(removed,true);
+    await api('/api/environments/'+id+'/delete',{});assert.equal(removed,true);assert.deepEqual((await api('/api/agents/projects/'+project.id)).environmentIds,[]);
   }finally{
     if(child&&child.exitCode===null){const ended=once(child,'exit');child.kill();await ended;}
     for(const sock of sockets)sock.destroy();

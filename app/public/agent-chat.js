@@ -160,6 +160,7 @@ async function makeBranch(chat,index,{draft='',send=false}={}){
 }
 function renderChatRecord(chat,c){
   if(!chatWindows.has(chat.id))return;
+  const oldResources=JSON.stringify([chat.record.environmentIds,chat.record.connectorGrants,chat.record.excludedEnvironmentIds,chat.record.excludedConnectorIds,chat.record.projectResources]);
   const previousAccount=chat.record.accountId,previousStatus=chat.record.status;chat.record=c;const r=chat.r;
   r('title').textContent=c.name;r('name').textContent=c.name;chat.w.setAttribute('aria-label',c.name);chat.w.dataset.status=c.approvals?.length?'Autorisation requise':chatStates[c.status]||c.status;
   r('identity').textContent=(c.accountId?c.accountName+' · '+engineLabel(c.provider):'Aucun moteur attribué')+(c.project?' · '+c.project:'');r('state').textContent=chatStates[c.status]||c.status;r('state').dataset.state=c.status;r('state').hidden=c.status==='sleeping';r('state').title=chatStates[c.status]||c.status;
@@ -192,6 +193,8 @@ function renderChatRecord(chat,c){
     chat.signature=signature;if(bottom)jumpChat(chat);else {transcript.scrollTop=scrollTop;r('jump').hidden=false;}
   }
   renderChatApproval(chat);
+  const newResources=JSON.stringify([c.environmentIds,c.connectorGrants,c.excludedEnvironmentIds,c.excludedConnectorIds,c.projectResources]);
+  if(oldResources!==newResources&&['environments','connectors'].includes(chat.panel)){chat.panelToken++;if(chat.panel==='environments')renderChatEnvironments(chat);else renderChatConnectors(chat);}
   if(chat.panel==='activity')renderActivity(chat);
   if(chat.panel==='engine'&&!chat.changingEngine){
     if(!chat.enginePanel||previousAccount!==c.accountId)renderEnginePanel(chat);
@@ -331,9 +334,10 @@ function renderChatApproval(chat){
     if(choices){
       input=chatNode('select');const empty=chatNode('option','','Choisir…');empty.value='';input.append(empty);
       for(const [i,value] of choices.entries()){const opt=chatNode('option','',definition.enumNames?.[i]||definition.oneOf?.[i]?.title||String(value));opt.value=String(i);input.append(opt);}
+      if(definition.default!==undefined&&choices.includes(definition.default))input.value=String(choices.indexOf(definition.default));
       input.required=true;fields.push({key,value:()=>input.value===''?undefined:choices[Number(input.value)]});
     }else{
-      input=chatNode('input');input.type=definition.type==='boolean'?'checkbox':['integer','number'].includes(definition.type)?'number':'text';input.required=definition.type!=='boolean'&&(p.schema.required||[]).includes(key);if(input.type==='number')input.step=definition.type==='integer'?'1':'any';if(input.type==='text')input.maxLength=definition.maxLength||4000;
+      input=chatNode('input');input.type=definition.type==='boolean'?'checkbox':['integer','number'].includes(definition.type)?'number':'text';input.required=definition.type!=='boolean'&&(p.schema.required||[]).includes(key);if(input.type==='number')input.step=definition.type==='integer'?'1':'any';if(input.type==='text')input.maxLength=definition.maxLength||4000;if(definition.default!==undefined){if(input.type==='checkbox')input.checked=!!definition.default;else input.value=String(definition.default);}
       fields.push({key,value:()=>input.type==='checkbox'?input.checked:input.value===''?undefined:input.type==='number'?Number(input.value):input.value});
     }
     wrap.append(input);form.append(wrap);
@@ -342,7 +346,7 @@ function renderChatApproval(chat){
     try{
       const content=Object.fromEntries(fields.map(f=>[f.key,f.value()]).filter(([,v])=>v!==undefined));
       await agentApi(chatPath(chat.id,'approval'),{id:p.id,action,...(action==='accept'?{content}:{})});
-      root.hidden=true;chatFeedback(chat);await refreshChat(chat);
+      root.hidden=true;chatFeedback(chat);await refreshChat(chat);if(typeof refreshWorkbench==='function')refreshWorkbench({render:false});
     }catch(e){chatFeedback(chat,e.message);}
   };
   const buttons=chatNode('div','ai-actions'),yes=chatNode('button','button','Confirmer le choix');yes.type='submit';
@@ -521,26 +525,41 @@ async function renderModelSettings(chat,panel,c,state){
   engineOption(model,custom,'Autre modèle…');
   model.value=current?(models.some(m=>m.id===current)?current:custom):'';manual.value=current;setEfforts(chat.record.effort||'');ready=true;state.modelSync();
 }
-async function renderChatEnvironments(chat){
-  const panel=chat.r('panelContent'),token=chat.panelToken;
-  panel.replaceChildren(chatButton('Gérer les environnements',()=>openApp('environments')),chatNode('p','small-copy','Chargement…'));
+async function renderChatResourcePanel(chat,kind){
+  const panel=chat.r('panelContent'),token=chat.panelToken,environment=kind==='environment';
+  const controls=chatNode('div','chat-file-toolbar'),choices=chatNode('div','resource-choices');
+  controls.append(chatButton(environment?'Inventaire des environnements':'Gérer les connecteurs',()=>{openApp(environment?'environments':'connectors');}));
+  if(chat.record.projectId)controls.append(chatButton('Ressources du projet',()=>wbProjectNav(chat.record.projectId,'Ressources')));
+  panel.replaceChildren(controls);
+  if(chat.record.projectResources)panel.append(chatNode('p','small-copy','Les ressources du projet sont héritées. Tu peux exclure une ressource ou définir un accès propre à cette conversation.'));
+  if(environment){
+    const create=chatNode('div','resource-create-actions');
+    const scope=chatNode('select');
+    resourceOption(scope,'conversation','Cette conversation');
+    if(chat.record.projectId&&chat.record.inheritProjectResources!==false)resourceOption(scope,'project','Projet · '+chat.record.project);
+    scope.value='conversation';
+    create.append(scope,chatButton('+ Créer ou connecter',()=>{
+      const target=scope.value==='project'?chat.record.projectId:null;
+      beginEnvironmentCreation({origin:'workbench',context:target?'Nouvel environnement du projet '+chat.record.project:'Nouvel environnement pour '+chat.record.name,onCreated:async item=>{
+        await attachCreatedResource(item,{conversationId:chat.id,projectId:target});
+        await openChat(chat.id);await refreshChat(chat);if(chat.panel==='environments'){chat.panelToken++;renderChatEnvironments(chat);}
+      }});
+    },'button'));panel.append(create);
+  }
+  panel.append(choices);
+  choices.append(chatNode('p','small-copy','Chargement…'));
   try{
-    const envs=(await Promise.all([envApi('/api/environments'),envApi('/api/remote-environments')])).flat();
+    const catalog=await resourceApi();
     if(chat.panelToken!==token)return;
-    const allowed=chatNode('div','chat-allowed'),permitted=new Set(chat.record.environmentIds||[]);
-    for(const item of envs.filter(e=>e.state!=='unconfigured')){const label=chatNode('label'),check=chatNode('input');check.type='checkbox';check.value=item.id;check.checked=permitted.has(item.id);label.append(check,document.createTextNode(item.name));allowed.append(label);}
-    if(!allowed.children.length)allowed.append(chatNode('p','small-copy','Aucun environnement configuré.'));
-    panel.replaceChildren(chatButton('Gérer les environnements',()=>openApp('environments')),allowed,chatSaveButton(chat,'Enregistrer les accès',()=>({environmentIds:[...allowed.querySelectorAll('input:checked')].map(x=>x.value)})));
-  }catch(e){if(chat.panelToken===token)panel.append(chatNode('p','chat-error',e.message));}
+    const items=environment?catalog.environments:catalog.connectors;
+    if(!Array.isArray(items))throw Error('Inventaire indisponible.');
+    if(environment&&catalog.warning)throw Error(catalog.warning);
+    const read=renderResourceChoices(choices,items,chat.record,kind);
+    panel.append(chatSaveButton(chat,'Enregistrer les accès',read));
+  }catch(e){if(chat.panelToken===token)choices.replaceChildren(chatNode('p','chat-error',e.message));}
 }
-async function renderChatConnectors(chat){
-  const panel=chat.r('panelContent'),token=chat.panelToken,choices=chatNode('div','connector-grants');
-  panel.replaceChildren(chatButton('Gérer les connecteurs',()=>openApp('connectors')),choices);
-  const readGrants=await renderConnectorGrants(choices,chat.record.connectorGrants||[]);
-  if(chat.panelToken!==token)return;
-  const save=chatSaveButton(chat,'Enregistrer les accès',()=>{const grants=readGrants();return grants?{connectorGrants:grants}:null;});
-  save.disabled=readGrants()===undefined;panel.append(save);
-}
+const renderChatEnvironments=chat=>renderChatResourcePanel(chat,'environment');
+const renderChatConnectors=chat=>renderChatResourcePanel(chat,'connector');
 async function renderChatConfig(chat){
   const c=chat.record,panel=chat.r('panelContent'),token=chat.panelToken;panel.replaceChildren();
   const name=chatField(panel,'Nom',c.name),project=chatField(panel,'Projet','','select');
