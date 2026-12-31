@@ -81,7 +81,7 @@
           <p id="transcriptionModelInfo" class="small-copy"></p>
           <p id="transcriptionLocalStatus" class="small-copy" role="status"></p>
           <div class="transcription-actions"><button type="button" class="button secondary" id="transcriptionPrepare">Télécharger le modèle</button><button type="button" class="button secondary" id="transcriptionRemove">Supprimer le modèle</button></div>
-          <p class="small-copy">Le modèle reste chargé en mémoire en mode Toujours actif. En mode À la demande, il se charge dès le début d’une dictée et se décharge après 15 minutes sans dictée.</p>
+          <p class="small-copy">Les phrases sont transcrites progressivement à chaque pause naturelle. Le modèle reste chargé en mémoire en mode Toujours actif. En mode À la demande, il se charge dès le début d’une dictée et se décharge après 15 minutes sans dictée.</p>
         </div>
         <div id="transcriptionOpenai" class="transcription-fields" hidden>
           <label>Modèle<select id="transcriptionOpenaiModel"><option value="gpt-live-transcribe">gpt-live-transcribe — continu</option><option value="gpt-transcribe">gpt-transcribe — après la dictée</option><option value="gpt-4o-mini-transcribe">gpt-4o-mini-transcribe</option><option value="gpt-4o-transcribe">gpt-4o-transcribe</option></select></label>

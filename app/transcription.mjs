@@ -2,6 +2,7 @@ import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {createWhisperRuntime,whisperModels} from './transcription-runtime.mjs';
+import {createPcmSegmenter,MAX_BATCH_BYTES} from './transcription-segments.mjs';
 
 const RATE=24000,MAX_SECONDS=180,MAX_BYTES=RATE*2*MAX_SECONDS;
 const fail=(status,message)=>Object.assign(Error(message),{status});
@@ -131,41 +132,69 @@ export async function createTranscription(dataDir,{docker,hostDir,WebSocket,fetc
     const tell=msg=>{if(ws.readyState===1)ws.send(JSON.stringify(msg));};
     if(config.active==='off'){tell({type:'error',message:'Active un transcripteur dans Paramètres → Transcription.'});ws.close();return;}
     let job;try{job=begin();}catch(e){tell({type:'error',message:e.message});ws.close();return;}
-    const chosen=structuredClone(config),chunks=[];
-    let size=0,state='starting',realtime,started=Date.now(),closed=false,working=false,timer,interim='';
+    const chosen=structuredClone(config),chunks=[],queue=[];
+    // Do not change the request count or billing of generic HTTP APIs. Whisper
+    // endpoints support progressive phrases; native OpenAI Realtime is unchanged.
+    const segmented=chosen.active==='local'||chosen.active==='remote'&&chosen.remote.protocol==='whisper';
+    const segmenter=segmented?createPcmSegmenter(enqueue):null;
+    let size=0,state='starting',realtime,started=Date.now(),stoppedAt=0,closed=false,working=false,timer,interim='',transcript='';
     const cleanup=()=>{
-      if(closed)return;closed=true;clearTimeout(timer);chunks.length=0;job.abort();realtime?.close();
+      if(closed)return;closed=true;clearTimeout(timer);chunks.length=0;queue.length=0;segmenter?.clear();job.abort();realtime?.close();
       if(!working)release(job);
     };
     const close=(type,message,extra={})=>{
       tell({type,...(type==='error'?{message}:{}),...extra});
       cleanup();ws.close();
     };
-    const arm=(ms,message)=>{clearTimeout(timer);timer=setTimeout(()=>close('error',message),ms);};
-    function ready(){if(closed)return;state='recording';started=Date.now();arm((MAX_SECONDS+10)*1000,'Durée maximale de la dictée atteinte.');tell({type:'ready',mode:chosen.active==='openai'?'stream':'batch',maxSeconds:MAX_SECONDS});}
-    function finish(text){if(closed)return;close('final','',{text:String(text).slice(0,30000),seconds:Number((size/(RATE*2)).toFixed(1)),elapsedMs:Date.now()-started});}
+    const arm=(ms,message)=>{clearTimeout(timer);timer=setTimeout(()=>failDictation(message),ms);};
+    function ready(){if(closed)return;state='recording';started=Date.now();arm((MAX_SECONDS+10)*1000,'Durée maximale de la dictée atteinte.');tell({type:'ready',mode:chosen.active==='openai'?'stream':segmented?'segments':'batch',maxSeconds:MAX_SECONDS});}
+    function result(text){return {text:String(text).slice(0,30000),seconds:Number((size/(RATE*2)).toFixed(1)),elapsedMs:Date.now()-started,tailMs:stoppedAt?Date.now()-stoppedAt:0};}
+    function finish(text){if(!closed)close('final','',result(text));}
+    function failDictation(message){
+      if(!closed)close('error',message,segmented&&transcript?{...result(transcript),incomplete:true}:{});
+    }
+    function enqueue(pcm){
+      if(closed||!pcm.length)return;
+      queue.push(pcm);void drain();
+    }
+    async function drain(){
+      if(working||closed)return;
+      working=true;
+      try{
+        while(queue.length&&!closed){
+          const batch=[queue.shift()];let length=batch[0].length;
+          // If the CPU is behind, merge already-queued phrases (up to 24 s)
+          // instead of increasing the number of Whisper calls. No overlap or loss.
+          while(segmented&&queue.length&&length+queue[0].length<=MAX_BATCH_BYTES){
+            const next=queue.shift();batch.push(next);length+=next.length;
+          }
+          const pcm=batch.length===1?batch[0]:Buffer.concat(batch,length);
+          const text=chosen.active==='local'?await runtime.run({...chosen.local,language:chosen.language,wav:pcmWav(pcm,16000),signal:job.signal,progress:message=>tell({type:'status',message})}):await remoteTranscript(chosen,pcm,job.signal,fetcher);
+          if(closed)break;
+          if(text?.trim())transcript=[transcript,text.trim()].filter(Boolean).join(' ').slice(0,30000);
+          if(segmented)tell({type:'partial',text:transcript});
+        }
+        if(!closed&&state==='processing')finish(transcript);
+      }catch(e){failDictation(e.status?e.message:'La transcription a échoué.');}
+      finally{working=false;if(closed)release(job);}
+    }
     ws.on('close',cleanup);ws.on('error',cleanup);
-    ws.on('message',async(raw,binary)=>{
+    ws.on('message',(raw,binary)=>{
       if(closed)return;
       if(binary){
         if(state!=='recording')return;
-        if(raw.length%2||size+raw.length>MAX_BYTES){close('error','Durée maximale de la dictée atteinte.');return;}
+        if(raw.length%2||size+raw.length>MAX_BYTES){failDictation('Durée maximale de la dictée atteinte.');return;}
         size+=raw.length;
-        try{if(realtime)realtime.append(raw);else chunks.push(Buffer.from(raw));}catch(e){close('error',e.message);}return;
+        try{if(realtime)realtime.append(raw);else if(segmenter)segmenter.append(raw);else chunks.push(Buffer.from(raw));}catch(e){failDictation(e.message);}return;
       }
       let msg;try{msg=JSON.parse(raw.toString());}catch{return;}
       if(msg.type==='cancel'){close('cancelled');return;}
       if(msg.type!=='stop'||state!=='recording')return;
-      if(size<RATE*2/10){close('error','Dictée trop courte.');return;}
-      state='processing';tell({type:'processing'});arm(15*60*1000,'La transcription a pris trop de temps.');
-      if(realtime){try{realtime.finish();arm(90000,'OpenAI n’a pas terminé la transcription.');}catch(e){close('error',e.message);}return;}
-      working=true;
-      try{
-        const pcm=Buffer.concat(chunks);chunks.length=0;
-        const text=chosen.active==='local'?await runtime.run({...chosen.local,language:chosen.language,wav:pcmWav(pcm,16000),signal:job.signal,progress:message=>tell({type:'status',message})}):await remoteTranscript(chosen,pcm,job.signal,fetcher);
-        finish(text);
-      }catch(e){if(!closed)close('error',e.status?e.message:'La transcription a échoué.');}
-      finally{working=false;release(job);}
+      if(size<RATE*2/10){failDictation('Dictée trop courte.');return;}
+      stoppedAt=Date.now();state='processing';tell({type:'processing'});arm(15*60*1000,'La transcription a pris trop de temps.');
+      if(realtime){try{realtime.finish();arm(90000,'OpenAI n’a pas terminé la transcription.');}catch(e){failDictation(e.message);}return;}
+      if(segmenter){segmenter.finish();void drain();}
+      else{const pcm=Buffer.concat(chunks);chunks.length=0;enqueue(pcm);}
     });
     arm(30000,'Le transcripteur ne répond pas.');
     if(chosen.active==='openai'){

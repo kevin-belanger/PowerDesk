@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {EventEmitter} from 'node:events';
 import {createTranscription,pcmWav,openRealtime,remoteTranscript} from '../app/transcription.mjs';
 import {createWhisperRuntime} from '../app/transcription-runtime.mjs';
+import {createPcmSegmenter} from '../app/transcription-segments.mjs';
 
 class Socket extends EventEmitter{
   readyState=1;sent=[];
@@ -15,7 +16,12 @@ class Socket extends EventEmitter{
   command(type){this.emit('message',Buffer.from(JSON.stringify({type})),false);}
   audio(buffer){this.emit('message',buffer,true);}
 }
-const audio=Buffer.alloc(24000*2);
+function pcm(seconds,amplitude=1200){
+  const data=Buffer.alloc(Math.round(seconds*24000)*2);
+  for(let i=0;i<data.length;i+=2)data.writeInt16LE(i%8<4?amplitude:-amplitude,i);
+  return data;
+}
+const audio=pcm(1);
 const tick=()=>new Promise(r=>setImmediate(r));
 const temp=async fn=>{const dir=await mkdtemp(join(tmpdir(),'pp-dictation-'));try{await fn(dir);}finally{await rm(dir,{recursive:true,force:true});}};
 
@@ -123,4 +129,71 @@ test('Whisper : échec de chargement et nettoyage de la référence au serveur',
   const runtime=createWhisperRuntime(fake,dir,'/host',{fetcher:async()=>new Response('',{status:503})});
   await runtime.cleanup();await assert.rejects(()=>runtime.ensure({model:'base',threads:1}),/s’est arrêté/);assert.equal(runtime.status().state,'error');assert.equal(removed,1);
   await runtime.stop();assert.equal(runtime.status().state,'stopped');
+}));
+
+test('VAD léger : pauses, fin de dictée, silence et durée maximale sans recouvrement',()=>{
+  const parts=[],s=createPcmSegmenter(p=>parts.push(p));
+  s.append(pcm(2,0));assert.equal(parts.length,0);
+  // 2.4 s of speech, then a pause, using irregular WebSocket frame sizes.
+  const a=Buffer.concat([pcm(2.4,1400),pcm(1,0)]);
+  for(let i=0;i<a.length;i+=3456)s.append(a.subarray(i,i+3456));
+  assert.equal(parts.length,1);
+  assert.ok(parts[0].length<=3.1*48000);assert.ok(parts[0].includes(Buffer.from([0x78,0x05])));
+  s.append(pcm(.65,1600));s.finish();assert.equal(parts.length,2);
+  s.finish();assert.equal(parts.length,2);
+  const long=[],l=createPcmSegmenter(p=>long.push(p));l.append(pcm(25));l.finish();
+  assert.deepEqual(long.map(b=>b.length),[12*48000,12*48000,48000]);
+  assert.equal(Buffer.concat(long).length,25*48000);
+  const silent=[],q=createPcmSegmenter(p=>silent.push(p));q.append(pcm(5,0));q.finish();assert.equal(silent.length,0);
+});
+test('Whisper progressif : texte avant arrêt, dernier segment et aucune transcription du silence',()=>temp(async dir=>{
+  let count=0;const runtime={cleanup:async()=>{},installed:async()=>[],status:()=>({state:'ready'}),ensure:async()=>{},stop:async()=>{},run:async()=>['Bonjour.','Encore une phrase.'][count++]};
+  const manager=await createTranscription(dir,{runtime});
+  await manager.save({active:'local'});
+  const ws=new Socket();manager.connect(ws);assert.equal(ws.sent[0].mode,'segments');
+  ws.audio(pcm(2.5));ws.audio(pcm(1,0));await tick();
+  assert.equal(ws.sent.at(-1).type,'partial');assert.equal(ws.sent.at(-1).text,'Bonjour.');
+  assert.equal((await manager.get()).busy,true);
+  ws.audio(pcm(.8));ws.command('stop');await tick();
+  assert.equal(ws.sent.at(-1).type,'final');assert.equal(ws.sent.at(-1).text,'Bonjour. Encore une phrase.');assert.equal(count,2);
+  const blank=new Socket();manager.connect(blank);blank.audio(pcm(4,0));blank.command('stop');await tick();
+  assert.equal(blank.sent.at(-1).type,'final');assert.equal(blank.sent.at(-1).text,'');assert.equal(count,2);
+  await manager.close();
+}));
+test('Whisper lent : segments en attente regroupés, aucun appel parallèle, annulation et conservation du texte reconnu',()=>temp(async dir=>{
+  let release,active=0,maxActive=0,calls=0,fail=false;
+  const runtime={cleanup:async()=>{},installed:async()=>[],status:()=>({state:'ready'}),ensure:async()=>{},stop:async()=>{},run:async({wav,signal})=>{
+    active++;maxActive=Math.max(maxActive,active);const id=++calls;
+    try{
+      if(id===1)await new Promise(r=>{release=r;}); // user keeps speaking during inference
+      if(fail)throw Object.assign(Error('Serveur momentanément indisponible.'),{status:502});
+      if(id===2)assert.ok(wav.readUInt32LE(40)>5*32000);
+      return 'Segment '+id+'.';
+    }finally{active--;}
+  }};
+  const manager=await createTranscription(dir,{runtime});await manager.save({active:'local'});
+  const ws=new Socket();manager.connect(ws);
+  const phrase=Buffer.concat([pcm(2.5),pcm(1,0)]);
+  ws.audio(phrase);await tick();assert.equal(calls,1);
+  ws.audio(phrase);ws.audio(phrase);ws.audio(pcm(1));ws.command('stop');assert.equal(calls,1);
+  release();await tick();await tick();assert.equal(calls,2);assert.equal(maxActive,1);
+  assert.equal(ws.sent.at(-1).text,'Segment 1. Segment 2.');
+  const second=new Socket();manager.connect(second);second.audio(phrase);await tick();
+  assert.equal(second.sent.at(-1).text,'Segment 3.');
+  fail=true;second.audio(pcm(1));second.command('stop');await tick();
+  assert.equal(second.sent.at(-1).type,'error');assert.equal(second.sent.at(-1).text,'Segment 3.');assert.equal(second.sent.at(-1).incomplete,true);
+  fail=false;const cancel=new Socket();manager.connect(cancel);cancel.audio(pcm(.5));cancel.command('cancel');await tick();
+  assert.equal(cancel.sent.at(-1).type,'cancelled');assert.equal(calls,4);
+  await manager.close();
+}));
+test('Whisper distant : même segmentation progressive via /inference, sans modifier le mode HTTP générique',()=>temp(async dir=>{
+  let calls=0;const runtime={cleanup:async()=>{},installed:async()=>[],status:()=>({state:'stopped'}),stop:async()=>{}};
+  const manager=await createTranscription(dir,{runtime,fetcher:async(url,opts)=>{
+    assert.equal(url,'http://example.test:8080/inference');assert.equal(opts.body.get('language'),'fr');
+    return Response.json({text:'Phrase '+(++calls)});
+  }});
+  await manager.save({active:'remote',remote:{protocol:'whisper',url:'http://example.test:8080/inference'}});
+  const w=new Socket();manager.connect(w);assert.equal(w.sent[0].mode,'segments');w.audio(Buffer.concat([pcm(2.5),pcm(1,0)]));await tick();assert.equal(w.sent.at(-1).text,'Phrase 1');
+  w.audio(pcm(.8));w.command('stop');await tick();assert.equal(w.sent.at(-1).text,'Phrase 1 Phrase 2');
+  await manager.close();
 }));

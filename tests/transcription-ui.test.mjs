@@ -41,7 +41,8 @@ test('Dictée interface : brouillon préservé, arrêt, annulation et fermeture 
   const roles=new Map(),chat={record:{archived:false},r:role=>{if(!roles.has(role))roles.set(role,element());return roles.get(role);}};
   chat.r('prompt').value='Déjà écrit.';chat.r('prompt').addEventListener('input',()=>changes++);
   context.bindChatDictation(chat);chat.r('dictation').listeners.click();await new Promise(r=>setImmediate(r));
-  socket.message({type:'ready',maxSeconds:180});assert.equal(chat.dictationPhase,'recording');
+  socket.message({type:'ready',mode:'segments',maxSeconds:180});assert.equal(chat.dictationPhase,'recording');
+  socket.message({type:'status',message:'Transcription Whisper…'});assert.equal(chat.dictationPhase,'recording');
   node.port.onmessage({data:new ArrayBuffer(4800)});assert.equal(socket.sent[0].byteLength,4800);
   socket.message({type:'partial',text:'aperçu'});assert.equal(chat.r('dictationPreview').textContent,'aperçu');
   chat.r('dictation').listeners.click();assert.equal(JSON.parse(socket.sent.at(-1)).type,'stop');
