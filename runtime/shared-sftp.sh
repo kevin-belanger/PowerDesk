@@ -22,7 +22,7 @@ chmod 2775 /srv/shared
 chmod 700 /control
 # Les fichiers créés par root dans les conteneurs héritent de droits d'écriture
 # pour l'utilisateur du service (sauf permissions explicitement restrictives).
-setfacl -m "u:$uid:rwx,d:u:$uid:rwx,d:g::rwx,d:o::rx" /srv/shared
+setfacl -m "u:$uid:rwx,d:u:$uid:rwx,d:g::rwx,d:o::rx" /srv/shared || echo "ACL facultatives indisponibles sur ce montage."
 [ -f /keys/host_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -f /keys/host_ed25519
 cp /keys/host_ed25519.pub /control/host.pub.tmp
 chown "$uid:$gid" /control/host.pub.tmp

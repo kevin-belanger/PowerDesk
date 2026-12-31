@@ -106,12 +106,12 @@ test('Git : helpers Docker séparés, secret isolé et réseau désactivé pour 
   await runner.run('git-workspace',['local-bundle',workspaceId,'repo','https://example.com/project.git','main'],{stage:'/data/connectors/jobs/git-a/exchange',writable:true});
   assert.equal(containers[0].HostConfig.NetworkMode,'bridge');
   assert.ok(!containers[0].HostConfig.Mounts.some(m=>m.Type==='volume'));
-  assert.equal(containers[1].User,'1000:1000');
+  assert.equal(containers[1].User,process.getuid()+':'+process.getgid());
   assert.equal(containers[1].HostConfig.NetworkMode,'none');
   assert.deepEqual(containers[1].HostConfig.Mounts.map(m=>[m.Source,m.Target,m.ReadOnly]),[
     ['/srv/pilot/data/connectors/jobs/git-a/exchange','/exchange',true],
     ['/srv/pilot/app/connector-git.sh','/git-worker.sh',true],
-    ['powerpilot-ai-conversations','/conversations',undefined]
+    ['/srv/pilot/data/conversations','/conversations',undefined]
   ]);
   assert.equal(containers[2].HostConfig.Mounts[0].ReadOnly,false);
 });

@@ -1,7 +1,7 @@
 import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {createWhisperRuntime,whisperModels} from './transcription-runtime.mjs';
+import {createNativeWhisperRuntime,whisperModels} from './infrastructure/whisper.mjs';
 import {createPcmSegmenter,MAX_BATCH_BYTES} from './transcription-segments.mjs';
 
 const RATE=24000,MAX_SECONDS=180,MAX_BYTES=RATE*2*MAX_SECONDS;
@@ -89,7 +89,7 @@ export function openRealtime(config,WebSocket,{ready,partial,final,error}){
   };
 }
 
-export async function createTranscription(dataDir,{docker,hostDir,WebSocket,fetcher=fetch,idleMs=15*60*1000,runtime=createWhisperRuntime(docker,dataDir,hostDir)}={}){
+export async function createTranscription(dataDir,{docker,hostDir,WebSocket,fetcher=fetch,idleMs=15*60*1000,runtime=createNativeWhisperRuntime(dataDir)}={}){
   const dir=resolve(dataDir,'transcription'),file=resolve(dir,'settings.json');
   await mkdir(dir,{recursive:true,mode:0o700});
   await runtime.cleanup();

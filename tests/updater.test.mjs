@@ -19,7 +19,7 @@ let cookie='';
 const request=(url,opts={})=>fetch(url,{...opts,headers:{...opts.headers,Cookie:cookie}});
 const json=async url=>{const r=await request(url);assert.equal(r.status,200);return r.json()};
 const post=async(url,body)=>request(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
-test('mise à jour Git réelle, persistance, refus du déploiement modifié et restauration', {timeout:90000}, async()=>{
+test('mise à jour native Git réelle, dépendances, persistance, déploiement et restauration', {timeout:90000}, async()=>{
   const root=await mkdtemp(join(tmpdir(),'powerpilot-updater-test-'));
   const source=join(root,'publish'), work=join(root,'installed'), remote=join(root,'remote.git'), data=join(work,'data');
   const logs=[];const children=[];
@@ -29,6 +29,7 @@ test('mise à jour Git réelle, persistance, refus du déploiement modifié et r
     git(source,'config','user.email','test@example.test');git(source,'config','user.name','Test');
     await cp(resolve('app'),join(source,'app'),{recursive:true,filter:src=>!src.split('/').includes('node_modules')});await cp(resolve('runtime'),join(source,'runtime'),{recursive:true});
     await writeFile(join(source,'app/VERSION'),'0.0.10\n');
+    await writeFile(join(source,'runtime/native-setup.sh'),'#!/bin/sh\necho setup >> data/setup.log\n');
     await writeFile(join(source,'.gitignore'),'data/\n');await writeFile(join(source,'compose.yaml'),'# baseline\n');
     git(source,'add','.');git(source,'commit','-m','baseline');git(source,'remote','add','origin',remote);git(source,'push','-u','origin','main');
     git(root,'clone','-b','main',remote,work);await mkdir(data);const password=await createAdmin(data);
@@ -55,8 +56,11 @@ test('mise à jour Git réelle, persistance, refus du déploiement modifié et r
     // Remplace le commit volontairement défectueux par une nouvelle révision saine, puis change le déploiement.
     await cp(join(work,'app/server.mjs'),join(source,'app/server.mjs'));await writeFile(join(source,'compose.yaml'),'# new runtime\n');git(source,'add','.');git(source,'commit','-m','runtime change');git(source,'push');
     assert.equal((await post(base+'/api/update',{action:'check'})).status,202);
-    await until(async()=>{const d=await json(base+'/api/update');return d.state==='manual'});
-    assert.equal(git(work,'rev-parse','HEAD'),before);
+    const deployable=await until(async()=>{const d=await json(base+'/api/update');return d.state==='available'&&d});
+    assert.equal((await post(base+'/api/update',{action:'apply',commit:deployable.latest})).status,202);
+    await until(async()=>{const d=await json(base+'/api/update');return d.state==='current'&&d.version==='0.0.12'});
+    assert.notEqual(git(work,'rev-parse','HEAD'),before);
+    assert.ok((await readFile(join(data,'setup.log'),'utf8')).split('setup').length>=4);
   }catch(err){console.error(logs.join(''));throw err}
   finally{
     for(const child of children){if(child.exitCode===null){try{process.kill(-child.pid,'SIGTERM')}catch{}}}

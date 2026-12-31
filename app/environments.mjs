@@ -1,3 +1,4 @@
+import {requireDocker} from './infrastructure/host.mjs';
 import { PassThrough } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { readFile,writeFile,rename,unlink } from 'node:fs/promises';
@@ -55,6 +56,7 @@ export function createEnvironments(docker,{sharedPath,dataDir}={}) {
   }
   async function owned(id) {
     if(!/^[a-f0-9]{64}$/.test(id||'')) throw fail(404,'Environnement introuvable');
+    requireDocker(docker);
     const container=docker.getContainer(id);
     let info;
     try {info=await container.inspect();}catch(e){if(e.statusCode===404)throw fail(404,'Environnement introuvable');throw e;}
@@ -63,6 +65,7 @@ export function createEnvironments(docker,{sharedPath,dataDir}={}) {
   }
   return {
     async list() {
+      if(!docker)return [];
       const rows=await docker.listContainers({all:true,filters:{label:[LABEL+'=true']}});
       const aliases=await getNames();
       return Promise.all(rows.filter(row=>row.Labels?.[LABEL]==='true').map(async row=>{
@@ -72,6 +75,7 @@ export function createEnvironments(docker,{sharedPath,dataDir}={}) {
     },
     async create(body) {
       const {name,image,memory,cpus}=options(body);
+      requireDocker(docker);
       await pull(image);
       const c=await docker.createContainer({
         name:'powerpilot-env-'+randomUUID(),Image:image,Labels:{[LABEL]:'true',[NAME]:name},

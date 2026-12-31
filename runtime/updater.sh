@@ -4,8 +4,6 @@ repo="${POWERPILOT_REPO:-/repo}"
 state="${POWERPILOT_STATE:-/data/update}"
 interval="${POWERPILOT_CHECK_INTERVAL:-120}"
 timeout_seconds="${POWERPILOT_HEALTH_TIMEOUT:-60}"
-full_update="${POWERPILOT_FULL_UPDATE:-0}"
-job_name=powerpilot-ai-update-job
 export GIT_TERMINAL_PROMPT=0
 cd "$repo"
 while [ ! -d "$state" ]; do sleep 1; done
@@ -16,11 +14,6 @@ status() {
   mv -f "$state/.status.$$" "$state/status"
 }
 git_run() { git -c core.hooksPath=/dev/null "$@"; }
-compose() { docker compose --project-directory "$repo" -f "$repo/compose.yaml" "$@"; }
-job_active() {
-  [ "$full_update" = 1 ] &&
-    [ "$(docker inspect --format '{{.State.Running}}' "$job_name" 2>/dev/null || true)" = true ]
-}
 allowed_origin() {
   case "$(git_run remote get-url origin 2>/dev/null || true)" in
     https://github.com/kevin-belanger/PowerDesk.git|https://github.com/kevin-belanger/PowerDesk|https://github.com/kevin-belanger/PowerPilot-AI.git|https://github.com/kevin-belanger/PowerPilot-AI) return 0 ;;
@@ -33,7 +26,7 @@ check() {
   status checking 'Vérification du dépôt Git…'
   if ! allowed_origin; then status error 'Origine Git non reconnue. Vérifie le dépôt depuis le terminal.'; return 1; fi
   if [ "$(git_run branch --show-current)" != main ]; then status manual 'La mise à jour Web requiert la branche main.'; return 1; fi
-  if ! timeout 30 git -c core.hooksPath=/dev/null fetch --quiet origin refs/heads/main:refs/remotes/origin/main; then
+  if ! git -c http.lowSpeedLimit=100 -c http.lowSpeedTime=30 -c core.hooksPath=/dev/null fetch --quiet origin refs/heads/main:refs/remotes/origin/main; then
     status error 'Impossible de joindre GitHub. Réessaie plus tard.'; return 1
   fi
   latest=$(git_run rev-parse refs/remotes/origin/main)
@@ -41,16 +34,6 @@ check() {
   if [ "$current" = "$latest" ]; then status current 'PowerPilot AI est à jour.'; return 0; fi
   if ! git_run merge-base --is-ancestor "$current" "$latest"; then status manual 'Historique Git divergent. Intervention manuelle nécessaire.'; return 1; fi
   if [ -n "$(git_run status --porcelain --untracked-files=no)" ]; then status manual 'Modifications locales détectées. La mise à jour Web est bloquée.'; return 1; fi
-  # En mode de développement sans Docker, seul le redémarrage du processus Web est possible.
-  if [ "$full_update" != 1 ]; then
-    for path in $(git_run diff --name-only "$current" "$latest"); do
-      case "$path" in app/package.json|app/package-lock.json)
-        status manual 'Les dépendances changent. Lance sh powerpilot update.'; return 1 ;;
-        app/*|README.md|tests/*|.gitignore) ;; *)
-        status manual 'Cette version modifie le déploiement. Lance sh powerpilot update.'; return 1 ;;
-      esac
-    done
-  fi
   status available 'Nouvelle version disponible.'
 }
 wait_for_app() {
@@ -58,25 +41,17 @@ wait_for_app() {
   tries=0
   while [ "$tries" -lt "$timeout_seconds" ]; do
     [ "$(cat "$state/active" 2>/dev/null || true)" = "$target" ] && return 0
-    sleep 1; tries=$((tries + 1))
+    atomic heartbeat "$(date +%s)"; sleep 1; tries=$((tries + 1))
   done
   return 1
 }
 deploy() {
   target=$1
-  if [ "$full_update" = 1 ]; then
-    # Arrête le processus Web avant de remplacer ses dépendances. Une preuve
-    # de démarrage laissée par l'ancien conteneur ne peut ainsi pas valider la MAJ.
-    compose config --quiet || return 1
-    compose stop powerpilot || return 1
-    compose run --rm --no-deps -T powerpilot sh /runtime/setup.sh || return 1
-  fi
+  sh "$repo/runtime/native-setup.sh" & setup=$!
+  while kill -0 "$setup" 2>/dev/null; do atomic heartbeat "$(date +%s)"; sleep 1; done
+  wait "$setup" || return 1
   rm -f "$state/active" || return 1
   atomic reload "$target" || return 1
-  if [ "$full_update" = 1 ]; then
-    # Le job est un conteneur ponctuel distinct : il survit à cette recréation.
-    compose up -d --no-build --force-recreate --wait --wait-timeout "$timeout_seconds" || return 1
-  fi
   wait_for_app "$target"
 }
 apply() {
@@ -99,34 +74,16 @@ apply() {
   fi
   status error 'La restauration automatique a échoué. Lance sh powerpilot update après vérification.'
 }
-# Le conteneur ponctuel réutilise le même script, copié dans /tmp au démarrage.
-if [ "${1:-}" = --apply ]; then
-  apply "${2:-}"
-  exit 0
-fi
-if ! job_active; then check || true; fi
+check || true
 last_check=$(date +%s)
 while :; do
   atomic heartbeat "$(date +%s)"
-  if job_active; then
-    # Un nouvel updater peut démarrer pendant que le job recrée les services.
-    # Ne pas écraser les messages du job ni traiter une seconde demande.
-    last_check=$(date +%s)
-  elif [ -f "$state/request" ]; then
+  if [ -f "$state/request" ]; then
     IFS=' ' read -r action expected < "$state/request" || true
-    status checking 'Traitement de la demande…'
     rm -f "$state/request"
     case "$action" in
       check) check || true ;;
-      apply)
-        if [ "$full_update" = 1 ]; then
-          status applying 'Démarrage du conteneur de mise à jour…'
-          if ! compose run -d --rm --no-deps -T --name "$job_name" updater --apply "${expected:-}"; then
-            status error 'Impossible de démarrer le conteneur de mise à jour.'
-          fi
-        else
-          apply "${expected:-}"
-        fi ;;
+      apply) apply "${expected:-}" ;;
       *) status error 'Demande inconnue.' ;;
     esac
     last_check=$(date +%s)

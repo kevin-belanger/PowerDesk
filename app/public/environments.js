@@ -39,7 +39,6 @@ function renderEnvironmentList(){
     left.append(light,title,info);
     if(typeof resourceLinks==='function')left.append(resourceLinks(item,{links:true}));
     if(item.kind==='host'){
-      controls.append(commandButton('Swap',()=>openApp('hostSwap')));
       if(item.state==='unconfigured')controls.append(commandButton('Configurer',()=>configureHostEnvironment(item),true));
       else controls.append(commandButton('Terminal',()=>openTerminal(item),true),commandButton('Réinitialiser',()=>removeRemoteEnvironment(item)));
     }else if(item.kind==='ssh'){
@@ -51,7 +50,7 @@ function renderEnvironmentList(){
     }
     controls.append(commandButton('Renommer',()=>renameEnvironment(item)));
     if(typeof editResourceDescription==='function')controls.append(commandButton('Utilité',async()=>{try{if(await editResourceDescription(item))loadEnvironments();}catch(e){envStatus.textContent=e.message;}}));
-    if((item.kind==='ssh'||item.kind==='host')&&item.state!=='unconfigured'&&typeof renderHostCapacity==='function')controls.append(commandButton('Ressources',()=>{const existing=row.querySelector('.resource-capacity');if(existing){existing.remove();return;}const box=el('div','resource-capacity');left.append(box);renderHostCapacity(box,item.id);}));
+    if((item.kind==='host'||item.kind==='ssh'&&item.state!=='unconfigured')&&typeof renderHostCapacity==='function')controls.append(commandButton('Ressources',()=>{const existing=row.querySelector('.resource-capacity');if(existing){existing.remove();return;}const box=el('div','resource-capacity');left.append(box);renderHostCapacity(box,item.kind==='host'?'local':item.id);}));
 
     row.append(left,controls);envList.append(row);
   }

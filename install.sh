@@ -10,9 +10,11 @@ admin() {
 }
 
 if ! command -v git >/dev/null 2>&1; then
-  echo "Installation de Git..."
-  admin apt-get update
-  admin apt-get install -y git
+  case "$(uname -s)" in
+    Linux) admin apt-get update; admin apt-get install -y git curl ca-certificates ;;
+    Darwin) echo "Installe les outils Xcode : xcode-select --install, puis relance ce script."; exit 1 ;;
+    *) echo "Système non pris en charge."; exit 1 ;;
+  esac
 fi
 
 if [ -d "$destination" ]; then

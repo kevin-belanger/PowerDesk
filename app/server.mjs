@@ -14,14 +14,14 @@ import { createClaudeAccounts } from './claude-accounts.mjs';
 import { createCodexAccounts } from './codex-accounts.mjs';
 import { createAgents } from './agents.mjs';
 import { createConnectors } from './connectors.mjs';
-import { createHostSwap } from './host-swap.mjs';
+import {openDocker,hostAddress,dockerBridgeAddress} from './infrastructure/host.mjs';
 import {createTranscription} from './transcription.mjs';
 import { pipeline } from 'node:stream/promises';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dataDir = resolve(process.env.DATA_DIR || resolve(here, '../data'));
 const version = (await readFile(resolve(here, 'VERSION'), 'utf8')).trim();
-const port = Number(process.env.PORT || 8080);
+const port = Number(process.env.PORT || 8085);
 const startTime = Date.now();
 await mkdir(dataDir, { recursive: true });
 const admin = await loadAdmin(dataDir);
@@ -30,10 +30,9 @@ const require = createRequire(resolve(deps,'package.json'));
 const Docker = require('dockerode');
 const { WebSocketServer, WebSocket } = require('ws');
 const shared = await createSharedFiles(dataDir,process.env.POWERPILOT_HOST_DIR);
-const docker = new Docker(process.env.POWERPILOT_TEST_DOCKER_PORT ? {host:'127.0.0.1',port:Number(process.env.POWERPILOT_TEST_DOCKER_PORT),protocol:'http'} : {socketPath:'/var/run/docker.sock'});
+const docker = await openDocker(Docker);
 const environments=createEnvironments(docker,{sharedPath:shared.hostPath,dataDir});
-const ssh = await createSshManager(dataDir,require('ssh2'),{hostAddress:process.env.POWERPILOT_HOST_SSH_HOST||'host.docker.internal'});
-const hostSwap=createHostSwap(ssh);
+const ssh = await createSshManager(dataDir,require('ssh2'),{hostAddress:hostAddress});
 const sharedMounts=await createSharedMounts(dataDir,ssh,{port:Number(process.env.POWERPILOT_SHARE_PORT||2222),scriptsDir:here});
 const ai=await createAiAccounts(dataDir);
 const claude=createClaudeAccounts(environments,ssh);
@@ -137,8 +136,7 @@ async function html(res,file) {
   res.end(content);
 }
 async function sharedHostInfo(){
-  const alias=await readFile(resolve(dataDir,'host-share.json'),'utf8').then(JSON.parse).catch(()=>null);
-  return {hostPath:shared.hostPath,hostAlias:alias?.target===shared.hostPath?alias.state:null};
+  return {hostPath:shared.hostPath,hostAlias:null};
 }
 const server = http.createServer(async (req, res) => {
   try {
@@ -190,7 +188,7 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&['/assets/environments.js','/assets/host-swap.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/connectors.js','/assets/agent-chat.js','/assets/chat-render.js','/assets/marked.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css','/assets/workbench.js','/assets/workbench.css','/assets/resources.js','/assets/transcription.js','/assets/transcription-worklet.js'].includes(path)){
+    if(req.method==='GET'&&['/assets/environments.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/connectors.js','/assets/agent-chat.js','/assets/chat-render.js','/assets/marked.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css','/assets/workbench.js','/assets/workbench.css','/assets/resources.js','/assets/transcription.js','/assets/transcription-worklet.js'].includes(path)){
       res.writeHead(200,{...headers,'Content-Type':path.endsWith('.css')?'text/css; charset=utf-8':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
@@ -350,13 +348,6 @@ const server = http.createServer(async (req, res) => {
       const body=await readJson(req);
       return json(res,200,await sharedMounts[mountAction[2]](mountAction[1],body));
     }
-    if(path==='/api/environments/host/swap'){
-      if(req.method==='GET')return json(res,200,await hostSwap.status());
-      if(req.method==='POST'){
-        if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
-        return json(res,200,await hostSwap.apply(await readJson(req)));
-      }
-    }
     if(path==='/api/environments'){
       if(req.method==='GET') return json(res,200,(await environments.list()).map(e=>({...e,...agents.resourceMetadata('environment',e.id)})));
       if(req.method==='POST'){
@@ -481,7 +472,14 @@ server.on('upgrade',(req,socket,head)=>{
     })();
   });
 });
-server.listen(port, '0.0.0.0', async () => {
+// The application is always local; another listener on the Docker gateway serves only MCP.
+const bridgeAddress=await dockerBridgeAddress(docker).catch(e=>{console.warn('Passerelle Docker : '+e.message);return null;});
+let bridge;
+if(bridgeAddress){
+  bridge=http.createServer((req,res)=>{if(req.method==='POST'&&req.url==='/internal/agent-mcp')server.emit('request',req,res);else res.writeHead(404).end();});
+  bridge.on('error',e=>console.error('Pont MCP : '+e.message));bridge.listen(port,bridgeAddress);
+}
+server.listen(port, '127.0.0.1', async () => {
   console.log('PowerPilot AI ' + version + ' sur le port ' + port);
   // Le service updater vérifie ce marqueur après un véritable démarrage du serveur.
   if (revision !== 'standalone') {
@@ -496,6 +494,7 @@ let stopping = false;
 function shutdown() {
   if (stopping) return;
   stopping = true;
+  bridge?.close();
   codex.close();
   agents.close();
   const transcriptionClosing=transcription.close().catch(()=>{});

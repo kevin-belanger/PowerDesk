@@ -194,7 +194,7 @@ test('Agents : comptes dédiés, reprise native, MCP filtré, deux tours maximum
   }finally{agents?.close();await rm(dir,{recursive:true,force:true});}
 });
 
-test('Conteneur IA : volume persistant, réseau privé, non-root, veille et réveil',async()=>{
+test('Conteneur IA : fichiers natifs montés, volume de compte isolé, veille et réveil',async()=>{
   let clock=0,config,started=0,stopped=0,exists=false,running=false,volumeExists=false,foreign=false;const removedVolumes=[];
   const id='c'.repeat(64);
   const container={
@@ -205,13 +205,14 @@ test('Conteneur IA : volume persistant, réseau privé, non-root, veille et rév
     async exec(options){return {async start(){const stream=new PassThrough();setImmediate(()=>{stream.write('ok');stream.end();});return stream;},async inspect(){return {ExitCode:0};}};}
   };
   const docker={getContainer:()=>container,getVolume:name=>({async inspect(){if(!volumeExists)throw Object.assign(Error('missing'),{statusCode:404});return {};},async remove(){if(!volumeExists)throw Object.assign(Error("missing"),{statusCode:404});removedVolumes.push(name);volumeExists=false;}}),getImage:()=>({inspect:async()=>{}}),createContainer:async options=>{config=options;exists=true;volumeExists=true;return container;},modem:{demuxStream:(stream,stdout)=>stream.pipe(stdout,{end:false})}};
-  const runtime=createAgentRuntimes(docker,{account:x=>{assert.equal(x,id);return {id,provider:'codex'};},hostDir:'/srv/powerpilot',sharedPath:'/srv/powerpilot/data/shared',now:()=>clock,idleMs:100});
+  const nativeDir=await mkdtemp(join(tmpdir(),'pp-native-account-'));
+  const runtime=createAgentRuntimes(docker,{dataDir:nativeDir,account:x=>{assert.equal(x,id);return {id,provider:'codex'};},hostDir:'/srv/powerpilot',sharedPath:'/srv/powerpilot/data/shared',now:()=>clock,idleMs:100});
   await runtime.ensure(id);
-  assert.equal(started,1);assert.equal(config.User,'node');
-  assert.equal(config.HostConfig.NetworkMode,'powerpilot-ai_default');
+  assert.equal(started,1);assert.equal(config.User,'root'); // only the idle supervisor; CLI commands execute as node
+  assert.equal(config.HostConfig.NetworkMode,'bridge');
   assert.equal(config.Labels['io.powerpilot.environment'],undefined);
   assert.ok(config.HostConfig.Mounts.some(m=>m.Type==='volume'&&m.Target==='/home/node'));
-  assert.deepEqual(config.HostConfig.Mounts.filter(m=>m.Source==='powerpilot-ai-conversations').map(m=>m.Target),['/conversations','/home/node/conversations']);
+  assert.deepEqual(config.HostConfig.Mounts.filter(m=>m.Source===join(nativeDir,'conversations')).map(m=>m.Target),['/conversations','/home/node/conversations']);
   assert.ok(config.HostConfig.Mounts.some(m=>m.Target==='/powerpilot/mcp-bridge.mjs'&&m.ReadOnly));
   assert.ok(config.HostConfig.Mounts.some(m=>m.Target==='/shared'));
   const release=runtime.lease(id);await assert.rejects(()=>runtime.remove(id),{status:409});assert.equal(exists,true);clock=200;await runtime.sweep([id]);assert.equal(stopped,0);
@@ -222,5 +223,6 @@ test('Conteneur IA : volume persistant, réseau privé, non-root, veille et rév
   await runtime.remove(id);assert.equal(exists,false);assert.equal(volumeExists,false);
   assert.deepEqual(removedVolumes,['powerpilot-ai-account-'+id+'-home']);
   await runtime.remove(id);assert.equal(removedVolumes.length,1);
+  await rm(nativeDir,{recursive:true,force:true});
   assert.equal(quote("a'b"),"'a'\\''b'");
 });

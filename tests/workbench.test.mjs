@@ -160,7 +160,7 @@ test('Ressources contextualisées : héritage, exclusions, découverte, créatio
     assert.ok(!JSON.stringify(catalog).includes('secret-user'));assert.ok(!JSON.stringify(catalog).includes('secret-password'));
     assert.ok(!JSON.stringify(await value('list_available_connectors')).includes('secret-token'));
     assert.equal((await call('get_host_resources',{hostId:remoteId})).isError,true);
-    const host=await value('get_host_resources');assert.equal(host.memoryTotalMiB,8192);assert.equal(host.cpus,4);assert.equal(host.configuredMemoryMiB,3072);assert.equal(host.runningEnvironments,2);
+    const host=await value('get_host_resources');assert.equal(host.dockerMemoryMiB,8192);assert.equal(host.dockerCpus,4);assert.equal(host.configuredMemoryMiB,3072);assert.equal(host.runningEnvironments,2);
     assert.equal((await call('execute_command',{environmentId:allowed,command:'pwd'})).isError,false);
     const command=call('execute_command',{environmentId:allowed,command:'attendre'});await waitFor(()=>releaseCommand);
     assert.equal((await service.resources()).environments.find(e=>e.id===allowed).conversations.find(c=>c.id===chat.id).inUse,true);

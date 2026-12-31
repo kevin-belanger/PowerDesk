@@ -57,7 +57,7 @@ async function main(){
   if(action==='upload'||action==='shared'){
     let input;
     if(action==='shared'){
-      const shared=await fs.realpath('/shared'),file=await existing(shared,relative),st=await fs.stat(file);if(!st.isFile()||st.size>limit)throw Error('Fichier non lisible ou supérieur à 8 Mio');input=await fs.readFile(file);
+      const shared=await fs.realpath(process.env.POWERPILOT_SHARED_PATH||'/shared'),file=await existing(shared,relative),st=await fs.stat(file);if(!st.isFile()||st.size>limit)throw Error('Fichier non lisible ou supérieur à 8 Mio');input=await fs.readFile(file);
     }else{
       const parts=[];let size=0;for await(const chunk of process.stdin){size+=chunk.length;if(size>limit)throw Error('Fichier trop volumineux');parts.push(chunk);}input=Buffer.concat(parts);
     }

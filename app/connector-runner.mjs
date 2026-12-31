@@ -1,9 +1,11 @@
+import {requireDocker} from './infrastructure/host.mjs';
 // Dedicated ephemeral helpers: no Docker socket, no account home or shared volume.
 import {resolve} from 'node:path';
 const missing=e=>e.statusCode===404;
 export function createConnectorRunner(docker,{hostDir,dataDir}){
   const pulls=new Map();
   async function image(name){
+    requireDocker(docker);
     if(!pulls.has(name)){
       const p=(async()=>{try{await docker.getImage(name).inspect();return;}catch(e){if(!missing(e))throw e;}
         const stream=await docker.pull(name);
@@ -18,8 +20,8 @@ export function createConnectorRunner(docker,{hostDir,dataDir}){
     const name=kind==='rclone'?'rclone/rclone:latest':git?'alpine/git:latest':'python:3.13-alpine';
     await image(name);
     if(signal?.aborted)throw Error('Opération interrompue.');
-    const mounts=[{Type:'bind',Source:host(stage),Target:workspace?'/exchange':'/transfer',...(workspace?{ReadOnly:!writable}:{})},...(git?[{Type:'bind',Source:resolve(hostDir,'app/connector-git.sh'),Target:'/git-worker.sh',ReadOnly:true}]:[]),...(workspace?[{Type:'volume',Source:'powerpilot-ai-conversations',Target:'/conversations'}]:[]),...(config?[{Type:'bind',Source:host(config),Target:'/config'}]:[]),...(kind==='mail'?[{Type:'bind',Source:resolve(hostDir,'app/connector-mail.py'),Target:'/worker.py',ReadOnly:true}]:[])];
-    const c=await docker.createContainer({Image:name,User:workspace?'1000:1000':String(process.getuid?.()??1000)+':'+String(process.getgid?.()??1000),WorkingDir:workspace?'/exchange':'/transfer',
+    const mounts=[{Type:'bind',Source:host(stage),Target:workspace?'/exchange':'/transfer',...(workspace?{ReadOnly:!writable}:{})},...(git?[{Type:'bind',Source:resolve(hostDir,'app/connector-git.sh'),Target:'/git-worker.sh',ReadOnly:true}]:[]),...(workspace?[{Type:'bind',Source:host(resolve(dataDir,'conversations')),Target:'/conversations'}]:[]),...(config?[{Type:'bind',Source:host(config),Target:'/config'}]:[]),...(kind==='mail'?[{Type:'bind',Source:resolve(hostDir,'app/connector-mail.py'),Target:'/worker.py',ReadOnly:true}]:[])];
+    const c=await docker.createContainer({Image:name,User:String(process.getuid?.()??1000)+':'+String(process.getgid?.()??1000),WorkingDir:workspace?'/exchange':'/transfer',
       Env:['HOME=/tmp','XDG_CACHE_HOME=/tmp'],...(git?{Entrypoint:['/git-worker.sh']}:{}),Cmd:kind==='rclone'?['--config','/config/rclone.conf','--contimeout','10s','--timeout','30s','--retries','1',...command]:git?command:['python','/worker.py'],
       Labels:{'io.powerpilot.connector-helper':'true'},HostConfig:{Init:true,NetworkMode:workspace?'none':'bridge',ReadonlyRootfs:true,Tmpfs:{'/tmp':'rw,noexec,nosuid,size=32m'},Mounts:mounts,LogConfig:{Type:'json-file',Config:{'max-size':'5m','max-file':'1'}}}});
     let timer,abort;try{
@@ -35,6 +37,7 @@ export function createConnectorRunner(docker,{hostDir,dataDir}){
     }finally{clearTimeout(timer);if(abort)signal.removeEventListener('abort',abort);await c.remove({force:true}).catch(()=>{});}
   }
   async function cleanup(){
+    if(!docker)return;
     const containers=await docker.listContainers({all:true,filters:JSON.stringify({label:['io.powerpilot.connector-helper=true']})});
     for(const c of containers.filter(c=>c.Labels?.['io.powerpilot.connector-helper']==='true'))await docker.getContainer(c.Id).remove({force:true}).catch(()=>{});
   }

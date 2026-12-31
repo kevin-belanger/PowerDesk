@@ -1,42 +1,9 @@
 name: powerpilot-ai
 services:
-  powerpilot:
-    image: node:24-alpine
-    init: true
-    restart: unless-stopped
-    user: "${POWERPILOT_UID:-1000}:${POWERPILOT_GID:-1000}"
-    group_add:
-      - "${POWERPILOT_DOCKER_GID:-0}"
-    working_dir: /app
-    command: ["sh", "/runtime/runner.sh"]
-    environment:
-      NODE_ENV: production
-      PORT: 8080
-      POWERPILOT_PORT: "${POWERPILOT_PORT:-8085}"
-      DATA_DIR: /data
-      POWERPILOT_HOST_DIR: "${POWERPILOT_HOST_DIR:-${PWD}}"
-      POWERPILOT_SHARE_PORT: "${POWERPILOT_SHARE_PORT:-2222}"
-      POWERPILOT_DEPS_DIR: /data/dependencies
-      POWERPILOT_MAX_CONCURRENT: "${POWERPILOT_MAX_CONCURRENT:-4}"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    ports:
-      - "127.0.0.1:${POWERPILOT_PORT:-8085}:8080"
-    volumes:
-      - ./app:/app:ro
-      - ./runtime:/runtime:ro
-      - ./data:/data
-      - /var/run/docker.sock:/var/run/docker.sock
-    depends_on:
-      - updater
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
-      start_period: 15s
-      interval: 10s
-      timeout: 3s
-      retries: 5
+  # Optional SFTP endpoint; the controller runs natively.
   shared-sftp:
     image: alpine:3.23
+    profiles: ["share"]
     restart: unless-stopped
     command: ["sh", "/runtime/shared-sftp.sh"]
     environment:
@@ -49,56 +16,5 @@ services:
       - ./data/shared:/srv/shared
       - ./data/shared-control:/control
       - shared_host_keys:/keys
-  updater:
-    image: docker:28-cli
-    init: true
-    restart: unless-stopped
-    user: "${POWERPILOT_UPDATER_UID:-1000}:${POWERPILOT_UPDATER_GID:-1000}"
-    group_add:
-      - "${POWERPILOT_DOCKER_GID:-0}"
-    # Le chemin doit être identique dans le conteneur et sur l’hôte : Compose
-    # résout les bind mounts avant de les transmettre au moteur Docker.
-    working_dir: "${POWERPILOT_HOST_DIR:-${PWD}}"
-    entrypoint: ["sh", "-c", 'cp runtime/updater.sh /tmp/powerpilot-updater.sh && exec sh /tmp/powerpilot-updater.sh "$$@"', "powerpilot-updater"]
-    environment:
-      HOME: /tmp
-      POWERPILOT_REPO: "${POWERPILOT_HOST_DIR:-${PWD}}"
-      POWERPILOT_STATE: /data/update
-      POWERPILOT_FULL_UPDATE: "1"
-      POWERPILOT_HOST_DIR: "${POWERPILOT_HOST_DIR:-${PWD}}"
-      POWERPILOT_UID: "${POWERPILOT_UID:-1000}"
-      POWERPILOT_GID: "${POWERPILOT_GID:-1000}"
-      POWERPILOT_UPDATER_UID: "${POWERPILOT_UPDATER_UID:-1000}"
-      POWERPILOT_UPDATER_GID: "${POWERPILOT_UPDATER_GID:-1000}"
-      POWERPILOT_DOCKER_GID: "${POWERPILOT_DOCKER_GID:-0}"
-      POWERPILOT_PORT: "${POWERPILOT_PORT:-8085}"
-      POWERPILOT_PUBLIC_HOST: "${POWERPILOT_PUBLIC_HOST:-localhost}"
-      COMPOSE_PROFILES: "${COMPOSE_PROFILES:-}"
-    read_only: true
-    tmpfs:
-      - /tmp
-    volumes:
-      - type: bind
-        source: .
-        target: "${POWERPILOT_HOST_DIR:-${PWD}}"
-      - ./data:/data
-      - /var/run/docker.sock:/var/run/docker.sock
-  caddy:
-    image: caddy:2-alpine
-    profiles: ["public"]
-    restart: unless-stopped
-    depends_on:
-      - powerpilot
-    environment:
-      POWERPILOT_PUBLIC_HOST: "${POWERPILOT_PUBLIC_HOST:-localhost}"
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./runtime/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
 volumes:
   shared_host_keys:
-  caddy_data:
-  caddy_config:

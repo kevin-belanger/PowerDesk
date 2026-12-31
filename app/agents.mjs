@@ -32,7 +32,7 @@ const purposeSchema={type:'string',minLength:1,maxLength:1000};
 const resourceTools=[
   {name:'get_work_context',description:'Identité de la conversation, projet, espaces de travail persistants, guide des ressources, accès effectifs et tâches du contexte.',inputSchema:{type:'object',properties:{}}},
   {name:'list_available_environments',description:'Découvre les environnements, même non autorisés, leurs usages, ressources, projets et conversations. Le catalogue ne donne aucun accès. '+resourceInstruction,inputSchema:{type:'object',properties:{}}},
-  {name:'get_host_resources',description:'Capacités actuelles du serveur Docker local (hostId local, par défaut) ou d’une connexion SSH autorisée. Les limites des conteneurs ne sont pas des réservations.',inputSchema:{type:'object',properties:{hostId:{type:'string'}}}},
+  {name:'get_host_resources',description:'Capacités actuelles de la machine hôte et du moteur Docker facultatif (hostId local, par défaut) ou d’une connexion SSH autorisée. Les limites des conteneurs ne sont pas des réservations.',inputSchema:{type:'object',properties:{hostId:{type:'string'}}}},
   {name:'request_environment_access',description:'Demande une autorisation explicite pour un environnement existant adapté au travail. '+resourceInstruction,inputSchema:{type:'object',properties:{environmentId:{type:'string'},purpose:purposeSchema,scope:scopeSchema},required:['environmentId','purpose']}},
   {name:'request_environment_creation',description:'Demande un conteneur local après lecture de get_host_resources. La création et les accès nécessitent une approbation utilisateur. '+resourceInstruction,inputSchema:{type:'object',properties:{name:{type:'string'},image:{enum:images},memory:{enum:[256,512,1024,2048,4096,8192,16384],description:'Limite RAM en Mio'},cpus:{enum:[0.5,1,2,4,8]},purpose:purposeSchema,scope:scopeSchema,hostId:{type:'string',enum:['local']}},required:['name','image','memory','cpus','purpose']}}
 ];
@@ -67,7 +67,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
   if(needsMigration)await mutate(()=>{});
   const account=id=>{const row=state.accounts.find(a=>a.id===id);if(!row)throw fail(404,'Compte IA introuvable');return row;};
   const conversation=id=>{const row=state.conversations.find(c=>c.id===id);if(!row)throw fail(404,'Conversation introuvable');return row;};
-  const runtime=runtimeFactory(docker,{account,sharedPath,hostDir,idleMs});
+  const runtime=runtimeFactory(docker,{account,sharedPath,hostDir,idleMs,dataDir});
   const codex=createCodexAccounts(runtime,ssh,{version}),claude=createClaudeAccounts(runtime,ssh);
   const jobs=new Map(),tokens=new Map(),authChecks=new Map(),deleting=new Set(),removingConversations=new Set(),fileOps=new Map(),switching=new Map();
   function availableAccount(id){
@@ -175,7 +175,7 @@ export async function createAgents(dataDir,{docker,environments,ssh,version,shar
       let argv;
       if(a.provider==='codex'){
         argv=['codex','exec','--json','--skip-git-repo-check','--dangerously-bypass-approvals-and-sandbox',
-          '-c','mcp_servers.powerpilot.command="node"','-c','mcp_servers.powerpilot.args=["/powerpilot/mcp-bridge.mjs"]','-c','mcp_servers.powerpilot.env_vars=["POWERPILOT_MCP_TOKEN"]','-c','mcp_servers.powerpilot.tool_timeout_sec=600',
+          '-c','mcp_servers.powerpilot.command="node"','-c','mcp_servers.powerpilot.args=["/powerpilot/mcp-bridge.mjs"]','-c','mcp_servers.powerpilot.env_vars=["POWERPILOT_MCP_TOKEN","POWERPILOT_MCP_URL"]','-c','mcp_servers.powerpilot.tool_timeout_sec=600',
           ...(c.model?['--model',c.model]:[]),...(c.effort?['-c','model_reasoning_effort='+JSON.stringify(c.effort)]:[]),
           ...(nativeId?['resume',nativeId]:[]),'--',promptWithContext(withProject(c),prompt)];
       }else{

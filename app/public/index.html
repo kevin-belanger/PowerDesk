@@ -76,13 +76,13 @@
     </div></div><div class="settings-panel" id="transcription" hidden><div class="content">
       <h1>Transcription vocale</h1><p>Dicte tes messages à n’importe quel moteur de conversation.</p>
       <form id="transcriptionForm" class="manager-form">
-        <label>Transcripteur actif<select id="transcriptionProvider"><option value="off">Désactivé</option><option value="local">Whisper local (Docker)</option><option value="openai">OpenAI Realtime (API)</option><option value="remote">Serveur distant (HTTP)</option></select></label>
+        <label>Transcripteur actif<select id="transcriptionProvider"><option value="off">Désactivé</option><option value="local">Whisper local</option><option value="openai">OpenAI Realtime (API)</option><option value="remote">Serveur distant (HTTP)</option></select></label>
         <label>Langue<select id="transcriptionLanguage"><option value="fr">Français</option><option value="en">Anglais</option><option value="auto">Détection automatique</option></select></label>
         <div id="transcriptionLocal" class="transcription-fields" hidden>
           <label>Modèle Whisper<select id="transcriptionLocalModel"><option value="tiny">Tiny — très léger</option><option value="base">Base — léger</option><option value="small">Small — équilibré</option><option value="medium">Medium — exigeant</option><option value="large">Large v3 — très exigeant</option></select></label>
           <label>Processeurs alloués<select id="transcriptionThreads"><option value="1">1 vCPU</option><option value="2">2 vCPU</option><option value="4">4 vCPU</option></select></label>
           <label>Disponibilité du modèle<select id="transcriptionMode"><option value="always">Toujours actif (recommandé)</option><option value="idle">À la demande — arrêt après 15 min</option></select></label>
-          <p id="transcriptionModelInfo" class="small-copy"></p>
+          <p id="transcriptionModelInfo" class="small-copy"></p><p class="small-copy">Le moteur local s’exécute nativement sur le serveur. Installation : <code>sh powerpilot whisper</code>.</p>
           <p id="transcriptionLocalStatus" class="small-copy" role="status"></p>
           <div class="transcription-actions"><button type="button" class="button secondary" id="transcriptionPrepare">Télécharger le modèle</button><button type="button" class="button secondary" id="transcriptionRemove">Supprimer le modèle</button></div>
           <p class="small-copy">Les phrases sont transcrites progressivement à chaque pause naturelle. Le modèle reste chargé en mémoire en mode Toujours actif. En mode À la demande, il se charge dès le début d’une dictée et se décharge après 15 minutes sans dictée.</p>
@@ -121,25 +121,7 @@
       <div id="envCapacity" class="resource-capacity"></div><div id="envList"></div><p id="envStatus" role="status" class="app-status">Chargement…</p>
     </div>
   </section>
-  <section class="window" id="hostSwap" hidden data-width="940" data-height="710" data-icon="▤" aria-label="Swap de la machine hôte">
-    <div class="titlebar"><div class="window-title"><span>▤</span>Swap de la machine hôte</div><div class="controls"><button type="button" data-action="min" aria-label="Réduire">−</button><button type="button" data-action="max" aria-label="Agrandir">□</button><button type="button" data-action="close" aria-label="Fermer">×</button></div></div>
-    <div class="content">
-      <div class="hero"><div><h1>Mémoire et swap</h1><p>Administration de la machine hôte Linux</p></div><button type="button" id="hostSwapRefresh" class="button secondary">Actualiser</button></div>
-      <div id="hostSwapSetup" class="env-panel" hidden><p>Configure la connexion SSH de la machine hôte pour consulter et administrer sa swap.</p><button type="button" class="button secondary" data-open="environments">Environnements</button></div>
-      <div id="hostSwapDetails" hidden>
-        <div class="host-swap-stats" id="hostSwapStats"></div>
-        <p id="hostSwapPermissions" class="small-copy"></p>
-        <div class="section"><h2>Espaces de swap</h2><small>Actifs et configurés dans /etc/fstab</small></div>
-        <div id="hostSwapSources"></div>
-        <form id="hostSwapForm" class="env-panel">
-          <div class="section"><h2 id="hostSwapFormTitle">Ajouter un fichier de swap</h2><button id="hostSwapCancelResize" type="button" class="button secondary" hidden>Annuler</button></div>
-          <p id="hostSwapFormHelp" class="small-copy">Crée un fichier supplémentaire persistant, sans modifier les autres espaces existants.</p>
-          <div class="host-swap-form-row"><label>Taille (Gio)<input id="hostSwapSize" type="number" min="0.5" max="64" step="0.5" value="2" required></label><button id="hostSwapApply" type="submit" class="button">Appliquer</button></div>
-        </form>
-      </div>
-      <p id="hostSwapStatus" class="app-status" role="status"></p>
-    </div>
-  </section>
+
   <section class="window" id="environmentCreate" hidden data-width="790" data-height="690" data-icon="＋" aria-label="Nouvel environnement">
     <div class="titlebar"><div class="window-title"><span>＋</span>Nouvel environnement</div><div class="controls"><button type="button" data-action="min" aria-label="Réduire" title="Réduire">−</button><button type="button" data-action="max" aria-label="Agrandir" title="Agrandir">□</button><button type="button" data-action="close" aria-label="Fermer" title="Fermer">×</button></div></div>
     <div class="content">
@@ -436,7 +418,6 @@
 <script src="/assets/system.js"></script>
 <script src="/assets/environments.js"></script>
 <script src="/assets/ssh.js"></script>
-<script src="/assets/host-swap.js"></script>
 <script src="/assets/shared.js"></script>
 <script src="/assets/mounts.js"></script>
 <script src="/assets/ai.js"></script>

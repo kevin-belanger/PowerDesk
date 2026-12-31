@@ -144,7 +144,7 @@ test('API authentifiée, export privé protégé et machine hôte par SSH WebSoc
     assert.equal((await api('/api/ssh-keys/'+key.id+'/export',{password:'incorrect'})).status,403);
     assert.match((await ok('/api/ssh-keys/'+key.id+'/export',{password:adminPassword})).privateKey,/BEGIN OPENSSH PRIVATE KEY/);
     const initial=await ok('/api/remote-environments');
-    assert.deepEqual(await ok('/api/environments/host/swap'),{configured:false,busy:false});
+    assert.equal((await api('/api/environments/host/swap')).status,404);
     assert.deepEqual(initial,[{id:'host',name:'Machine hôte',kind:'host',state:'unconfigured',host:'127.0.0.1',port:22,description:'',projects:[],conversations:[]}]);
     assert.equal((await ok('/api/remote-environments/host/rename',{name:'VPS principal'})).name,'VPS principal');
     // Une requête host ne peut pas substituer un hôte arbitraire fourni par le navigateur.
@@ -154,10 +154,7 @@ test('API authentifiée, export privé protégé et machine hôte par SSH WebSoc
     const remote=await ok('/api/remote-environments',profile);
     assert.equal(remote.name,'VPS principal');assert.equal(remote.kind,'host');assert.equal(remote.host,'127.0.0.1');
     assert.equal((await ok('/api/remote-environments'))[0].id,remote.id);
-    const swap=await ok('/api/environments/host/swap');assert.equal(swap.configured,true);assert.equal(swap.sources[0].source,'/swapfile');assert.equal(swap.canManage,true);
-    assert.equal((await api('/api/environments/host/swap',{action:'apply',sizeMiB:511})).status,400);
-    assert.equal((await api('/api/environments/host/swap',{action:'active',source:'/swapfile',enabled:false},{Origin:'https://other.invalid'})).status,403);
-    assert.equal((await ok('/api/environments/host/swap',{action:'active',source:'/swapfile',enabled:false})).configured,true);
+
 
     const duplicate=await api('/api/remote-environments',profile);assert.equal(duplicate.status,409);
     // La machine hôte persiste comme les autres profils, sans exposer ses identifiants.

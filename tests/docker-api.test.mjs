@@ -81,7 +81,7 @@ test('API Docker HTTP simulée et terminal WebSocket bidirectionnel', {timeout:1
     await api('/api/agents/resources/'+id+'/description',{description:'Tests Docker'});
     const inventory=await api('/api/agents/resources');
     const resource=inventory.environments.find(e=>e.id===id);assert.equal(resource.memory,1024);assert.equal(resource.cpus,1);assert.equal(resource.description,'Tests Docker');assert.equal(resource.projects[0].id,project.id);
-    const host=await api('/api/agents/resources/host');assert.equal(host.cpus,4);assert.equal(host.memoryTotalMiB,8192);assert.equal(host.configuredMemoryMiB,1024);
+    const host=await api('/api/agents/resources/host');assert.equal(host.dockerCpus,4);assert.equal(host.dockerMemoryMiB,8192);assert.ok(host.memoryTotalMiB>0);assert.equal(host.configuredMemoryMiB,1024);
     assert.equal((await api('/api/environments'))[0].projects[0].id,project.id);
     const ws=new WebSocket(base.replace('http','ws')+'/api/terminal/'+id,{origin:base,headers:{Cookie:cookie}});
     await new Promise((resolve,reject)=>{

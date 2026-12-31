@@ -79,7 +79,7 @@ test('interface, API système et persistance après redémarrage', async () => {
     const css=await request(base+'/assets/desktop.css');
     assert.match(css.headers.get('content-type'),/^text\/css/);
     assert.match(desktop,/id="aiAccounts"/);
-    assert.match(desktop,/id="hostSwap"/);assert.equal((await request(base+'/assets/host-swap.js')).status,200);
+    assert.doesNotMatch(desktop,/id="hostSwap"/);assert.equal((await request(base+'/api/environments/host/swap')).status,404);
     assert.match(desktop,/id="connectors"/);
     assert.equal((await request(base+'/assets/connectors.js')).status,200);
     assert.match(desktop,/data-settings="transcription"/);
@@ -209,9 +209,8 @@ test('interface, API système et persistance après redémarrage', async () => {
     assert.equal((await action({action:'copy',path:'test/bonjour.txt',folder:'copies'})).status,409);
     assert.equal((await action({action:'move',path:'copies/bonjour.txt',folder:''})).status,200);
     assert.equal((await (await request(base+'/api/shared?folder=copies')).json()).files.length,0);
-    await writeFile(join(data,'host-share.json'),JSON.stringify({state:'ready',target:join(data,'shared')}));
     const mountStatus=await (await request(base+'/api/shared/mounts')).json();
-    assert.equal(mountStatus.hostAlias,'ready');
+    assert.equal(mountStatus.hostAlias,null);
     assert.equal(mountStatus.hostPath,join(data,'shared'));
     assert.equal((await request(base+'/api/shared?folder=..')).status,400);
     assert.equal((await request(base+'/unknown')).status,404);

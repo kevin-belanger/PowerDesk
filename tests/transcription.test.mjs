@@ -5,7 +5,6 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {EventEmitter} from 'node:events';
 import {createTranscription,pcmWav,openRealtime,remoteTranscript} from '../app/transcription.mjs';
-import {createWhisperRuntime} from '../app/transcription-runtime.mjs';
 import {createPcmSegmenter} from '../app/transcription-segments.mjs';
 
 class Socket extends EventEmitter{
@@ -80,30 +79,6 @@ test('OpenAI : configuration Realtime officielle, audio, delta et commit manuel'
   upstream.message({type:'conversation.item.input_audio_transcription.completed',transcript:'Bonjour'});
   client.close();assert.deepEqual(events,['ready','Bon','Bonjour']);
 });
-test('Whisper : serveur unique réutilisé, réseau privé, limites CPU/RAM et arrêt explicite',()=>temp(async dir=>{
-  let create,created=0,removed=0,running=false;
-  const fake={listContainers:async()=>[],getImage:()=>({inspect:async()=>{}}),createContainer:async opts=>{
-    create=opts;created++;return {start:async()=>{running=true;},inspect:async()=>({State:{Running:running}}),remove:async()=>{removed++;running=false;}};
-  }};
-  const runtime=createWhisperRuntime(fake,dir,'/host',{fetcher:async(url,opts)=>{
-    if(url.endsWith('/'))return new Response('',{status:running?200:503});
-    assert.equal(url,'http://powerpilot-whisper-server:8080/inference');assert.equal(opts.body.get('language'),'fr');
-    assert.equal(Buffer.from(await opts.body.get('file').arrayBuffer()).readUInt32LE(24),16000);
-    return Response.json({text:'Texte Whisper.'});
-  }});
-  await runtime.cleanup();
-  const local={model:'base',threads:1};
-  await Promise.all([runtime.ensure(local),runtime.ensure(local)]);
-  assert.equal(runtime.status().state,'ready');assert.equal(created,1);
-  const opts={...local,language:'fr',wav:pcmWav(audio,16000),signal:new AbortController().signal};
-  assert.equal(await runtime.run(opts),'Texte Whisper.');assert.equal(await runtime.run(opts),'Texte Whisper.');
-  assert.equal(created,1);assert.equal(removed,0);
-  assert.equal(create.HostConfig.NanoCpus,1e9);assert.equal(create.HostConfig.Memory,1024**3);
-  assert.equal(create.HostConfig.NetworkMode,'powerpilot-ai_default');assert.equal(create.HostConfig.PortBindings,undefined);
-  assert.match(create.Cmd[0],/ggml-base.bin/);assert.match(create.Cmd[0],/whisper-server/);
-  await runtime.stop();assert.equal(runtime.status().state,'stopped');assert.equal(removed,1);
-  await runtime.ensure(local);assert.equal(created,2);await runtime.stop();
-}));
 test('Mode toujours actif par défaut, changement de modèle et arrêt uniquement après inactivité',()=>temp(async dir=>{
   const calls=[];let state='stopped';
   const runtime={cleanup:async()=>{},installed:async()=>[],status:()=>({state}),ensure:async local=>{state='ready';calls.push('warm:'+local.model);},stop:async()=>{state='stopped';calls.push('stop');},prepare:async()=>{},removeModel:async()=>{},run:async()=>'ok'};
@@ -123,14 +98,6 @@ test('Mode toujours actif par défaut, changement de modèle et arrêt uniquemen
   await manager.save({active:'off'});assert.equal(state,'stopped');
   await manager.close();
 }));
-test('Whisper : échec de chargement et nettoyage de la référence au serveur',()=>temp(async dir=>{
-  let removed=0;
-  const fake={listContainers:async()=>[],getImage:()=>({inspect:async()=>{}}),createContainer:async()=>({start:async()=>{},inspect:async()=>({State:{Running:false}}),remove:async()=>{removed++;}})};
-  const runtime=createWhisperRuntime(fake,dir,'/host',{fetcher:async()=>new Response('',{status:503})});
-  await runtime.cleanup();await assert.rejects(()=>runtime.ensure({model:'base',threads:1}),/s’est arrêté/);assert.equal(runtime.status().state,'error');assert.equal(removed,1);
-  await runtime.stop();assert.equal(runtime.status().state,'stopped');
-}));
-
 test('VAD léger : pauses, fin de dictée, silence et durée maximale sans recouvrement',()=>{
   const parts=[],s=createPcmSegmenter(p=>parts.push(p));
   s.append(pcm(2,0));assert.equal(parts.length,0);

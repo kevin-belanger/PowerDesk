@@ -40,7 +40,7 @@ Dans **Démarrer → Connecteurs** (ou depuis la navigation de l’espace IA), a
 | OpenAI Images API | `generate_image`, `edit_image`, `analyze_image` (si modèle visuel configuré) | Clé API OpenAI, modèle d’images et modèle visuel facultatif. Facturation API distincte de l’abonnement ChatGPT. |
 | MCP HTTP spécialisé | Outils du serveur | Service Web, d’images ou autre. Les outils restent découvrables avec `list_connector_tools` et `call_connector_tool`. |
 
-**SearXNG local** : indique un nom, sélectionne le conteneur local, enregistre puis clique sur **Tester**. PowerPilot télécharge l’image si nécessaire et démarre un conteneur indépendant sur son réseau Docker (512 Mio, 1 vCPU, aucun port publié). La configuration JSON est fournie dans `runtime/searxng-settings.yml`. La première recherche peut prendre du temps ; les moteurs sources peuvent limiter les requêtes provenant d’un VPS. La suppression de ce fournisseur retire son conteneur géré, sans toucher aux instances externes. L’image SearXNG est téléchargée à la première création ; pour la mettre à jour, gérer l’image Docker avant de recréer le fournisseur.
+**SearXNG local** : indique un nom, sélectionne le conteneur local, enregistre puis clique sur **Tester**. PowerPilot télécharge l’image si nécessaire et démarre un conteneur indépendant (512 Mio, 1 vCPU, port dynamique lié à localhost). La configuration JSON est fournie dans `runtime/searxng-settings.yml`. La première recherche peut prendre du temps ; les moteurs sources peuvent limiter les requêtes provenant d’un VPS. La suppression de ce fournisseur retire son conteneur géré, sans toucher aux instances externes. L’image SearXNG est téléchargée à la première création ; pour la mettre à jour, gérer l’image Docker avant de recréer le fournisseur.
 
 **Accès** : coche « Accessible par défaut » pour partager un connecteur avec toutes les conversations et agents, ou accorde un accès explicite dans les ressources d’un projet ou d’une conversation. Une conversation peut exclure un connecteur global. Les connecteurs existants non globaux restent non globaux ; l’activation globale est toujours explicite. Les accès explicites restent prioritaires ; les exclusions globales de la conversation parent suivent les agents délégués. Le fournisseur préféré est utilisé pour les outils génériques lorsqu’il est autorisé ; l’agent peut choisir un autre fournisseur par identifiant. Aucun basculement payant automatique n’est effectué. Les capacités natives des moteurs sont inchangées.
 
@@ -52,7 +52,7 @@ Les agents choisissent leurs espaces de travail selon la tâche ; aucune associa
 
 | Espace | Utilisation habituelle |
 | --- | --- |
-| Dossier de conversation | Dépôts Git, scripts, pièces jointes et fichiers de travail ; volume persistant indépendant du moteur. |
+| Dossier de conversation | Dépôts Git, scripts, pièces jointes et fichiers de travail ; dossier persistant natif `data/conversations/` monté dans les conteneurs de compte. |
 | Dossier de projet | Documentation, ressources, décisions et livrables communs aux conversations et agents. |
 | Environnement Docker / SSH | Système de fichiers indépendant, développement, tests, services ou déploiement selon les accès autorisés. |
 | `/shared` | Échange de fichiers entre les environnements où il est monté. |
@@ -66,7 +66,7 @@ Le shell natif fonctionne dans le conteneur du moteur ; les commandes MCP peuven
 - Dans un projet, ouvre **Ressources** pour définir les environnements et connecteurs communs. Les conversations héritent automatiquement de ces accès ; leurs panneaux **Environnements** et **Connecteurs** permettent de les exclure ou d'ajouter leurs propres accès (lecture seule ou lecture/écriture pour les connecteurs). Un agent délégué par une conversation reçoit une copie de ses accès effectifs au lancement ; les nouveaux accès du projet ne lui sont pas attribués automatiquement. Un agent lancé directement depuis une tâche sans héritage de conversation utilise les accès du projet et ses accès supplémentaires.
 - Crée un conteneur ou ajoute une connexion SSH depuis une conversation ou un projet, sans passer par l'inventaire. Choisis la portée de la nouvelle association. Retirer une association ne supprime ni le conteneur ni ses fichiers, ni le connecteur ou ses comptes. La suppression explicite d'une ressource retire aussi ses associations. Les accès directs existants sont conservés à la mise à jour.
 - Le MCP commun expose `get_work_context`, `list_available_environments`, `get_host_resources`, `request_environment_access`, `request_environment_creation`, `list_available_connectors` et `request_connector_access`. Le contexte et les autorisations sont relus à chaque appel. Les outils existants de commande et de connexion restent limités aux accès effectifs. Le catalogue de découverte contient les noms, utilités et associations (y compris les noms d'autres conversations), mais pas les secrets SSH/jetons ni leur historique. Une demande d'accès affiche la justification, les associations et la portée dans la conversation ; l'utilisateur peut accepter ou refuser. Une création affiche aussi la capacité serveur et permet d'ajuster la mémoire et les CPU.
-- Les capacités locales proviennent de Docker et du noyau Linux (mémoire disponible quand les mesures de l'hôte correspondent, charge, swap et espace du volume de données). La somme des limites des conteneurs PowerPilot actifs est distincte de la consommation réelle ; les limites illimitées ou inconnues sont signalées. Les connexions SSH autorisées peuvent être sondées en lecture seule. La création Docker demeure **locale**, sans provisionnement distant automatique. Une demande IA doit avoir des limites explicites compatibles avec la capacité totale du serveur ; la mémoire disponible est indicative et il n'y a ni réservation ni ordonnanceur. Les données indisponibles ne sont pas inventées.
+- Les capacités locales proviennent de l'OS natif ; les capacités et limites du moteur Docker optionnel sont distinctes. La somme des limites des conteneurs PowerPilot actifs est distincte de la consommation réelle ; les limites illimitées ou inconnues sont signalées. Les connexions SSH autorisées peuvent être sondées en lecture seule. La création Docker demeure **locale**, sans provisionnement distant automatique. Une demande IA doit avoir des limites explicites compatibles avec la capacité totale du serveur ; la mémoire disponible est indicative et il n'y a ni réservation ni ordonnanceur. Les données indisponibles ne sont pas inventées.
 
 ## Panneau Moteur et images (0.13.6–0.13.7)
 
@@ -117,64 +117,56 @@ L'espace principal réunit quatre concepts distincts :
 
 Les comptes et conversations créés avec les versions précédentes sont conservés : les nouvelles propriétés sont facultatives et initialisées automatiquement. La limite de simultanéité est configurable comme indiqué ci-dessus.
 
-## Installation
+## Installation — 0.17.0
+
+PowerPilot utilise désormais un contrôleur **natif** (Node.js 24) sur Linux (Ubuntu/Debian avec systemd) et macOS (Intel ou Apple Silicon avec launchd). Le code applicatif, l'interface Web, les conversations et le MCP sont communs. Docker n'est pas nécessaire au démarrage. Le service fonctionne avec l'utilisateur qui l'installe et démarre avec le système ; sudo sert uniquement à installer le service système ou les dépendances demandées.
 
 ### Nouvelle installation
 
-Linux (Ubuntu recommandé), avec sudo ou root pour installer Docker si nécessaire.
-
-Depuis ton dossier personnel :
+Ouvre un terminal sous un compte utilisateur normal (pas root). Sur macOS, installe les outils de ligne de commande si Git n'est pas disponible : `xcode-select --install`. Sur Linux, Git et curl sont nécessaires.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kevin-belanger/PowerPilot-AI/main/install.sh -o /tmp/powerpilot-install.sh && sh /tmp/powerpilot-install.sh
 ```
 
-Si le renommage GitHub n’est pas encore effectué, remplace `PowerPilot-AI` dans cette URL par `PowerDesk`.
+L'installation clone le dépôt dans `~/PowerPilotAI`, utilise Node 24+ s'il est installé dans un chemin système standard, sinon télécharge le binaire Node officiel adapté à l'architecture dans `data/toolchain/`. Les dépendances sont installées avec npm ; Python 3 (bibliothèque standard) sert aux opérations de fichiers portables. Conserve le mot de passe administrateur généré. Pour le réinitialiser : `cd ~/PowerPilotAI && sh powerpilot password`.
 
-Le script clone le dépôt dans `~/PowerPilotAI` (ou récupère les changements si déjà présent) et installe Git, Docker et Compose si nécessaire. Il utilise sudo seulement si nécessaire pour Docker. PowerPilot AI s'exécute avec un UID non-root, avec accès au socket Unix du moteur Docker pour gérer ses environnements.
+Le port local 8085 peut être changé sur une **nouvelle** installation avec `POWERPILOT_PORT=8086 sh /tmp/powerpilot-install.sh`. Il est conservé dans `data/port`. Les services existants ne sont pas modifiés.
 
-À la première installation, le terminal affiche un mot de passe administrateur aléatoire. Conserve-le. Pour le régénérer, depuis le dépôt :
+**Docker facultatif :** installe Docker Engine sur Linux, ou Docker Desktop / Colima sur macOS si tu veux des environnements Linux, des comptes Codex/Claude isolés, SearXNG géré, les workers Git/Rclone/IMAP/SMTP ou le partage SFTP. Démarre le moteur et assure-toi que le compte PowerPilot a accès à son socket Unix, puis lance `sh powerpilot restart`. PowerPilot détecte les sockets Docker Desktop, Colima et Linux. Colima et Docker Desktop peuvent nécessiter une session utilisateur ouverte ; le contrôleur natif reste indépendant. L'accès Docker équivaut à des privilèges élevés sur l'hôte ; ne partage jamais le socket publiquement.
 
-```sh
-sh powerpilot password
-```
+### Accès
 
-Le changement redémarre PowerPilot AI et invalide les sessions existantes.
-
-## Accès
-
-Par défaut, le port 8085 est accessible uniquement sur le serveur lui-même. Pour un VPS, depuis ton ordinateur :
+Le Web écoute uniquement sur `127.0.0.1:8085`. Sur le serveur, ouvre http://127.0.0.1:8085 ; à distance, utilise un tunnel SSH ou un reverse proxy HTTPS.
 
 ```sh
-ssh -N -L 8085:127.0.0.1:8085 utilisateur@IP_DU_VPS
+ssh -N -L 8085:127.0.0.1:8085 utilisateur@IP_DU_SERVEUR
 ```
 
-Ouvre ensuite http://127.0.0.1:8085 et entre ton mot de passe.
+### Nouvelle installation après 0.16.x
 
-### Remplacement d’une installation antérieure (0.2.x)
-
-PowerPilot AI utilise un nouveau nom de projet Compose (`powerpilot-ai`), un nouveau dossier et de nouveaux labels Docker. L’ancienne installation et ses données sont **conservées**, mais ses environnements ne sont pas automatiquement importés. Arrête les anciens services avant d'installer la nouvelle version pour libérer les ports 8085, 80 et 443 :
+La 0.17 est une rupture de déploiement. **Ne lance pas la mise à jour Web depuis le déploiement Compose 0.16.x.** Arrête les anciens services avec leur ancien fichier Compose avant de renommer le dossier, puis installe à neuf. Les données et conteneurs existants ne sont pas supprimés automatiquement :
 
 ```sh
-cd ~/PowerDesk
-sudo docker compose --profile public stop
+cd ~/PowerPilotAI
+docker compose --profile public down
+cd ~
+mv PowerPilotAI PowerPilotAI-ancien
+curl -fsSL https://raw.githubusercontent.com/kevin-belanger/PowerPilot-AI/main/install.sh -o /tmp/powerpilot-install.sh && sh /tmp/powerpilot-install.sh
 ```
 
-Installe ensuite PowerPilot AI depuis ton dossier personnel avec la commande d’installation ci-dessus. Ne supprime pas l’ancien dossier ni ses volumes Docker tant que tu n’as pas validé le nouveau service. Si tu avais créé des conteneurs d’environnement, ils restent indépendants des services Compose et peuvent continuer de fonctionner.
+Les volumes Docker historiques ne sont pas migrés automatiquement ; conserve l'ancien dossier si tu en as besoin.
 
-### Accès public facultatif
+### Reverse proxy facultatif
+
+PowerPilot ne démarre pas de serveur sur les ports 80/443 et ne modifie pas les configurations Nginx, Apache, Caddy ou Traefik existantes. Si un proxy est déjà disponible, crée une route pour un nom de domaine dédié vers le port local, en préservant Host, X-Forwarded-Proto=https, les WebSockets et le streaming, et en bloquant `/internal/*`.
 
 ```sh
-sh powerpilot public IP_OU_DOMAINE
+cd ~/PowerPilotAI
+sh powerpilot public ai.exemple.ca
 ```
 
-Caddy écoute sur les ports 80 et 443 et redirige HTTP vers HTTPS. Configure d’abord un enregistrement DNS A vers l’adresse publique du VPS (et un AAAA uniquement si IPv6 est effectivement disponible). Utilise un domaine dont le DNS pointe vers le VPS pour obtenir un certificat public. Lors d'un test par IP, Caddy peut émettre un certificat avec son autorité locale, que le navigateur ne reconnaît pas par défaut. Utilise alors le tunnel SSH plutôt que d'ignorer un avertissement de certificat. Le profil public et l'adresse sont conservés dans `.env`, les certificats Caddy dans des volumes Docker. Un SNI par défaut permet de sélectionner le certificat même lorsqu'un client n'en transmet pas.
-
-Pour désactiver l'accès public :
-
-```sh
-sh powerpilot local
-```
+Cette commande affiche un bloc Caddyfile à intégrer à ton Caddy existant. Si les ports 80/443 sont libres et que le binaire Caddy est installé, `sh powerpilot public ai.exemple.ca --managed` installe explicitement un service Caddy natif dédié (aucune modification du proxy existant). `sh powerpilot local` arrête seulement ce service dédié. Caddy gère les certificats TLS automatiquement si le domaine et les ports sont correctement configurés. Pour un autre proxy, configure la même cible. HTTPS est nécessaire pour le microphone lorsque le navigateur n'est pas sur localhost. Le pare-feu et les DNS restent sous le contrôle de l'administrateur.
 
 ## Environnements Linux
 
@@ -188,22 +180,15 @@ Chaque clic sur **Terminal** ouvre une session indépendante dans un nouvel ongl
 
 ## Machine hôte
 
-L’environnement **Machine hôte** est toujours présent en haut des environnements. Clique sur **Configurer** pour choisir le compte SSH qui servira à administrer le serveur où PowerPilot AI est installé. Le nom initial et l’adresse interne sont préconfigurés ; Compose associe `host.docker.internal` à la passerelle de l’hôte. Indique le port SSH, l’utilisateur et une clé du trousseau ou un mot de passe. Vérifie l’empreinte du serveur avant de confirmer, comme pour toute connexion SSH.
+L’environnement **Machine hôte** est toujours présent en haut des environnements. Clique sur **Configurer** pour choisir le compte SSH qui servira à administrer le serveur où PowerPilot AI est installé. Le nom initial et l’adresse interne sont préconfigurés ; Le contrôleur natif utilise `127.0.0.1`. Indique le port SSH, l’utilisateur et une clé du trousseau ou un mot de passe. Vérifie l’empreinte du serveur avant de confirmer, comme pour toute connexion SSH.
 
-Le serveur hôte doit déjà disposer d’un service SSH accessible depuis le réseau Docker. Si la connexion est refusée, vérifie le service SSH et ses règles réseau depuis une console de confiance. PowerPilot AI n’installe pas le service, ne modifie pas le pare-feu et n’accorde pas automatiquement les privilèges root. Le terminal utilise les permissions habituelles du compte SSH, y compris les éventuels droits sudo.
+Le serveur hôte doit déjà disposer d’un service SSH accessible localement. Si la connexion est refusée, vérifie le service SSH et ses règles réseau depuis une console de confiance. PowerPilot AI n’installe pas le service, ne modifie pas le pare-feu et n’accorde pas automatiquement les privilèges root. Le terminal utilise les permissions habituelles du compte SSH, y compris les éventuels droits sudo.
 
 Le bouton **Réinitialiser** retire seulement le profil et ferme ses terminaux ; l’entrée Machine hôte reste disponible pour être configurée de nouveau. Il est impossible de créer deux profils Machine hôte. Les conteneurs Linux et les autres connexions SSH restent indépendants.
 
-### Mémoire et swap de la machine hôte (0.13.3)
+### Ressources de la machine hôte
 
-Dans **Environnements → Machine hôte → Swap**, consulte la RAM disponible, l’espace disque, la swap totale et utilisée, toutes les zones actives du noyau Linux et celles déclarées dans `/etc/fstab`. Ce n’est pas la swap du conteneur Web.
-
-- **Activer / Désactiver** un espace de swap existant (fichier ou périphérique/partition). La désactivation est refusée si la RAM disponible ne suffit pas à absorber la swap utilisée avec une marge de 256 Mio ; le noyau peut également refuser.
-- **Démarrage** : activer/désactiver la prise en charge par `/etc/fstab` sans changer l’état actif actuel. Les options existantes telles que la priorité restent en place. Les services qui génèrent leur propre swap (comme zram) restent responsables de leur configuration externe à fstab.
-- **Taille… / Supprimer** : redimensionner ou retirer un fichier swap existant identifié, appartenant à root, de mode 0600 et sans liens. Un redimensionnement préserve le chemin, les options fstab et l’état actif précédent ; le nouvel espace est préparé avant le remplacement et l’ancien fichier est conservé jusqu’à validation. Les partitions peuvent être activées/désactivées, mais ne sont jamais formatées ni repartitionnées par PowerPilot.
-- **Ajouter un fichier de swap** : crée un fichier supplémentaire de 0,5 à 64 Gio sur ext4/XFS, dans `/var/lib/powerpilot-ai-swap/`, activé et persistant. Les espaces existants sont conservés. Le même formulaire permet d’ajuster la taille de ce fichier.
-
-Les opérations utilisent la connexion SSH déjà configurée de la machine hôte, avec son empreinte vérifiée. Consultation possible sans privilèges ; modification réservée à root ou sudo non interactif. Aucun nouveau port, conteneur privilégié ou changement de sudoers n’est nécessaire. La gestion des fichiers swap exige suffisamment d’espace disque pour le remplacement et une réserve de 256 Mio. Les chemins complexes avec espaces/échappements et le redimensionnement sur Btrfs ne sont pas pris en charge. Les modifications de swap active peuvent affecter les performances : évite de redimensionner un serveur très chargé.
+Le bouton **Ressources** fournit en lecture seule OS, architecture, processeur, RAM, swap, charge, stockage et limites Docker éventuelles. Ces données sont aussi accessibles via le MCP `get_host_resources`. Sur macOS, les capacités de la VM Docker et celles du Mac sont distinguées. La gestion administrative de la swap est retirée ; un agent disposant d'une connexion SSH explicitement autorisée peut utiliser les outils du système hôte.
 
 ## Connexions SSH distantes
 
@@ -229,7 +214,7 @@ Cette version prend en charge les connexions directes par clé et mot de passe S
 L’application **Fichiers partagés** est un explorateur : arborescence, navigation par chemin, précédent/suivant, tri, recherche dans le dossier actif et sélection multiple. Crée des dossiers, téléverse plusieurs fichiers (1 Gio par fichier) par bouton ou glisser-déposer, télécharge, renomme, supprime, copie ou déplace des fichiers et dossiers. Double-clique sur un dossier pour l’ouvrir ; les raccourcis Ctrl+C, Ctrl+X et Ctrl+V agissent dans l’explorateur. Les opérations de copie et déplacement ne remplacent pas automatiquement les fichiers existants. Toutes les opérations concernent **le même dossier** `data/shared/` dans le répertoire d’installation. Les fichiers ne sont pas synchronisés ni copiés entre les environnements. Ne supprime pas le dossier partagé pour effacer un environnement : il est indépendant de celui-ci.
 
 - **Docker :** chaque nouvel environnement reçoit un bind mount en lecture-écriture à `/shared`. Le moteur reçoit le chemin absolu de l’hôte, indiqué dans l’application.
-- **Machine hôte :** à partir de 0.6.1, utilise aussi `/shared`, un lien symbolique vers le dossier partagé (habituellement `~/PowerPilotAI/data/shared`). L’installation et les mises à jour créent ce lien automatiquement via un conteneur Docker éphémère. Si `/shared` existe déjà et pointe ailleurs ou contient des données, il n’est jamais remplacé : l’application indique le chemin réel à utiliser.
+- **Machine hôte :** utilise directement le dossier `~/PowerPilotAI/data/shared`. Aucun lien à la racine du système n'est créé automatiquement.
 - **Machines distantes :** montage SSHFS facultatif à `/shared`.
 
 Les nouveaux conteneurs utilisent le partage automatiquement. Aucun ancien conteneur n’est recréé ou migré. Les droits POSIX du dossier sont configurés pour permettre aux utilisateurs habituels du partage de travailler ensemble ; des permissions explicitement restrictives (par exemple 0600) peuvent toujours bloquer un accès. Les liens symboliques ne sont pas suivis dans l’explorateur Web. Les fichiers partagés sont communs à tous les environnements autorisés : évite d’y mettre des secrets privés.
@@ -238,9 +223,9 @@ Les nouveaux conteneurs utilisent le partage automatiquement. Aucun ancien conte
 
 La configuration du partage, le chemin de la machine hôte, le service SFTP et les actions de montage sont regroupés dans **Environnements → Montages partagés**. L’application Fichiers partagés est réservée à la navigation dans les fichiers.
 
-Le service Compose `shared-sftp` fournit un serveur OpenSSH indépendant, limité à un compte SFTP `powerpilot-share` et au dossier partagé. Il ne modifie pas le SSH système de l’hôte. Seules les clés publiques des machines autorisées sont présentes dans `data/shared-control/` ; la clé hôte est conservée dans un volume Docker distinct, `shared_host_keys`. La clé privée de chaque montage est générée sur sa machine distante, jamais dans le trousseau de connexion administrateur.
+Démarre ce service facultatif avec `sh powerpilot share` si tu as besoin du partage distant. Le service Compose `shared-sftp` fournit un serveur OpenSSH indépendant, limité à un compte SFTP `powerpilot-share` et au dossier partagé. Il ne modifie pas le SSH système de l’hôte. Seules les clés publiques des machines autorisées sont présentes dans `data/shared-control/` ; la clé hôte est conservée dans un volume Docker distinct, `shared_host_keys`. La clé privée de chaque montage est générée sur sa machine distante, jamais dans le trousseau de connexion administrateur.
 
-Le service écoute par défaut sur **TCP 2222** sur l’hôte. Aucun port HTTP supplémentaire n’est nécessaire. Pour choisir une autre adresse d’écoute ou un autre port, configure dans `.env` :
+Le service écoute par défaut sur **TCP 2222** sur l’hôte. Aucun port HTTP supplémentaire n’est nécessaire. Pour choisir une adresse d’écoute, configure le bind dans `.env` (le port par défaut reste 2222) :
 
 ```dotenv
 POWERPILOT_SHARE_PORT=2222
@@ -271,11 +256,9 @@ Un conteneur Docker interne et un volume nommé sont créés par compte. Le CLI 
 
 ### Conversations
 
-Dans **Agents → Nouvelle conversation**, choisis le compte, donne un nom, indique les instructions et coche les environnements auxquels il doit accéder. Chaque conversation a un dossier distinct dans le volume Docker nommé **`powerpilot-ai-conversations`**. Le chemin historique `/home/node/conversations/<id>` et le chemin `/conversations/<id>` désignent les mêmes fichiers. L’historique visible et la configuration restent dans `data/agents/state.json`. Sauvegarde ce fichier et le volume commun, ainsi que les volumes personnels si tu veux préserver l’authentification et les sessions natives.
+Dans **Agents → Nouvelle conversation**, choisis le compte, donne un nom, indique les instructions et coche les environnements auxquels il doit accéder. Chaque conversation a un dossier distinct dans le dossier natif **`data/conversations/`**. Le chemin historique `/home/node/conversations/<id>` et le chemin `/conversations/<id>` désignent les mêmes fichiers. L’historique visible et la configuration restent dans `data/agents/state.json`. Sauvegarde ce fichier et le dossier commun, ainsi que les volumes personnels si tu veux préserver l’authentification et les sessions natives.
 
 **Changer de moteur** : ouvre une conversation, clique sur **Moteur**, choisis un autre compte Codex ou Claude, puis confirme. Le même dossier, les messages, brouillons, instructions, mémoire, pièces jointes et accès MCP restent en place. L’ancien identifiant natif est enregistré dans le journal des moteurs ; le prochain message démarre une nouvelle session native, même si tu reviens ensuite au premier compte. Le modèle et l’effort sont réinitialisés aux valeurs par défaut du nouveau moteur. Les fichiers `AGENTS.md`, `CLAUDE.md`, `MEMORY.md` et `POWERPILOT_CONTEXT.md` sont générés avant/après chaque tour ; l’agent peut aussi tenir à jour `HANDOFF.md`. L’intégralité de l’historique PowerPilot est consultable par le MCP (pagination). Les états internes propres à chaque fournisseur ne sont pas transférables.
-
-**Migration depuis 0.10.0** : au premier accès à un ancien compte, son conteneur est arrêté, les dossiers de travail sont copiés dans le volume commun à partir du volume personnel monté en lecture seule, puis l’ancien conteneur est recréé lors du prochain démarrage. Les identifiants et sessions natives restent dans le volume personnel ; les anciennes copies sont conservées dans ce volume. Les logiciels ajoutés manuellement dans le système de fichiers du conteneur, hors de son volume personnel, ne sont pas migrés. Prévois assez d’espace disque pour cette copie initiale et sauvegarde avant la mise à jour.
 
 Le serveur MCP commun est relié aux deux CLI via un pont stdio. Il expose `read_conversation_history`, `list_environments` et `execute_command` ; les commandes sont exécutées par PowerPilot via Docker ou la connexion SSH existante. L’accès est limité aux environnements autorisés, directement ou hérités du projet. Le shell natif de l’agent s’exécute dans le conteneur de compte, où les CLI peuvent agir sans confirmation interactive. Les conversations des comptes IA ne constituent pas des espaces de sécurité séparés : le volume commun est monté dans tous les conteneurs de comptes IA, qui utilisent le même UID. Les identifiants natifs demeurent dans les volumes personnels distincts. N’utilise que des comptes et agents de confiance. Les environnements et fichiers partagés restent soumis à leurs permissions habituelles.
 
@@ -409,47 +392,27 @@ Les opérations Rclone et de messagerie utilisent des conteneurs auxiliaires tem
 
 Les connecteurs sont autohébergés, mais un appel MCP fournit les données demandées au moteur IA sélectionné : elles peuvent donc être traitées par le fournisseur de ce moteur et apparaître dans ses sessions natives et dans l’historique visible de PowerPilot. N’autorise que les services nécessaires, configure les paramètres de confidentialité et de non-entraînement appropriés de ton fournisseur, et respecte les [règles d’utilisation des données Google Workspace](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) et les politiques de ton organisation. Les résultats bruts ne sont pas ajoutés au journal des appels de connecteurs ; les réponses du modèle peuvent contenir des informations issues des services. PowerPilot ne synchronise pas les boîtes ou les disques cloud en masse. La suppression d’un connecteur efface sa configuration locale sans effacer les données du service ni les fichiers déjà transférés.
  
-## Mise à jour
+## Mises à jour et développement
 
-### Depuis l’interface (0.5.0 et suivantes)
+Depuis 0.17, **Démarrer → Mises à jour** récupère les nouvelles révisions Git, installe les dépendances natives si leur verrou change, redémarre le serveur et vérifie le démarrage. En cas d'échec, le contrôleur revient à la révision précédente. Les données restent dans `data/` ; sauvegarde-les avant un changement de version important. Les mises à jour du système d'exploitation, Docker et du reverse proxy restent indépendantes.
 
-Ouvre **Démarrer → Mises à jour**, vérifie la version disponible, puis clique sur **Installer**. Toutes les mises à jour du dépôt sont prises en charge : modifications applicatives, dépendances npm, images et configuration Compose, et scripts de déploiement. Un conteneur ponctuel de mise à jour récupère le code, arrête le service Web, exécute la préparation des dépendances et recrée les services PowerPilot AI. Il vérifie le démarrage de la nouvelle version. En cas d’échec, il restaure la révision Git précédente, ses dépendances et les services correspondants. Les sessions de terminal peuvent être interrompues, mais les conteneurs d’environnement et les données de PowerPilot AI restent en place.
-
-Les dépendances sont réinstallées seulement quand le verrou npm change. Les images nécessaires sont téléchargées si absentes. Aucun conteneur d’environnement créé par PowerPilot AI n’est recréé par Compose. Les mises à jour n’incluent pas l’OS de l’hôte ni le moteur Docker lui-même. Une modification Git locale ou un historique divergent nécessite toujours une intervention volontaire.
-
-Le service updater dispose de Docker Compose et d’un accès au socket Docker, comme le serveur Web. Il ne reçoit pas de commandes arbitraires de l’interface : il utilise les scripts du dépôt configuré et les révisions Git confirmées dans Mises à jour. Le conteneur de mise à jour distinct lui permet de recréer également le service updater. La restauration concerne le code, les dépendances et les services ; elle ne remplace pas une sauvegarde préalable des données, notamment si une future version introduit une migration irréversible.
-
-### Dernière mise à jour manuelle depuis 0.4.x ou antérieure
-
-Le mécanisme complet de mise à jour nécessite un nouveau service updater. Installe-le **une seule fois** depuis le serveur :
+Commandes locales, dans le dossier d'installation :
 
 ```sh
-cd ~/PowerPilotAI
-git pull --ff-only
-sh powerpilot install
+sh powerpilot status
+sh powerpilot logs
+sh powerpilot restart
+sh powerpilot update
 ```
 
-Cette commande conserve les données et les environnements existants, puis recrée les services. Elle est aussi la procédure de secours en cas de mise à jour interrompue.
-
-Le service reconnaît le dépôt `PowerPilot-AI` et son ancienne adresse `PowerDesk`. Si nécessaire :
-
-```sh
-git remote set-url origin https://github.com/kevin-belanger/PowerPilot-AI.git
-```
-
-Une fois 0.5.0 installé, le script `sh powerpilot update` demeure disponible comme solution de secours. Les images Node.js, Docker CLI, Alpine et Caddy (si activé) restent des images officielles téléchargées au besoin, sans reconstruction locale. Pour modifier le port local, ajoute `POWERPILOT_PORT=8086` à `.env`.
-
-## Développement
-
-Node.js 24 recommandé. Sans Docker, l'interface et les fonctions ne nécessitant pas le moteur demeurent utilisables :
+Pour développer sans service système ni Docker, utilise Node 24+ puis :
 
 ```sh
 cd app && npm ci --ignore-scripts && cd ..
-DATA_DIR=./data node app/admin.mjs init
-node app/server.mjs
+sh powerpilot foreground
 ```
 
-Ouvre http://localhost:8080. Le serveur utilise un socket Docker local standard pour gérer les environnements.
+Le test réel d'une installation launchd, de Metal et de Docker Desktop/Colima doit être effectué sur un Mac. Le socket Docker sélectionné et les services doivent être accessibles depuis le compte du contrôleur. Le test de démarrage Linux natif est indépendant de Docker.
 
 ## Tests
 
@@ -457,14 +420,14 @@ Ouvre http://localhost:8080. Le serveur utilise un socket Docker local standard 
 node --test tests/*.test.mjs
 ```
 
-Tests de l'authentification, des API, du cycle de mise à jour avec restauration et du gestionnaire Docker simulé. Le cycle de mise à jour complète est testé avec un CLI Docker simulé et un véritable dépôt Git, y compris le remplacement de l’updater et la restauration. Le test réel des conteneurs et du terminal nécessite Linux et Docker.
+Tests de l'authentification, des API, du cycle de mise à jour avec restauration et du gestionnaire Docker simulé. La mise à jour native est testée sur un véritable dépôt Git avec restauration. Les tests des ressources Docker simulent le moteur. Le test réel des conteneurs sur Linux ou macOS nécessite Docker.
 
 Le test navigateur facultatif (onglets et presse-papiers réel) utilise Playwright et Chromium s’ils sont disponibles ; sinon il est ignoré. Pour l’exécuter avec Chromium installé séparément : `CHROMIUM_PATH=/chemin/vers/chromium node --test tests/terminal-ui.test.mjs`.
 
 ### 0.16.2 — Dictée vocale progressive
 
 Dans **Paramètres → Transcription**, sélectionner un transcripteur et enregistrer.
-- **Whisper local** : modèles multilingues Tiny, Base, Small, Medium et Large v3, téléchargés à la demande depuis le dépôt officiel des modèles Whisper.cpp. Le modèle peut être téléchargé/supprimé depuis cette page. Choisir Base et 1 vCPU pour commencer sur un petit VPS. Un conteneur Docker unique (image CPU officielle `ghcr.io/ggml-org/whisper.cpp:main`) conserve le modèle en mémoire par défaut (**Toujours actif**) dès que Whisper local est sélectionné. En mode **À la demande**, il démarre dès le début de la dictée et s’arrête après 15 minutes sans transcription. Changer de modèle, de processeurs ou de fournisseur arrête l’ancien serveur. Le cache des modèles persiste dans `data/transcription/models`. Le premier téléchargement peut prendre plusieurs minutes. Aucun port Whisper n’est publié. Whisper local et distant (/inference) transcrivent progressivement les phrases détectées par un VAD léger (pauses ~700 ms, segments de 3 à 12 s en général), avec texte cumulatif affiché en direct et une file séquentielle. Les segments en attente peuvent être regroupés si le calcul prend du retard ; aucune réinférence complète. Le résultat final reste modifiable avant envoi. Les API HTTP génériques conservent une requête par dictée.
+- **Whisper local natif (0.17)** : installe d'abord le binaire avec `sh powerpilot whisper` (compilation Whisper.cpp sur Linux ou macOS ; outils Xcode et CMake sont nécessaires sur Mac). Sur Apple Silicon, le build utilise les optimisations Metal disponibles. Si `whisper-server` est déjà installé dans un chemin système standard, il est réutilisé. Tiny, Base, Small, Medium et Large v3 sont téléchargés à la demande et conservés dans `data/transcription/models`. Le processus HTTP natif écoute uniquement sur un port local dynamique et reste chargé en mode Toujours actif ; le mode À la demande le décharge après 15 minutes. Les segments de parole et l'affichage progressif de la dictée sont inchangés. Aucune VM ni Docker n'est requis.
 - **OpenAI Realtime** : clé API distincte de l'abonnement ChatGPT, modèle `gpt-live-transcribe` par défaut. Audio 24 kHz PCM, texte provisoire si fourni par le modèle et résultat final après validation du tour. Facturation par le fournisseur.
 - **Distant** : URL complète d'un endpoint HTTP `/v1/audio/transcriptions` compatible OpenAI ou `/inference` Whisper.cpp, modèle et jeton facultatif selon le protocole. Utiliser HTTPS (ou un réseau privé de confiance). Le navigateur n'accède jamais directement au serveur tiers.
 

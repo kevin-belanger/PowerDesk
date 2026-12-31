@@ -84,12 +84,12 @@ test('SearXNG local : conteneur dédié, pas de ports publics, ressources limit�
   let info,config,started=0,removed=0;
   const missing=()=>Object.assign(Error('absent'),{statusCode:404});
   const container={inspect:async()=>{if(!info)throw missing();return info;},start:async()=>{started++;info.State.Running=true;},remove:async()=>{removed++;info=null;}};
-  const docker={getContainer:()=>container,getImage:()=>({inspect:async()=>({})}),createContainer:async options=>{config=options;info={Config:{Labels:options.Labels},State:{Running:false}};return container;}};
+  const docker={getContainer:()=>container,getImage:()=>({inspect:async()=>({})}),createContainer:async options=>{config=options;info={Config:{Labels:options.Labels},State:{Running:false},NetworkSettings:{Ports:{'8080/tcp':[{HostPort:'49152'}]}}};return container;}};
   const runtime=createServiceRuntime(docker,'/srv/powerpilot',{fetcher:async()=>new Response('OK')});
   const id='12345678-1234-1234-1234-123456789012';
-  assert.equal(await runtime.ensure(id),'http://powerpilot-searxng-'+id+':8080');
-  assert.equal(config.HostConfig.NetworkMode,'powerpilot-ai_default');assert.equal(config.HostConfig.Memory,512*1024*1024);
-  assert.equal(config.HostConfig.PortBindings,undefined);assert.equal(config.HostConfig.Mounts[0].Source,'/srv/powerpilot/runtime/searxng-settings.yml');
+  assert.equal(await runtime.ensure(id),'http://127.0.0.1:49152');
+  assert.equal(config.HostConfig.NetworkMode,'bridge');assert.equal(config.HostConfig.Memory,512*1024*1024);
+  assert.deepEqual(config.HostConfig.PortBindings,{'8080/tcp':[{HostIp:'127.0.0.1',HostPort:''}]});assert.equal(config.HostConfig.Mounts[0].Source,'/srv/powerpilot/runtime/searxng-settings.yml');
   await runtime.ensure(id);assert.equal(started,1);
   await runtime.remove(id);assert.equal(removed,1);
 });

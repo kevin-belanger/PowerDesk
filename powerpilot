@@ -1,134 +1,90 @@
-#!/usr/bin/env sh
+#!/bin/sh
 set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
-export POWERPILOT_HOST_DIR="$(pwd -P)"
-action="${1:-help}"
-case "$action" in
-  install|start|update|restart|status|logs|stop|public|local|password) ;;
-  *) echo "Usage : sh powerpilot {install|start|update|restart|status|logs|stop|public HOTE|local|password}"; exit 0 ;;
+root=$(pwd -P)
+export DATA_DIR="$root/data"
+export PATH="$root/data/toolchain/bin:$root/data/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+action=${1:-help}
+platform=$(uname -s)
+admin(){ if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+label=ai.powerpilot.server
+service=powerpilot.service
+case "$platform" in
+  Linux) manager=systemd ;;
+  Darwin) manager=launchd ;;
+  *) echo "Système non pris en charge."; exit 1 ;;
 esac
-
-if [ "$action" = public ]; then
-  public_host="${2:-}"
-  case "$public_host" in
-    ''|*[!a-zA-Z0-9.-]*) echo "Usage : sh powerpilot public IP_OU_DOMAINE" >&2; exit 1 ;;
-  esac
-fi
-
-admin() {
-  if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi
-}
-
-if ! command -v docker >/dev/null 2>&1; then
-  [ "$action" = install ] || { echo "Docker est absent. Lance sh powerpilot install." >&2; exit 1; }
-  echo "Installation de Docker et Docker Compose..."
-  if ! command -v curl >/dev/null 2>&1; then
-    admin apt-get update
-    admin apt-get install -y curl ca-certificates
+ctl(){
+  if [ "$manager" = systemd ]; then admin systemctl "$1" "$service"; else
+    case "$1" in
+      start) admin launchctl bootstrap system "/Library/LaunchDaemons/$label.plist" ;;
+      stop) admin launchctl bootout "system/$label" ;;
+      restart) admin launchctl kickstart -k "system/$label" ;;
+      status) admin launchctl print "system/$label" ;;
+    esac
   fi
-  installer=$(mktemp)
-  trap 'rm -f "$installer"' 0
-  curl -fsSL https://get.docker.com -o "$installer"
-  admin sh "$installer"
-  rm -f "$installer"
-  trap - 0
-fi
-
-if ! docker compose version >/dev/null 2>&1; then
-  [ "$action" = install ] || { echo "Docker Compose v2 est requis. Lance sh powerpilot install." >&2; exit 1; }
-  command -v apt-get >/dev/null 2>&1 || { echo "Installe le plugin Docker Compose v2." >&2; exit 1; }
-  echo "Installation de Docker Compose v2..."
-  admin apt-get update
-  if apt-cache show docker-compose-plugin >/dev/null 2>&1; then
-    admin apt-get install -y docker-compose-plugin
+}
+setup(){ sh runtime/native-setup.sh; }
+install_service(){
+  # Generate valid XML/systemd escaping with Node. No modification to existing web services.
+  node runtime/service-config.mjs "$manager" "$root" "$(id -un)" "$(id -gn)"
+  if [ "$manager" = systemd ]; then
+    admin install -m 644 data/powerpilot.service /etc/systemd/system/powerpilot.service
+    admin systemctl daemon-reload
+    admin systemctl enable --now "$service"
+    ctl restart
   else
-    admin apt-get install -y docker-compose-v2
-  fi
-  docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 demeure indisponible." >&2; exit 1; }
-fi
-
-if [ "$(id -u)" = 0 ]; then
-  export POWERPILOT_UID="${POWERPILOT_UID:-1000}" POWERPILOT_GID="${POWERPILOT_GID:-1000}"
-else
-  export POWERPILOT_UID="${POWERPILOT_UID:-$(id -u)}" POWERPILOT_GID="${POWERPILOT_GID:-$(id -g)}"
-fi
-
-export POWERPILOT_UPDATER_UID="$(stat -c %u .)" POWERPILOT_UPDATER_GID="$(stat -c %g .)"
-
-# Aucun changement automatique des groupes de l'utilisateur.
-# sudo est utilisé seulement si le moteur Docker est inaccessible sans lui.
-docker_sudo=0
-if ! docker info >/dev/null 2>&1; then
-  if [ "$(id -u)" != 0 ] && command -v sudo >/dev/null 2>&1 && sudo docker info >/dev/null; then
-    echo "Accès à Docker via sudo (PowerPilot AI reste exécuté avec ton UID)."
-    docker_sudo=1
-  else
-    echo "Le moteur Docker est inaccessible. Vérifie que le service Docker est démarré." >&2
-    exit 1
-  fi
-fi
-[ -S /var/run/docker.sock ] || { echo "Socket Docker standard indisponible." >&2; exit 1; }
-export POWERPILOT_DOCKER_GID="$(stat -c %g /var/run/docker.sock)"
-docker_cmd() {
-  if [ "$docker_sudo" = 1 ]; then
-    sudo env "POWERPILOT_HOST_DIR=$POWERPILOT_HOST_DIR" "POWERPILOT_DOCKER_GID=$POWERPILOT_DOCKER_GID" "POWERPILOT_UID=$POWERPILOT_UID" "POWERPILOT_GID=$POWERPILOT_GID" "POWERPILOT_UPDATER_UID=$POWERPILOT_UPDATER_UID" "POWERPILOT_UPDATER_GID=$POWERPILOT_UPDATER_GID" \
-      ${POWERPILOT_BIND+"POWERPILOT_BIND=$POWERPILOT_BIND"} ${POWERPILOT_PORT+"POWERPILOT_PORT=$POWERPILOT_PORT"} docker "$@"
-  else
-    docker "$@"
+    ctl stop 2>/dev/null || true
+    admin install -o root -g wheel -m 644 data/powerpilot.plist "/Library/LaunchDaemons/$label.plist"
+    ctl start
   fi
 }
-
-prepare_data() {
-  mkdir -p data
-  if [ "$(id -u)" = 0 ]; then chown "$POWERPILOT_UID:$POWERPILOT_GID" data; fi
-}
-prepare_runtime() {
-  prepare_data
-  docker_cmd compose run --rm --no-deps -T powerpilot sh /runtime/setup.sh
-}
-configure_public() {
-  tmp=$(mktemp .env.XXXXXX)
-  if [ -f .env ]; then
-    awk '!/^[[:space:]]*(COMPOSE_PROFILES|POWERPILOT_PUBLIC_HOST)[[:space:]]*=/' .env > "$tmp"
-  fi
-  if [ "$1" = enabled ]; then
-    printf 'COMPOSE_PROFILES=public\nPOWERPILOT_PUBLIC_HOST=%s\n' "$public_host" >> "$tmp"
-  fi
-  mv -f "$tmp" .env
-}
+port(){ cat data/port 2>/dev/null || echo 8085; }
 case "$action" in
+  install)
+    [ "$(id -u)" != 0 ] || { echo "Lance l’installation comme utilisateur normal (avec sudo au besoin)." >&2; exit 1; }
+    if ! command -v python3 >/dev/null; then
+      if [ "$manager" = systemd ]; then admin apt-get update; admin apt-get install -y python3; else echo "Installe Python 3 (outils Xcode ou Homebrew) puis relance."; exit 1; fi
+    fi
+    mkdir -p data
+    if [ ! -f data/port ]; then
+      value=${POWERPILOT_PORT:-8085}
+      case "$value" in ''|*[!0-9]*) echo "Port invalide" >&2; exit 1;; esac
+      [ "$value" -ge 1024 ] && [ "$value" -le 65535 ] || { echo "Choisis un port entre 1024 et 65535." >&2; exit 1; }
+      printf '%s\n' "$value" > data/port
+    fi
+    # Use the same PATH as the service, even without a login shell.
+    PATH="$root/data/toolchain/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" sh runtime/install-node.sh
+    setup
+    install_service
+    node --input-type=module - "$(port)" "$(cat app/VERSION)" <<'JS'
+const [port,version]=process.argv.slice(2);
+for(let i=0;i<20;i++){
+  try{const r=await fetch('http://127.0.0.1:'+port+'/api/health',{signal:AbortSignal.timeout(1000)});const data=await r.json();if(r.ok&&data.status==='ok'&&data.version===version.trim())process.exit(0);}catch{}
+  await new Promise(r=>setTimeout(r,500));
+}
+console.error('Le serveur ne répond pas sur le port '+port+'. Consulte sh powerpilot logs.');process.exit(1);
+JS
+    echo "PowerPilot AI : http://127.0.0.1:$(port)"
+    echo "Docker et le reverse proxy ne sont pas requis. sh powerpilot public DOMAINE pour une configuration Caddy."
+    ;;
+  start|stop|restart|status) ctl "$action" ;;
+  logs) if [ "$manager" = systemd ]; then admin journalctl -u "$service" -n 100 -f; else tail -n 100 -f data/server.log; fi ;;
+  foreground) setup; exec sh runtime/native-run.sh ;;
+  update) ctl stop; git pull --ff-only; setup; ctl start ;;
+  password) node app/admin.mjs reset; ctl restart ;;
+  whisper) sh runtime/install-whisper.sh ;;
+  share)
+    command -v docker >/dev/null && docker info >/dev/null || { echo "Docker est requis seulement pour ce service SFTP isolé."; exit 1; }
+    export POWERPILOT_UID=$(id -u) POWERPILOT_GID=$(id -g)
+    docker compose --profile share up -d shared-sftp
+    ;;
   public)
-    prepare_runtime
-    configure_public enabled
-    docker_cmd compose --profile public up -d --no-build --force-recreate
-    docker_cmd compose ps
-    echo "PowerPilot AI : https://$public_host"
+    domain=${2:-};case "$domain" in ''|*[!a-zA-Z0-9.-]*) echo "Usage : sh powerpilot public DOMAINE" >&2; exit 1;; esac
+    if [ "${3:-}" = --managed ]; then sh runtime/proxy.sh install "$domain" "$(port)"; exit; fi
+    printf '%s {\n    respond /internal/* 404\n    reverse_proxy 127.0.0.1:%s\n}\n' "$domain" "$(port)"
+    echo "Ajoute ce bloc au Caddyfile de ton reverse proxy, puis recharge-le. Aucun serveur Web existant n’a été modifié."
     ;;
-  local)
-    docker_cmd compose --profile public stop caddy
-    configure_public disabled
-    echo "Caddy arrêté. L'accès local reste disponible."
-    ;;
-  install|start)
-    prepare_runtime
-    docker_cmd compose up -d --no-build --force-recreate
-    docker_cmd compose ps
-    echo "PowerPilot AI : http://127.0.0.1:${POWERPILOT_PORT:-8085}"
-    ;;
-  update)
-    git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "La mise à jour nécessite un dépôt Git." >&2; exit 1; }
-    git pull --ff-only
-    prepare_runtime
-    docker_cmd compose up -d --no-build --force-recreate
-    docker_cmd compose ps
-    ;;
-  password)
-    prepare_data
-    docker_cmd compose run --rm --no-deps -T powerpilot node /app/admin.mjs reset
-    docker_cmd compose restart powerpilot
-    ;;
-  restart) docker_cmd compose restart powerpilot ;;
-  status) docker_cmd compose ps ;;
-  logs) docker_cmd compose logs --tail=100 -f powerpilot updater ;;
-  stop) docker_cmd compose stop ;;
+  local) sh runtime/proxy.sh stop; echo "PowerPilot reste accessible sur http://127.0.0.1:$(port). Retire sa route dans le reverse proxy si nécessaire." ;;
+  *) echo "Usage : sh powerpilot {install|start|stop|restart|status|logs|foreground|update|password|whisper|share|public DOMAINE [--managed]|local}" ;;
 esac

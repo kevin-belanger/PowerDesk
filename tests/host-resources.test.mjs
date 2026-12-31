@@ -12,7 +12,8 @@ test('Capacités locales : mémoire réelle, limites distinctes, ressources illi
   assert.throws(()=>checkCreationCapacity({memory:1024,cpus:9},h),/capacité/);
   assert.throws(()=>checkCreationCapacity({memory:0,cpus:1},h),/explicites/);
   assert.doesNotThrow(()=>checkCreationCapacity({memory:256,cpus:1},h));
-  const mismatch=await inspectLocalResources({info:async()=>({MemTotal:0,NCPU:1})},envs,'.');assert.equal(mismatch.memoryAvailableMiB,null);
+  const mismatch=await inspectLocalResources({info:async()=>({MemTotal:0,NCPU:1})},envs,'.');assert.ok(mismatch.memoryAvailableMiB>0);assert.equal(mismatch.dockerMemoryMiB,0);assert.equal(mismatch.dockerCpus,1);
+  const noDocker=await inspectLocalResources(null,{list:async()=>[]},'.');assert.equal(noDocker.canCreateDocker,false);assert.ok(noDocker.memoryTotalMiB>0);
 });
 test('Capacités SSH : sonde fixe, données mesurées et aucune création distante',async()=>{
   const ssh={command:async(id,cmd)=>{assert.equal(id,'remote');assert.match(cmd,/\/proc\/meminfo/);return 'MemTotal: 4194304 kB\nMemAvailable: 2097152 kB\nSwapTotal: 1048576 kB\nSwapFree: 524288 kB\nCPUS 2\nLOAD 0.4 0.5 0.2 2/50 55\nDISK 10485760\n';}};
