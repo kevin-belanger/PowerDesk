@@ -460,3 +460,12 @@ node --test tests/*.test.mjs
 Tests de l'authentification, des API, du cycle de mise à jour avec restauration et du gestionnaire Docker simulé. Le cycle de mise à jour complète est testé avec un CLI Docker simulé et un véritable dépôt Git, y compris le remplacement de l’updater et la restauration. Le test réel des conteneurs et du terminal nécessite Linux et Docker.
 
 Le test navigateur facultatif (onglets et presse-papiers réel) utilise Playwright et Chromium s’ils sont disponibles ; sinon il est ignoré. Pour l’exécuter avec Chromium installé séparément : `CHROMIUM_PATH=/chemin/vers/chromium node --test tests/terminal-ui.test.mjs`.
+
+### 0.16.0 — Dictée vocale
+
+Dans **Paramètres → Transcription**, sélectionner un transcripteur et enregistrer.
+- **Whisper local** : modèles multilingues Tiny, Base, Small, Medium et Large v3, téléchargés à la demande depuis le dépôt officiel des modèles Whisper.cpp. Le modèle peut être téléchargé/supprimé depuis cette page. Choisir Base et 1 vCPU pour commencer sur un petit VPS. Un conteneur Docker temporaire (image CPU officielle `ghcr.io/ggml-org/whisper.cpp:main`) transcrit après l'arrêt du microphone ; il est supprimé après chaque opération. Seul le cache des modèles persiste dans `data/transcription/models`. Le premier téléchargement peut prendre plusieurs minutes.
+- **OpenAI Realtime** : clé API distincte de l'abonnement ChatGPT, modèle `gpt-live-transcribe` par défaut. Audio 24 kHz PCM, texte provisoire si fourni par le modèle et résultat final après validation du tour. Facturation par le fournisseur.
+- **Distant** : URL complète d'un endpoint HTTP `/v1/audio/transcriptions` compatible OpenAI ou `/inference` Whisper.cpp, modèle et jeton facultatif selon le protocole. Utiliser HTTPS (ou un réseau privé de confiance). Le navigateur n'accède jamais directement au serveur tiers.
+
+Tester le microphone dans les paramètres. Le bouton microphone dans la conversation démarre une dictée ; le bouton arrêt la termine et ajoute le texte au brouillon, sans l'envoyer. Annuler abandonne la dictée. HTTPS/localhost et l'autorisation du microphone sont nécessaires. Une dictée à la fois (maximum 3 minutes) ; les fichiers audio transitoires de Whisper sont supprimés après traitement. Les fournisseurs externes sont soumis à leurs propres conditions de traitement des données. Les transcripteurs ne sont pas exposés aux agents via MCP dans cette version. Le calcul dans le navigateur est une extension future.

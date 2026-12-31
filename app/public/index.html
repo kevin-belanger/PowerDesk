@@ -46,6 +46,7 @@
         <strong>Paramètres</strong>
         <button type="button" data-settings="system" class="selected" aria-current="page">État du système</button>
         <button type="button" data-settings="updates">Mises à jour<span id="settingsUpdateIndicator" class="mini-dot" hidden></span></button>
+        <button type="button" data-settings="transcription">Transcription</button>
         <button type="button" data-settings="about">À propos</button>
       </aside>
       <div class="settings-body"><div class="settings-panel" id="system"><div class="content">
@@ -68,6 +69,35 @@
         <button class="button" id="refreshDesktop" hidden>Recharger le bureau</button>
       </div>
       <p style="margin-top:15px;font-size:12px">Les données et les conteneurs d’environnement restent en place. Les services PowerPilot AI peuvent redémarrer et les terminaux connectés seront interrompus.</p>
+    </div></div><div class="settings-panel" id="transcription" hidden><div class="content">
+      <h1>Transcription vocale</h1><p>Dicte tes messages à n’importe quel moteur de conversation.</p>
+      <form id="transcriptionForm" class="manager-form">
+        <label>Transcripteur actif<select id="transcriptionProvider"><option value="off">Désactivé</option><option value="local">Whisper local (Docker)</option><option value="openai">OpenAI Realtime (API)</option><option value="remote">Serveur distant (HTTP)</option></select></label>
+        <label>Langue<select id="transcriptionLanguage"><option value="fr">Français</option><option value="en">Anglais</option><option value="auto">Détection automatique</option></select></label>
+        <div id="transcriptionLocal" class="transcription-fields" hidden>
+          <label>Modèle Whisper<select id="transcriptionLocalModel"><option value="tiny">Tiny — très léger</option><option value="base">Base — léger</option><option value="small">Small — équilibré</option><option value="medium">Medium — exigeant</option><option value="large">Large v3 — très exigeant</option></select></label>
+          <label>Processeurs alloués<select id="transcriptionThreads"><option value="1">1 vCPU</option><option value="2">2 vCPU</option><option value="4">4 vCPU</option></select></label>
+          <p id="transcriptionModelInfo" class="small-copy"></p>
+          <div class="transcription-actions"><button type="button" class="button secondary" id="transcriptionPrepare">Télécharger le modèle</button><button type="button" class="button secondary" id="transcriptionRemove">Supprimer le modèle</button></div>
+          <p class="small-copy">Le modèle est téléchargé au premier usage si nécessaire. Le conteneur s’arrête après chaque dictée.</p>
+        </div>
+        <div id="transcriptionOpenai" class="transcription-fields" hidden>
+          <label>Modèle<select id="transcriptionOpenaiModel"><option value="gpt-live-transcribe">gpt-live-transcribe — continu</option><option value="gpt-transcribe">gpt-transcribe — après la dictée</option><option value="gpt-4o-mini-transcribe">gpt-4o-mini-transcribe</option><option value="gpt-4o-transcribe">gpt-4o-transcribe</option></select></label>
+          <label>Clé API<input type="password" id="transcriptionOpenaiKey" autocomplete="new-password" placeholder="Clé API OpenAI"></label>
+          <label class="checkbox"><input type="checkbox" id="transcriptionOpenaiClear"> Oublier la clé enregistrée</label>
+          <p class="small-copy">L’utilisation de l’API est facturée séparément de l’abonnement ChatGPT.</p>
+        </div>
+        <div id="transcriptionRemote" class="transcription-fields" hidden>
+          <label>Protocole<select id="transcriptionProtocol"><option value="openai">API compatible OpenAI</option><option value="whisper">Whisper.cpp HTTP</option></select></label>
+          <label>URL complète de transcription<input id="transcriptionUrl" type="url" placeholder="https://serveur.example/v1/audio/transcriptions"></label>
+          <label id="transcriptionRemoteModelLabel">Modèle distant<input id="transcriptionRemoteModel" value="whisper-1"></label>
+          <label>Jeton API (facultatif)<input type="password" id="transcriptionRemoteKey" autocomplete="new-password"></label>
+          <label class="checkbox"><input type="checkbox" id="transcriptionRemoteClear"> Oublier le jeton enregistré</label>
+          <p class="small-copy">Utilise HTTPS pour un service public ou un réseau privé de confiance. L'audio est envoyé vers ce serveur.</p>
+        </div>
+        <div class="transcription-actions"><button type="submit" id="transcriptionSave" class="button">Enregistrer</button><span id="transcriptionStatus" role="status" class="small-copy"></span></div>
+      </form>
+      <div class="transcription-test"><h2>Tester la dictée</h2><p>Parle quelques secondes, puis arrête. Aucun message ne sera envoyé à un agent.</p><div class="transcription-actions"><button type="button" id="transcriptionTest" class="button secondary">Tester le microphone</button><button type="button" class="chat-button" id="transcriptionTestCancel" hidden>Annuler</button><span id="transcriptionTestStatus" role="status" class="small-copy"></span></div><textarea id="transcriptionTestResult" rows="4" readonly placeholder="Résultat de la transcription"></textarea></div>
     </div></div><div class="settings-panel" id="about" hidden><div class="content about-copy"><div class="brand"><img class="brand-mark" src="/assets/brand.png" alt="" width="26" height="26">PowerPilot AI <span id="aboutVersion" style="color:var(--muted);font-size:13px"></span></div><p>Bureau Web autohébergé avec environnements Linux indépendants.</p><h2>Mise à jour</h2><p>Utilise Paramètres → Mises à jour pour installer les nouvelles versions. En cas de panne, la commande de secours reste disponible depuis le VPS.</p><code>sh powerpilot update</code><p>Gestion SSH centralisée et environnements locaux ou distants. Les agents IA utilisent des conversations persistantes et un service MCP commun.</p></div></div></div>
     </div>
   </section>
@@ -366,7 +396,7 @@
       <button data-open="sshKeys" data-search="clés ssh trousseau certificat cle"><span class="start-icon">⚿</span><span><strong>Clés SSH</strong><small>Générer, importer, exporter</small></span></button>
     </div>
     <div class="start-group"><h2>Paramètres système</h2>
-      <button data-open="settings" data-search="paramètres état système version mémoire à propos"><span class="start-icon">⚙</span><span><strong>Paramètres</strong><small>État, version et informations</small></span></button>
+      <button data-open="settings" data-search="paramètres état système version mémoire transcription dictée microphone à propos"><span class="start-icon">⚙</span><span><strong>Paramètres</strong><small>État, transcription et mises à jour</small></span></button>
       <button data-open="updates" data-search="mises à jour actualiser github installer"><span class="start-icon">↻</span><span><strong>Mises à jour</strong><small>Vérifier et installer</small></span></button>
     </div>
     <p id="startEmpty" class="start-empty" hidden>Aucune application trouvée.</p>
@@ -410,6 +440,7 @@
 <script src="/assets/marked.js"></script>
 <script src="/assets/chat-render.js"></script>
 <script src="/assets/resources.js"></script>
+<script src="/assets/transcription.js"></script>
 <script src="/assets/agent-chat.js"></script>
 <script src="/assets/workbench.js"></script>
 </body></html>

@@ -1,0 +1,159 @@
+// Shared capture controller for conversation composers and the settings test.
+let activeDictation=null,transcriptionSettings=null,transcriptionLoading=false;
+const transcriptionMicIcon='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/></svg>';
+const transcriptionStopIcon='<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+async function transcriptionApi(path='',body){
+  const r=await fetch('/api/transcription'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await r.json();if(!r.ok)throw Error(data.error||'Transcription indisponible.');return data;
+}
+function releaseMicrophone(session){
+  clearTimeout(session.recordTimer);clearTimeout(session.flushTimer);
+  session.stream?.getTracks().forEach(t=>t.stop());session.stream=null;
+  try{session.node?.disconnect();session.source?.disconnect();}catch{}
+  session.context?.close().catch(()=>{});session.context=null;
+}
+function endDictation(session,status='',result=null){
+  if(activeDictation!==session)return;
+  activeDictation=null;releaseMicrophone(session);
+  if(session.ws&&session.ws.readyState<2)session.ws.close();
+  session.onState('idle',status);if(result)session.onResult(result);
+}
+function cancelDictation(owner){
+  const s=activeDictation;if(!s||s.owner!==owner)return;
+  if(s.ws?.readyState===1)s.ws.send(JSON.stringify({type:'cancel'}));
+  endDictation(s,'Dictée annulée.');
+}
+function stopDictation(owner){
+  const s=activeDictation;if(!s||s.owner!==owner||s.phase!=='recording')return;
+  s.phase='processing';clearTimeout(s.recordTimer);s.onState('processing','Transcription…');
+  const finish=()=>{
+    if(activeDictation!==s||s.flushed)return;s.flushed=true;releaseMicrophone(s);
+    if(s.ws.readyState===1)s.ws.send(JSON.stringify({type:'stop'}));else endDictation(s,'Connexion interrompue.');
+  };
+  s.finish=finish;s.node.port.postMessage('flush');s.flushTimer=setTimeout(finish,700);
+}
+async function startDictation(owner,{onState,onResult,onPartial}){
+  if(activeDictation){onState('idle','Une dictée est déjà en cours.');return;}
+  if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext||!window.AudioWorkletNode){onState('idle','Microphone indisponible. Utilise HTTPS ou localhost avec un navigateur récent.');return;}
+  const s={owner,onState,onResult,onPartial,phase:'starting',flushed:false};activeDictation=s;
+  onState('starting','Autorisation du microphone…');
+  try{
+    // Create/resume in the user gesture, including on mobile browsers.
+    try{s.context=new AudioContext({sampleRate:24000});}catch{s.context=new AudioContext();}
+    await s.context.resume();
+    const config=await transcriptionApi();
+    if(activeDictation!==s)return;
+    if(config.active==='off'){endDictation(s,'Active un transcripteur dans Paramètres.');openApp('transcription');return;}
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+    if(activeDictation!==s){stream.getTracks().forEach(t=>t.stop());return;}
+    s.stream=stream;
+    await s.context.audioWorklet.addModule('/assets/transcription-worklet.js');
+    if(activeDictation!==s)return;
+    s.node=new AudioWorkletNode(s.context,'powerpilot-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+    s.source=s.context.createMediaStreamSource(stream);
+    onState('starting','Connexion au transcripteur…');
+    const ws=s.ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/transcription/live');
+    s.node.port.onmessage=({data})=>{
+      if(activeDictation!==s)return;
+      if(data==='flushed'){s.finish?.();return;}
+      if(s.flushed||ws.readyState!==1)return;
+      if(ws.bufferedAmount>512000){endDictation(s,'Connexion audio trop lente.');return;}
+      ws.send(data);
+    };
+    ws.onmessage=e=>{
+      if(activeDictation!==s)return;
+      let msg;try{msg=JSON.parse(e.data);}catch{return;}
+      if(msg.type==='ready'){
+        s.phase='recording';s.source.connect(s.node);s.node.connect(s.context.destination);
+        s.onState('recording','Écoute en cours…');s.recordTimer=setTimeout(()=>stopDictation(owner),Math.max(1000,(msg.maxSeconds-1)*1000));
+      }else if(msg.type==='partial'){s.onPartial?.(msg.text);}
+      else if(msg.type==='processing'){s.onState('processing','Transcription…');}
+      else if(msg.type==='status'){s.onState('processing',msg.message);}
+      else if(msg.type==='final'){endDictation(s,msg.text?'':'Aucune parole reconnue.',msg);}
+      else if(msg.type==='error'){endDictation(s,msg.message);}
+      else if(msg.type==='cancelled'){endDictation(s,'Dictée annulée.');}
+    };
+    ws.onerror=()=>endDictation(s,'Connexion au transcripteur impossible.');
+    ws.onclose=()=>endDictation(s,'Connexion au transcripteur fermée.');
+    stream.getAudioTracks().forEach(t=>t.addEventListener('ended',()=>endDictation(s,'Microphone déconnecté.')));
+  }catch(e){if(activeDictation===s)endDictation(s,e.name==='NotAllowedError'?'Accès au microphone refusé.':e.message||'Microphone indisponible.');}
+}
+window.addEventListener('pagehide',()=>{if(activeDictation)cancelDictation(activeDictation.owner);});
+
+function updateTranscriptionForm(){
+  const provider=$('transcriptionProvider').value,model=$('transcriptionLocalModel').value,c=transcriptionSettings;
+  for(const [kind,id] of [['local','transcriptionLocal'],['openai','transcriptionOpenai'],['remote','transcriptionRemote']])$(id).hidden=provider!==kind;
+  const installed=!!c?.installed.includes(model),meta=c?.models[model];
+  $('transcriptionModelInfo').textContent=meta?(installed?'Modèle téléchargé':'Téléchargement : environ '+meta.download+' Mio')+' · Limite mémoire du conteneur : '+meta.memory+' Mio.':'';
+  $('transcriptionPrepare').disabled=installed||!c||c.busy||transcriptionLoading;
+  $('transcriptionRemove').disabled=!installed||!c||c.busy||transcriptionLoading;
+  $('transcriptionRemoteModelLabel').hidden=$('transcriptionProtocol').value==='whisper';
+  $('transcriptionUrl').placeholder=$('transcriptionProtocol').value==='whisper'?'http://serveur:8080/inference':'https://serveur.example/v1/audio/transcriptions';
+  $('transcriptionSave').disabled=!c||transcriptionLoading;
+  $('transcriptionTest').disabled=(!c||c.active==='off'||transcriptionLoading)&&activeDictation?.owner!=='settings-test';
+}
+function renderTranscriptionSettings(c){
+  transcriptionSettings=c;$('transcriptionProvider').value=c.active;$('transcriptionLanguage').value=c.language;
+  $('transcriptionLocalModel').value=c.local.model;$('transcriptionThreads').value=c.local.threads;
+  $('transcriptionOpenaiModel').value=c.openai.model;$('transcriptionOpenaiKey').value='';$('transcriptionOpenaiKey').placeholder=c.openai.hasKey?'Clé enregistrée':'Clé API OpenAI';
+  $('transcriptionOpenaiClear').checked=false;$('transcriptionProtocol').value=c.remote.protocol;$('transcriptionUrl').value=c.remote.url;
+  $('transcriptionRemoteModel').value=c.remote.model;$('transcriptionRemoteKey').value='';$('transcriptionRemoteKey').placeholder=c.remote.hasKey?'Jeton enregistré':'Facultatif';$('transcriptionRemoteClear').checked=false;
+  updateTranscriptionForm();
+}
+async function loadTranscriptionSettings(){
+  if(transcriptionLoading)return;
+  try{renderTranscriptionSettings(await transcriptionApi());}catch(e){$('transcriptionStatus').textContent=e.message;}
+}
+for(const id of ['transcriptionProvider','transcriptionLocalModel','transcriptionProtocol'])$(id).addEventListener('change',updateTranscriptionForm);
+$('transcriptionForm').addEventListener('submit',async e=>{
+  e.preventDefault();if(transcriptionLoading)return;
+  const body={active:$('transcriptionProvider').value,language:$('transcriptionLanguage').value,
+    local:{model:$('transcriptionLocalModel').value,threads:Number($('transcriptionThreads').value)},
+    openai:{model:$('transcriptionOpenaiModel').value,key:$('transcriptionOpenaiKey').value,clearKey:$('transcriptionOpenaiClear').checked},
+    remote:{protocol:$('transcriptionProtocol').value,url:$('transcriptionUrl').value,model:$('transcriptionRemoteModel').value,key:$('transcriptionRemoteKey').value,clearKey:$('transcriptionRemoteClear').checked}};
+  transcriptionLoading=true;updateTranscriptionForm();$('transcriptionStatus').textContent='Enregistrement…';
+  try{renderTranscriptionSettings(await transcriptionApi('',body));$('transcriptionStatus').textContent='Réglages enregistrés.';}
+  catch(e){$('transcriptionStatus').textContent=e.message;}
+  finally{transcriptionLoading=false;updateTranscriptionForm();}
+});
+async function manageTranscriptionModel(action){
+  if(transcriptionLoading)return;const model=$('transcriptionLocalModel').value;
+  if(action==='remove-model'&&!confirm('Supprimer le modèle '+model+' du serveur ?'))return;
+  transcriptionLoading=true;updateTranscriptionForm();$('transcriptionStatus').textContent=action==='prepare'?'Téléchargement… cette opération peut prendre plusieurs minutes.':'Suppression…';
+  try{transcriptionSettings=await transcriptionApi('/'+action,{model});$('transcriptionStatus').textContent=action==='prepare'?'Modèle prêt.':'Modèle supprimé.';}
+  catch(e){$('transcriptionStatus').textContent=e.message;}
+  finally{transcriptionLoading=false;updateTranscriptionForm();}
+}
+$('transcriptionPrepare').addEventListener('click',()=>manageTranscriptionModel('prepare'));
+$('transcriptionRemove').addEventListener('click',()=>manageTranscriptionModel('remove-model'));
+$('transcriptionTest').addEventListener('click',()=>{
+  if(activeDictation?.owner==='settings-test'){stopDictation('settings-test');return;}
+  $('transcriptionTestResult').value='';
+  startDictation('settings-test',{
+    onState:(state,message)=>{$('transcriptionTest').textContent=state==='recording'?'Terminer':state==='idle'?'Tester le microphone':'Patiente…';$('transcriptionTest').disabled=state==='starting'||state==='processing';$('transcriptionTestCancel').hidden=state==='idle';$('transcriptionTestStatus').textContent=message;},
+    onPartial:text=>{$('transcriptionTestResult').value=text;},
+    onResult:result=>{$('transcriptionTestResult').value=result.text;$('transcriptionTestStatus').textContent='Audio : '+result.seconds+' s · Durée totale : '+(result.elapsedMs/1000).toFixed(1)+' s';loadTranscriptionSettings();}
+  });
+});
+$('transcriptionTestCancel').addEventListener('click',()=>cancelDictation('settings-test'));
+
+function bindChatDictation(chat){
+  const r=chat.r,button=r('dictation');button.innerHTML=transcriptionMicIcon;
+  function state(phase,message){
+    chat.dictationPhase=phase;button.innerHTML=phase==='recording'?transcriptionStopIcon:transcriptionMicIcon;
+    button.title=phase==='recording'?'Terminer la dictée':'Dicter un message';button.setAttribute('aria-label',button.title);
+    button.classList.toggle('dictation-recording',phase==='recording');button.setAttribute('aria-pressed',String(phase==='recording'));
+    r('dictationCancel').hidden=phase==='idle';r('dictationStatus').textContent=message;r('dictationStatus').hidden=!message;
+    if(phase==='idle'){r('dictationPreview').hidden=true;r('dictationPreview').textContent='';}
+    updateChatComposer(chat);
+  }
+  button.addEventListener('click',()=>{
+    if(activeDictation?.owner===chat){stopDictation(chat);return;}
+    startDictation(chat,{onState:state,onPartial:text=>{r('dictationPreview').textContent=text;r('dictationPreview').hidden=!text;},onResult:result=>{
+      if(chat.record.archived||!result.text)return;
+      const input=r('prompt'),separator=input.value&&!/\s$/.test(input.value)?' ':'';
+      input.value=(input.value+separator+result.text).slice(0,input.maxLength);input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();
+    }});
+  });
+  r('dictationCancel').addEventListener('click',()=>cancelDictation(chat));
+}

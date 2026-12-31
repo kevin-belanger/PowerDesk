@@ -73,7 +73,7 @@ function updateWorkbenchConversations(list){
 function wbNavigate(view){
   if(typeof matchMedia==='function'&&matchMedia('(max-width: 760px)').matches)$('workbench').classList.add('wb-sidebar-hidden');
   wb.view=view;wbStatus('');
-  for(const chat of chatWindows.values())if(chat.w.classList.contains('wb-embedded'))chat.w.hidden=true;
+  for(const chat of chatWindows.values())if(chat.w.classList.contains('wb-embedded')){if(typeof cancelDictation==='function')cancelDictation(chat);chat.w.hidden=true;}
   $('wbChatHost').hidden=true;$('wbPane').hidden=false;
   if(view.type==='chat'){openChat(view.id).catch(e=>wbStatus(e.message));return;}
   renderWorkbenchView();renderWorkbenchSidebar();renderWorkbenchContext();
@@ -121,7 +121,7 @@ function renderWorkbenchSidebar(){
 function openWorkbenchChat(chat){
   if(typeof matchMedia==='function'&&matchMedia('(max-width: 760px)').matches)$('workbench').classList.add('wb-sidebar-hidden');
   wb.view={type:'chat',id:chat.id};wbStatus('');
-  for(const c of chatWindows.values())if(c.w.classList.contains('wb-embedded'))c.w.hidden=c!==chat;
+  for(const c of chatWindows.values())if(c.w.classList.contains('wb-embedded')){if(c!==chat&&typeof cancelDictation==='function')cancelDictation(c);c.w.hidden=c!==chat;}
   if(!chat.w.classList.contains('wb-embedded')){chat.w.classList.add('wb-embedded');$('wbChatHost').append(chat.w);}
   chat.w.hidden=false;$('wbPane').hidden=true;$('wbChatHost').hidden=false;
   $('wbBreadcrumb').textContent=chat.record.name;

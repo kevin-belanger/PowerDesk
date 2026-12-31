@@ -30,7 +30,7 @@ function startUpdateOverlay(d,local=false){
   updateSession={version:d.version,target:d.availableVersion,commit:d.latest,started:Date.now(),accepted:!local,observed:!local,lastOnline:Date.now(),finished:false};
   showUpdateOverlay('Préparation de l’installation…');
 }
-function chatDraftsPending(){return typeof chatWindows!=='undefined'&&[...chatWindows.values()].some(c=>c.attachments?.length||c.sending);}
+function chatDraftsPending(){return (typeof activeDictation!=='undefined'&&!!activeDictation)||typeof chatWindows!=='undefined'&&[...chatWindows.values()].some(c=>c.attachments?.length||c.sending);}
 function updateOverlayState(d){
   if(['applying','rollback'].includes(d.state)&&(!updateSession||updateSession.finished))startUpdateOverlay(d);
   const session=updateSession;if(!session||session.finished)return;
@@ -101,7 +101,7 @@ async function refreshUpdate(){
 async function sendUpdate(action){
   if(!updateInfo||updatePending)return;
   if(action==='apply'&&(noteDirty||chatDraftsPending())){
-    $('updateMessage').textContent=noteDirty?'Enregistre le bloc-notes avant de lancer la mise à jour.':'Envoie ou retire les pièces jointes en attente avant d’installer la mise à jour.';return;
+    $('updateMessage').textContent=noteDirty?'Enregistre le bloc-notes avant de lancer la mise à jour.':'Termine la dictée ou envoie ou retire les pièces jointes en attente avant d’installer la mise à jour.';return;
   }
   updatePending=true;$('checkUpdate').disabled=true;$('applyUpdate').disabled=true;
   const d=updateInfo;

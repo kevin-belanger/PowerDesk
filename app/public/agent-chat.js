@@ -79,7 +79,7 @@ function chatUI(id,record){
       <header class="chat-top"><div class="chat-identity"><strong data-role="name"></strong><small data-role="identity"></small></div><span class="chat-state" data-role="state"></span><div class="chat-resource-tools"><button class="chat-button" data-role="engineToggle">Moteur</button><button class="chat-button" data-role="environmentToggle">Environnements</button><button class="chat-button" data-role="connectorToggle">Connecteurs</button><button class="chat-button" data-role="filesToggle">Fichiers</button><button class="chat-button" data-role="configToggle">Réglages</button></div><button class="chat-button" data-role="resume" hidden>Reprendre</button><button class="chat-button" data-role="stopRun" hidden>Interrompre</button></header>
       <div class="chat-middle">
         <div class="chat-main"><div class="chat-transcript" data-role="transcript" aria-live="off"></div><button class="chat-jump chat-button" data-role="jump" hidden>↓ Dernier message</button>
-          <div class="chat-compose"><div class="chat-approval" data-role="approval" hidden></div><div class="chat-feedback" data-role="feedback" role="alert" hidden></div><form data-role="form" class="chat-compose-form"><div class="chat-attachments" data-role="attachments" hidden></div><textarea data-role="prompt" aria-label="Message" placeholder="Écris ton message…" maxlength="30000" rows="3"></textarea><div class="chat-compose-tools"><button type="button" class="chat-button" data-role="attach">＋ Fichier</button><button type="button" class="chat-button" data-role="shared" title="Joindre un fichier de l’espace d’échange global /shared">Échange /shared</button><input data-role="upload" type="file" multiple hidden><span data-role="model" class="small-copy"></span><span class="toolbar-spacer"></span><button type="button" class="button secondary" data-role="stop" hidden>Interrompre</button><button type="submit" class="button" data-role="send">Envoyer ↑</button></div></form></div>
+          <div class="chat-compose"><div class="chat-approval" data-role="approval" hidden></div><div class="chat-feedback" data-role="feedback" role="alert" hidden></div><form data-role="form" class="chat-compose-form"><div class="chat-attachments" data-role="attachments" hidden></div><textarea data-role="prompt" aria-label="Message" placeholder="Écris ton message…" maxlength="30000" rows="3"></textarea><div data-role="dictationPreview" class="dictation-preview" hidden></div><div data-role="dictationStatus" class="dictation-status" role="status" hidden></div><div class="chat-compose-tools"><button type="button" class="chat-button" data-role="attach">＋ Fichier</button><button type="button" class="chat-button" data-role="shared" title="Joindre un fichier de l’espace d’échange global /shared">Échange /shared</button><input data-role="upload" type="file" multiple hidden><span data-role="model" class="small-copy"></span><span class="toolbar-spacer"></span><button type="button" class="chat-button dictation-mic" data-role="dictation" title="Dicter un message" aria-label="Dicter un message"></button><button type="button" class="chat-button" data-role="dictationCancel" hidden>Annuler la dictée</button><button type="button" class="button secondary" data-role="stop" hidden>Interrompre</button><button type="submit" class="button" data-role="send">Envoyer ↑</button></div></form></div>
         </div>
         <aside class="chat-panel" data-role="panel" hidden><div class="chat-panel-head"><strong data-role="panelTitle"></strong><button class="chat-button" data-role="panelClose" aria-label="Fermer le panneau">×</button></div><div class="chat-panel-content" data-role="panelContent"></div></aside>
       </div>
@@ -88,7 +88,7 @@ function chatUI(id,record){
   const chat={id,w,r,record,timer:null,loading:false,signature:'',activitySignature:'',panel:'',draftTimer:null,draftPromise:Promise.resolve(),draftDirty:false,sending:false,initial:true,filePath:'',fileToken:0,panelToken:0,attachments:[],imageCache:new Map()};
   chatWindows.set(id,chat);registerWindow(w);
   w.onShow=()=>refreshChat(chat);
-  w.onClose=completed=>{clearTimeout(chat.timer);clearTimeout(chat.draftTimer);if(!completed&&chat.draftDirty&&!chat.sending)saveChatDraft(chat).catch(()=>{});for(const a of chat.attachments)if(a.preview)URL.revokeObjectURL(a.preview);for(const image of chat.imageCache.values())image.then(url=>URL.revokeObjectURL(url)).catch(()=>{});chatWindows.delete(id);if(typeof workbenchChatClosed==='function')workbenchChatClosed(id);if(agentShareTarget===id){agentShareTarget=null;$('sharedAgentAttach').hidden=true;}};
+  w.onClose=completed=>{if(typeof cancelDictation==='function')cancelDictation(chat);clearTimeout(chat.timer);clearTimeout(chat.draftTimer);if(!completed&&chat.draftDirty&&!chat.sending)saveChatDraft(chat).catch(()=>{});for(const a of chat.attachments)if(a.preview)URL.revokeObjectURL(a.preview);for(const image of chat.imageCache.values())image.then(url=>URL.revokeObjectURL(url)).catch(()=>{});chatWindows.delete(id);if(typeof workbenchChatClosed==='function')workbenchChatClosed(id);if(agentShareTarget===id){agentShareTarget=null;$('sharedAgentAttach').hidden=true;}};
   r('stopRun').addEventListener('click',async()=>{try{await agentApi(chatPath(id,'stop'),{});refreshChat(chat);}catch(e){chatFeedback(chat,e.message);}});
   r('resume').addEventListener('click',async()=>{try{const note=prompt('Consigne facultative pour reprendre cet agent','');if(note===null)return;await agentApi('/runs/'+chat.id+'/resume',{note});refreshChat(chat);}catch(e){chatFeedback(chat,e.message);}});
 
@@ -106,6 +106,7 @@ function chatUI(id,record){
   r('shared').addEventListener('click',()=>{agentShareTarget=id;openApp('shared');$('sharedAgentAttach').hidden=false;updateSharedActions();});
   r('form').addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files'))e.preventDefault();});
   r('form').addEventListener('drop',e=>{if(e.dataTransfer?.files.length){e.preventDefault();stageChatFiles(chat,[...e.dataTransfer.files]);}});
+  if(typeof bindChatDictation==='function')bindChatDictation(chat);
   renderChatRecord(chat,record);return chat;
 }
 async function openChat(id){
@@ -122,11 +123,14 @@ function saveChatDraft(chat){
 }
 function updateChatComposer(chat){
   const r=chat.r,c=chat.record;
-  r('send').disabled=chat.sending||!c.accountId||['running','switching','queued'].includes(c.status)||!!c.archived;
+  const dictating=chat.dictationPhase&&chat.dictationPhase!=='idle';
+  r('send').disabled=!!dictating||chat.sending||!c.accountId||['running','switching','queued'].includes(c.status)||!!c.archived;
   r('send').textContent=chat.sending?'Envoi…':'Envoyer ↑';
   r('attach').disabled=r('shared').disabled=chat.sending||!!c.archived;
+  if(r('dictation'))r('dictation').disabled=chat.sending||!!c.archived||['starting','processing'].includes(chat.dictationPhase);
 }
 async function sendChat(chat,override){
+  if(chat.dictationPhase&&chat.dictationPhase!=='idle')return;
   const text=override??chat.r('prompt').value;
   if((!text.trim()&&!chat.attachments.length)||chat.sending||['running','switching','queued'].includes(chat.record.status)||chat.record.archived)return;
   if(!chat.record.accountId){if(chat.panel!=='engine')toggleChatPanel(chat,'engine');return;}
@@ -161,7 +165,7 @@ async function makeBranch(chat,index,{draft='',send=false}={}){
 function renderChatRecord(chat,c){
   if(!chatWindows.has(chat.id))return;
   const oldResources=JSON.stringify([chat.record.environmentIds,chat.record.connectorGrants,chat.record.excludedEnvironmentIds,chat.record.excludedConnectorIds,chat.record.projectResources]);
-  const previousAccount=chat.record.accountId,previousStatus=chat.record.status;chat.record=c;const r=chat.r;
+  const previousAccount=chat.record.accountId,previousStatus=chat.record.status;chat.record=c;const r=chat.r;if(c.archived&&typeof cancelDictation==='function')cancelDictation(chat);
   r('title').textContent=c.name;r('name').textContent=c.name;chat.w.setAttribute('aria-label',c.name);chat.w.dataset.status=c.approvals?.length?'Autorisation requise':chatStates[c.status]||c.status;
   r('identity').textContent=(c.accountId?c.accountName+' · '+engineLabel(c.provider):'Aucun moteur attribué')+(c.project?' · '+c.project:'');r('state').textContent=chatStates[c.status]||c.status;r('state').dataset.state=c.status;r('state').hidden=c.status==='sleeping';r('state').title=chatStates[c.status]||c.status;
   r('model').textContent=c.accountId?(c.model||'Modèle par défaut'):'Choisir un moteur';updateChatComposer(chat);r('prompt').disabled=!!c.archived;r('stop').hidden=!['running','queued'].includes(c.status);

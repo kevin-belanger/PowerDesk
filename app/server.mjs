@@ -15,6 +15,7 @@ import { createCodexAccounts } from './codex-accounts.mjs';
 import { createAgents } from './agents.mjs';
 import { createConnectors } from './connectors.mjs';
 import { createHostSwap } from './host-swap.mjs';
+import {createTranscription} from './transcription.mjs';
 import { pipeline } from 'node:stream/promises';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -39,6 +40,7 @@ const claude=createClaudeAccounts(environments,ssh);
 const codex=createCodexAccounts(environments,ssh,{version});
 const connectors=await createConnectors(dataDir,{docker,hostDir:process.env.POWERPILOT_HOST_DIR||resolve(here,'..'),version});
 const agents=await createAgents(dataDir,{docker,environments,ssh,version,connectors,maxConcurrent:Math.max(2,Math.min(12,Number.parseInt(process.env.POWERPILOT_MAX_CONCURRENT,10)||4)),sharedPath:shared.hostPath,hostDir:process.env.POWERPILOT_HOST_DIR||resolve(here,'..')});
+const transcription=await createTranscription(dataDir,{docker,hostDir:process.env.POWERPILOT_HOST_DIR||resolve(here,'..'),WebSocket});
 const wss = new WebSocketServer({noServer:true,maxPayload:65536,perMessageDeflate:false});
 const revoked = new Map();
 const sessions = req => {
@@ -188,7 +190,7 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Set-Cookie',cookie(req));
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET'&&['/assets/environments.js','/assets/host-swap.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/connectors.js','/assets/agent-chat.js','/assets/chat-render.js','/assets/marked.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css','/assets/workbench.js','/assets/workbench.css','/assets/resources.js'].includes(path)){
+    if(req.method==='GET'&&['/assets/environments.js','/assets/host-swap.js','/assets/ssh.js','/assets/shared.js','/assets/mounts.js','/assets/ai.js','/assets/codex.js','/assets/agents.js','/assets/connectors.js','/assets/agent-chat.js','/assets/chat-render.js','/assets/marked.js','/assets/desktop.js','/assets/system.js','/assets/desktop.css','/assets/workbench.js','/assets/workbench.css','/assets/resources.js','/assets/transcription.js','/assets/transcription-worklet.js'].includes(path)){
       res.writeHead(200,{...headers,'Content-Type':path.endsWith('.css')?'text/css; charset=utf-8':'application/javascript'});return res.end(await readFile(resolve(here,'public',path.split('/').at(-1))));
     }
     if(req.method==='GET'&&Object.hasOwn(assets,path)){
@@ -196,6 +198,17 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200,{...headers,'Content-Type':type});return res.end(await readFile(resolve(deps,'node_modules',file)));
     }
     const query=new URL(req.url,'http://localhost').searchParams;
+    if(path.startsWith('/api/transcription')){
+      if(path==='/api/transcription'&&req.method==='GET')return json(res,200,await transcription.get());
+      if(req.method==='POST'){
+        if(!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
+        const body=await readJson(req);
+        if(path==='/api/transcription')return json(res,200,await transcription.save(body));
+        if(path==='/api/transcription/prepare')return json(res,200,await transcription.prepare(body.model));
+        if(path==='/api/transcription/remove-model')return json(res,200,await transcription.remove(body.model));
+      }
+      return json(res,404,{error:'Action transcription introuvable'});
+    }
     if(path.startsWith('/api/connectors')){
       if(req.method==='POST'&&!req.headers['content-type']?.startsWith('application/json'))return json(res,415,{error:'JSON requis'});
       if(path==='/api/connectors'&&req.method==='GET')return json(res,200,connectors.list().map(c=>({...c,...agents.resourceMetadata('connector',c.id)})));
@@ -424,10 +437,15 @@ const server = http.createServer(async (req, res) => {
 server.on('upgrade',(req,socket,head)=>{
   const own=sessions(req);
   const match=/^\/api\/terminal\/([a-f0-9]{64}|ssh-[a-f0-9]{32}|ai-[a-f0-9]{64})$/.exec(req.url);
-  if(!own||!sameOrigin(req,true)||!match){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
+  if(!own||!sameOrigin(req,true)||(!match&&req.url!=='/api/transcription/live')){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
   if(wss.clients.size>=10){socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');return;}
   wss.handleUpgrade(req,socket,head,ws=>{
-    ws.sessionToken=own.token;ws.environmentId=match[1];
+    ws.sessionToken=own.token;
+    if(!match){
+      const expire=setTimeout(()=>ws.close(1008,'Session expirée'),Math.max(0,own.expires*1000-Date.now()));
+      ws.on('close',()=>clearTimeout(expire));transcription.connect(ws);return;
+    }
+    ws.environmentId=match[1];
     let terminal,closed=false;
     const expire=setTimeout(()=>ws.close(1008,'Session expirée'),Math.max(0,own.expires*1000-Date.now()));
     const cleanup=()=>{closed=true;clearTimeout(expire);if(terminal?.close)terminal.close();else terminal?.stream.destroy();};
@@ -480,6 +498,7 @@ function shutdown() {
   stopping = true;
   codex.close();
   agents.close();
+  transcription.close();
   for(const ws of wss.clients)ws.terminate();
   console.log('Arrêt du serveur Web demandé');
   const deadline = setTimeout(() => {

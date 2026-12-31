@@ -5,6 +5,7 @@ import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
+import http from 'node:http';
 import { once } from 'node:events';
 import { createAdmin } from '../app/auth.mjs';
 import { createRequire } from 'node:module';
@@ -81,6 +82,35 @@ test('interface, API système et persistance après redémarrage', async () => {
     assert.match(desktop,/id="hostSwap"/);assert.equal((await request(base+'/assets/host-swap.js')).status,200);
     assert.match(desktop,/id="connectors"/);
     assert.equal((await request(base+'/assets/connectors.js')).status,200);
+    assert.match(desktop,/data-settings="transcription"/);
+    assert.equal((await request(base+'/assets/transcription.js')).status,200);
+    assert.equal((await request(base+'/assets/transcription-worklet.js')).status,200);
+    assert.equal((await fetch(base+'/api/transcription')).status,401);
+    const speech=http.createServer(async(req,res)=>{
+      const chunks=[];for await(const c of req)chunks.push(c);
+      assert.equal(req.url,'/v1/audio/transcriptions');assert.match(req.headers['content-type'],/multipart\/form-data/);
+      assert.equal(req.headers.authorization,'Bearer speech-secret');
+      assert.ok(Buffer.concat(chunks).includes(Buffer.from('RIFF')));
+      res.setHeader('Content-Type','application/json');res.end(JSON.stringify({text:'Dictée de test.'}));
+    });
+    speech.listen(0,'127.0.0.1');await once(speech,'listening');
+    try{
+      const config=await request(base+'/api/transcription',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({active:'remote',remote:{url:'http://127.0.0.1:'+speech.address().port+'/v1/audio/transcriptions',key:'speech-secret'}})});
+      assert.equal(config.status,200);assert.doesNotMatch(await config.text(),/speech-secret/);
+      const socket=new WebSocket(base.replace('http','ws')+'/api/transcription/live',{origin:base,headers:{Cookie:cookie}});
+      const messages=[];
+      await new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>{socket.terminate();reject(Error('Dictée HTTP expirée'));},5000);
+        socket.on('error',e=>{clearTimeout(timer);reject(e);});
+        socket.on('message',raw=>{
+          const msg=JSON.parse(raw);messages.push(msg);
+          if(msg.type==='ready'){socket.send(Buffer.alloc(24000));socket.send(JSON.stringify({type:'stop'}));}
+          if(msg.type==='final'||msg.type==='error'){clearTimeout(timer);resolve();}
+        });
+      });
+      assert.equal(messages.at(-1).type,'final');assert.equal(messages.at(-1).text,'Dictée de test.');
+      await request(base+'/api/transcription',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({active:'off'})});
+    }finally{await new Promise(resolve=>speech.close(resolve));}
     const postConnector=(path,body)=>request(base+'/api/connectors'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
     const created=await postConnector('',{kind:'mcp',name:'Test MCP',url:'https://example.com/mcp',bearer:'test-secret'});
     assert.equal(created.status,201);const connection=await created.json();

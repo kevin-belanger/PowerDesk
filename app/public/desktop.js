@@ -88,7 +88,8 @@ function clampWindow(w){
   Object.assign(w.style,{width:Math.max(1,width)+'px',height:Math.max(1,height)+'px',left:left+'px',top:y+'px'});
 }
 function selectSettings(section){
-  if(!['system','updates','about'].includes(section))return;
+  if(!['system','updates','transcription','about'].includes(section))return;
+  if(section!=='transcription'&&typeof cancelDictation==='function')cancelDictation('settings-test');
   settingsSection=section;
   document.querySelectorAll('.settings-panel').forEach(panel=>panel.hidden=panel.id!==section);
   document.querySelectorAll('[data-settings]').forEach(b=>{
@@ -98,6 +99,7 @@ function selectSettings(section){
   });
   if(section==='updates')refreshUpdate();
   if(section==='system')refresh();
+  if(section==='transcription')loadTranscriptionSettings();
 }
 function onAppShown(id){
   if($(id).onShow)return $(id).onShow();
@@ -117,7 +119,7 @@ function onAppShown(id){
 function openApp(id){
   if(id==='agents'&&typeof showWorkbenchHome==='function'){showWorkbenchHome();return;}
   if($(id)?.classList.contains('wb-embedded')&&typeof openWorkbenchChat==='function'){const chat=[...chatWindows.values()].find(c=>c.w.id===id);if(chat)openWorkbenchChat(chat);return;}
-  const section=['system','updates','about'].includes(id)?id:null;
+  const section=['system','updates','transcription','about'].includes(id)?id:null;
   if(section)id='settings';
   const w=$(id);if(!w?.classList.contains('window'))return;
   const wasHidden=w.hidden,newWindow=!openApps.has(id);
@@ -130,6 +132,7 @@ function openApp(id){
 }
 function minimizeApp(id){
   const w=$(id);if(!w||w.hidden)return;
+  if(typeof cancelDictation==='function'){if(id==='settings')cancelDictation('settings-test');else if(typeof chatWindows!=='undefined')for(const c of chatWindows.values())if(c.w===w||id==='workbench')cancelDictation(c);}
   w.hidden=true;
   if(active===id)focusNext();else updateDock();
 }
@@ -147,6 +150,7 @@ function closeApp(id,{completed=false}={}){
   if(id==='connectors'&&!completed&&typeof closeConnectorEditor==='function')closeConnectorEditor();
   if(id==='environmentCreate'&&!completed)cancelEnvironmentCreation();
   if(id==='sshKeys'){cancelKeyExport();if(!keyBusy){$('sshKeyText').value='';$('sshKeyFile').value='';$('sshKeyPass').value='';}}
+  if(typeof cancelDictation==='function'&&id==='settings')cancelDictation('settings-test');
   openApps.delete(id);w.hidden=true;
   if(w.dataset.dynamic==='true'){w.onClose?.(completed);wins.splice(wins.indexOf(w),1);w.remove();}
   if(active===id)focusNext();else updateDock();
