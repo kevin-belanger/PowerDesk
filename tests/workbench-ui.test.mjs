@@ -25,7 +25,7 @@ test('Interface unifiée : création rapide, projets repliables, messages non lu
   const $=id=>{assert.ok(nodes.has(id),id);return nodes.get(id);};
   const account={id:'engine1',name:'Codex',provider:'codex',state:'sleeping'},projects=[],tasks=[],runs=[],conversations=[],requests=[];
   const storage=new Map(),chatWindows=new Map(),wins=[],openApps=new Set(),desktop=new Element();
-  let ctx,seq=0;
+  let ctx,seq=0,mobile=false;const documentEvents={};
   const projectStats=p=>({...p,conversationCount:conversations.filter(c=>c.projectId===p.id).length,taskCount:tasks.filter(t=>t.projectId===p.id).length,agentCount:runs.filter(r=>r.projectId===p.id).length});
   const json=x=>JSON.parse(JSON.stringify(x)),agentApi=async(path,body)=>{
     requests.push({path,body:body?json(body):undefined});
@@ -47,7 +47,7 @@ test('Interface unifiée : création rapide, projets repliables, messages non lu
     }
     ctx.openWorkbenchChat(c);return c;
   }
-  ctx=vm.createContext({$,document:{createTextNode:t=>t},chatWindows,wins,openApps,desktop,active:null,
+  ctx=vm.createContext({$,document:{createTextNode:t=>t,addEventListener:(name,fn)=>{documentEvents[name]=fn;}},matchMedia:()=>({matches:mobile}),chatWindows,wins,openApps,desktop,active:null,
     chatNode,chatButton,renderChatMarkdown,agentApi,engineLabel:x=>x,chatStates:{sleeping:'En veille',queued:'En attente',running:'En cours'},
     openChat,openApp:id=>{const c=[...chatWindows.values()].find(c=>c.w.id===id);if(c){openApps.add(id);c.w.hidden=false;}},
     refreshChat(){},chatToast(){},updateDock(){},focusNext(){},setMaxButton(){},setInterval(){},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
@@ -81,6 +81,17 @@ test('Interface unifiée : création rapide, projets repliables, messages non lu
   await $('wbAllRuns').click();assert.match(pane.children[0].children[0].textContent,/Agents autonomes/);
   assert.ok(pane.children.some(row=>row.classList.contains('wb-row')));
   await $('wbContextToggle').click();assert.equal($('workbench').classList.contains('wb-context-hidden'),true);
+  mobile=true;ctx.wbCloseDrawers();
+  assert.equal($('wbDrawerBackdrop').hidden,true);
+  await $('wbContextToggle').click();assert.equal($('wbContextToggle').attributes['aria-expanded'],'true');
+  assert.equal($('wbDrawerBackdrop').hidden,false);
+  await $('wbContextToggle').click();assert.equal($('wbContextToggle').attributes['aria-expanded'],'false');await $('wbContextToggle').click();
+  await $('wbContextClose').click();assert.equal($('wbContextToggle').attributes['aria-expanded'],'false');assert.equal($('wbDrawerBackdrop').hidden,true);
+  await $('wbContextToggle').click();await $('wbSidebarToggle').click();assert.equal($('wbContextToggle').attributes['aria-expanded'],'false');assert.equal($('wbSidebarToggle').attributes['aria-expanded'],'true');
+  await $('wbDrawerBackdrop').click();assert.equal($('wbSidebarToggle').attributes['aria-expanded'],'false');
+  await $('wbContextToggle').click();documentEvents.keydown({key:'Escape',preventDefault(){}});assert.equal($('wbDrawerBackdrop').hidden,true);
+  await $('wbContextToggle').click();$('wbContextBody').listeners.click({target:{closest:()=>true}});assert.equal($('wbContextToggle').attributes['aria-expanded'],'false');
+
 });
 
 
@@ -94,4 +105,6 @@ test('Navigation à gauche, contexte à droite : grille et tiroirs mobiles',asyn
   const toolbar=html.match(/<header class="wb-toolbar">[^]*?<\/header>/)[0];
   assert.ok(toolbar.indexOf('wbSidebarToggle')<toolbar.indexOf('wbBreadcrumb'));
   assert.ok(toolbar.indexOf('wbContextToggle')>toolbar.indexOf('wbBreadcrumb'));
+  assert.match(html,/<aside class="wb-context" id="wbContext"[^>]*>\s*<div class="wb-context-head">.*id="wbContextClose"/);
+  assert.match(css,/\.wb-context-body\{[^}]*overflow:auto/);assert.match(css,/\.wb-drawer-backdrop:not\(\[hidden\]\)\{[^}]*z-index:4/);
 });

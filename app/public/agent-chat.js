@@ -79,7 +79,7 @@ function chatUI(id,record){
       <header class="chat-top"><div class="chat-identity"><strong data-role="name"></strong><small data-role="identity"></small></div><span class="chat-state" data-role="state"></span><div class="chat-resource-tools"><button class="chat-button" data-role="engineToggle">Moteur</button><button class="chat-button" data-role="environmentToggle">Environnements</button><button class="chat-button" data-role="connectorToggle">Connecteurs</button><button class="chat-button" data-role="filesToggle">Fichiers</button><button class="chat-button" data-role="configToggle">Réglages</button></div><button class="chat-button" data-role="resume" hidden>Reprendre</button><button class="chat-button" data-role="stopRun" hidden>Interrompre</button></header>
       <div class="chat-middle">
         <div class="chat-main"><div class="chat-transcript" data-role="transcript" aria-live="off"></div><button class="chat-jump chat-button" data-role="jump" hidden>↓ Dernier message</button>
-          <div class="chat-compose"><div class="chat-approval" data-role="approval" hidden></div><div class="chat-feedback" data-role="feedback" role="alert" hidden></div><form data-role="form" class="chat-compose-form"><div class="chat-attachments" data-role="attachments" hidden></div><textarea data-role="prompt" aria-label="Message" placeholder="Écris ton message…" maxlength="30000" rows="3"></textarea><div data-role="dictationPreview" class="dictation-preview" hidden></div><div data-role="dictationStatus" class="dictation-status" role="status" hidden></div><div class="chat-compose-tools"><button type="button" class="chat-button" data-role="attach">＋ Fichier</button><button type="button" class="chat-button" data-role="shared" title="Joindre un fichier de l’espace d’échange global /shared">Échange /shared</button><input data-role="upload" type="file" multiple hidden><span data-role="model" class="small-copy"></span><span class="toolbar-spacer"></span><button type="button" class="chat-button dictation-mic" data-role="dictation" title="Dicter un message" aria-label="Dicter un message"></button><button type="button" class="chat-button" data-role="dictationCancel" hidden>Annuler la dictée</button><button type="button" class="button secondary" data-role="stop" hidden>Interrompre</button><button type="submit" class="button" data-role="send">Envoyer ↑</button></div></form></div>
+          <div class="chat-compose"><div class="chat-approval" data-role="approval" hidden></div><div class="chat-feedback" data-role="feedback" role="alert" hidden></div><form data-role="form" class="chat-compose-form"><div class="chat-attachments" data-role="attachments" hidden></div><textarea data-role="prompt" aria-label="Message" placeholder="Écris ton message…" maxlength="30000" rows="1"></textarea><div data-role="dictationPreview" class="dictation-preview" hidden></div><div data-role="dictationStrip" class="dictation-strip" hidden><canvas data-role="dictationMeter" class="dictation-meter" width="104" height="28" role="img" aria-label="Niveau du microphone" hidden></canvas><div data-role="dictationStatus" class="dictation-status" role="status" hidden></div></div><div class="chat-compose-tools"><button type="button" class="chat-button chat-compose-icon" data-role="attach" title="Joindre un fichier" aria-label="Joindre un fichier"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.6l-9 9a6 6 0 0 1-8.5-8.5l10-10a4 4 0 0 1 5.7 5.7l-10 10a2 2 0 0 1-2.8-2.8l9-9"/></svg></button><button type="button" class="chat-button chat-compose-icon" data-role="shared" title="Joindre un fichier partagé (/shared)" aria-label="Joindre un fichier partagé"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/><circle cx="12" cy="12" r="1.5"/><circle cx="8" cy="16" r="1.5"/><circle cx="16" cy="16" r="1.5"/><path d="M11 13l-2 2m4-2 2 2"/></svg></button><input data-role="upload" type="file" multiple hidden><span data-role="model" class="small-copy"></span><span class="toolbar-spacer"></span><button type="button" class="chat-button chat-compose-icon dictation-mic" data-role="dictation" title="Dicter un message" aria-label="Dicter un message"></button><button type="button" class="chat-button chat-compose-icon" data-role="dictationCancel" title="Annuler la dictée" aria-label="Annuler la dictée" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><button type="button" class="chat-button chat-compose-icon" data-role="stop" title="Interrompre la réponse de l’IA" aria-label="Interrompre la réponse de l’IA" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button><button type="submit" class="button chat-compose-icon chat-send" data-role="send" title="Envoyer" aria-label="Envoyer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></form></div>
         </div>
         <aside class="chat-panel" data-role="panel" hidden><div class="chat-panel-head"><strong data-role="panelTitle"></strong><button class="chat-button" data-role="panelClose" aria-label="Fermer le panneau">×</button></div><div class="chat-panel-content" data-role="panelContent"></div></aside>
       </div>
@@ -88,7 +88,7 @@ function chatUI(id,record){
   const chat={id,w,r,record,timer:null,loading:false,signature:'',activitySignature:'',panel:'',draftTimer:null,draftPromise:Promise.resolve(),draftDirty:false,sending:false,initial:true,filePath:'',fileToken:0,panelToken:0,attachments:[],imageCache:new Map()};
   chatWindows.set(id,chat);registerWindow(w);
   w.onShow=()=>refreshChat(chat);
-  w.onClose=completed=>{if(typeof cancelDictation==='function')cancelDictation(chat);clearTimeout(chat.timer);clearTimeout(chat.draftTimer);if(!completed&&chat.draftDirty&&!chat.sending)saveChatDraft(chat).catch(()=>{});for(const a of chat.attachments)if(a.preview)URL.revokeObjectURL(a.preview);for(const image of chat.imageCache.values())image.then(url=>URL.revokeObjectURL(url)).catch(()=>{});chatWindows.delete(id);if(typeof workbenchChatClosed==='function')workbenchChatClosed(id);if(agentShareTarget===id){agentShareTarget=null;$('sharedAgentAttach').hidden=true;}};
+  w.onClose=completed=>{chat.composeObserver?.disconnect();if(typeof cancelDictation==='function')cancelDictation(chat);clearTimeout(chat.timer);clearTimeout(chat.draftTimer);if(!completed&&chat.draftDirty&&!chat.sending)saveChatDraft(chat).catch(()=>{});for(const a of chat.attachments)if(a.preview)URL.revokeObjectURL(a.preview);for(const image of chat.imageCache.values())image.then(url=>URL.revokeObjectURL(url)).catch(()=>{});chatWindows.delete(id);if(typeof workbenchChatClosed==='function')workbenchChatClosed(id);if(agentShareTarget===id){agentShareTarget=null;$('sharedAgentAttach').hidden=true;}};
   r('stopRun').addEventListener('click',async()=>{try{await agentApi(chatPath(id,'stop'),{});refreshChat(chat);}catch(e){chatFeedback(chat,e.message);}});
   r('resume').addEventListener('click',async()=>{try{const note=prompt('Consigne facultative pour reprendre cet agent','');if(note===null)return;await agentApi('/runs/'+chat.id+'/resume',{note});refreshChat(chat);}catch(e){chatFeedback(chat,e.message);}});
 
@@ -96,7 +96,7 @@ function chatUI(id,record){
   r('transcript').addEventListener('scroll',()=>r('jump').hidden=chatAtBottom(chat));
   r('panelClose').addEventListener('click',()=>closeChatPanel(chat));
   for(const [role,panel] of chatPanels)r(role).addEventListener('click',()=>toggleChatPanel(chat,panel));
-  r('prompt').addEventListener('input',()=>{chatFeedback(chat);chat.draftDirty=true;clearTimeout(chat.draftTimer);chat.draftTimer=setTimeout(()=>saveChatDraft(chat).catch(e=>chatFeedback(chat,e.message)),600);});
+  r('prompt').addEventListener('input',()=>{fitChatPrompt(chat);chatFeedback(chat);chat.draftDirty=true;clearTimeout(chat.draftTimer);chat.draftTimer=setTimeout(()=>saveChatDraft(chat).catch(e=>chatFeedback(chat,e.message)),600);});
   r('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();r('form').requestSubmit();}});
   r('prompt').addEventListener('paste',e=>{const files=[...(e.clipboardData?.files||[])];if(files.length){e.preventDefault();stageChatFiles(chat,files);}});
   r('form').addEventListener('submit',e=>{e.preventDefault();sendChat(chat);});
@@ -106,11 +106,16 @@ function chatUI(id,record){
   r('shared').addEventListener('click',()=>{agentShareTarget=id;openApp('shared');$('sharedAgentAttach').hidden=false;updateSharedActions();});
   r('form').addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files'))e.preventDefault();});
   r('form').addEventListener('drop',e=>{if(e.dataTransfer?.files.length){e.preventDefault();stageChatFiles(chat,[...e.dataTransfer.files]);}});
+  if(typeof ResizeObserver==='function'){
+    let lastWidth=0;
+    chat.composeObserver=new ResizeObserver(entries=>{const width=entries[0]?.contentRect.width;if(width&&width!==lastWidth){lastWidth=width;fitChatPrompt(chat);}});
+    chat.composeObserver.observe(r('form'));
+  }
   if(typeof bindChatDictation==='function')bindChatDictation(chat);
   renderChatRecord(chat,record);return chat;
 }
 async function openChat(id){
-  let chat=chatWindows.get(id),wasNew=false;if(!chat){const record=await agentApi(chatPath(id));chat=chatWindows.get(id);if(!chat){chat=chatUI(id,record);wasNew=true;}}if(typeof openWorkbenchChat==='function')openWorkbenchChat(chat);else openApp(chat.w.id);if(wasNew)requestAnimationFrame(()=>jumpChat(chat));return chat;
+  let chat=chatWindows.get(id),wasNew=false;if(!chat){const record=await agentApi(chatPath(id));chat=chatWindows.get(id);if(!chat){chat=chatUI(id,record);wasNew=true;}}if(typeof openWorkbenchChat==='function')openWorkbenchChat(chat);else openApp(chat.w.id);requestAnimationFrame(()=>{fitChatPrompt(chat);if(wasNew)jumpChat(chat);});return chat;
 }
 function chatFeedback(chat,text=''){chat.feedbackKind='operation';chat.r('feedback').textContent=text;chat.r('feedback').hidden=!text;}
 function chatAtBottom(chat){const t=chat.r('transcript');return t.scrollHeight-t.scrollTop-t.clientHeight<100;}
@@ -121,11 +126,17 @@ function saveChatDraft(chat){
   chat.draftPromise=chat.draftPromise.catch(()=>{}).then(()=>agentApi(chatPath(chat.id,'edit'),{draft})).catch(e=>{chat.draftDirty=true;throw e;});
   return chat.draftPromise;
 }
+function fitChatPrompt(chat){
+  const input=chat.r('prompt');
+  if(!input?.clientWidth)return;
+  input.style.height='auto';
+  input.style.height=input.scrollHeight+'px';
+}
 function updateChatComposer(chat){
   const r=chat.r,c=chat.record;
   const dictating=chat.dictationPhase&&chat.dictationPhase!=='idle';
   r('send').disabled=!!dictating||chat.sending||!c.accountId||['running','switching','queued'].includes(c.status)||!!c.archived;
-  r('send').textContent=chat.sending?'Envoi…':'Envoyer ↑';
+  r('send').title=chat.sending?'Envoi…':'Envoyer';r('send').setAttribute('aria-label',r('send').title);r('send').setAttribute('aria-busy',String(chat.sending));
   r('attach').disabled=r('shared').disabled=chat.sending||!!c.archived;
   if(r('dictation'))r('dictation').disabled=chat.sending||!!c.archived||['starting','processing'].includes(chat.dictationPhase);
 }
@@ -152,14 +163,14 @@ async function sendChat(chat,override){
     }
     const message=[text.trim()?text:'',paths.join('\n')].filter(Boolean).join('\n\n');
     await agentApi(chatPath(chat.id,'send'),{text:message});
-    clearChatAttachments(chat);if(chat.r('prompt').value===text){chat.r('prompt').value='';chat.draftDirty=false;}
+    clearChatAttachments(chat);if(chat.r('prompt').value===text){chat.r('prompt').value='';fitChatPrompt(chat);chat.draftDirty=false;}
     chat.record.status='running';const cached=agentConversations.find(c=>c.id===chat.id);if(cached)cached.status='running';chat.r('stop').hidden=false;await loadAgentConversations();
   }catch(e){chatFeedback(chat,e.message);}finally{chat.sending=false;updateChatComposer(chat);renderChatAttachments(chat);if(chat.draftDirty)saveChatDraft(chat).catch(e=>chatFeedback(chat,e.message));refreshChat(chat);}
 }
 window.addEventListener('pagehide',()=>{for(const chat of chatWindows.values())if(chat.draftDirty&&!chat.sending){const body=JSON.stringify({draft:chat.r('prompt').value});if(new Blob([body]).size<60000)fetch('/api/agents'+chatPath(chat.id,'edit'),{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:true}).catch(()=>{});}});
 async function makeBranch(chat,index,{draft='',send=false}={}){
   const result=await agentApi(chatPath(chat.id,'branch'),{index});
-  const branch=await openChat(result.id);if(draft){branch.r('prompt').value=draft;branch.draftDirty=true;await saveChatDraft(branch);}
+  const branch=await openChat(result.id);if(draft){branch.r('prompt').value=draft;fitChatPrompt(branch);branch.draftDirty=true;await saveChatDraft(branch);}
   await loadAgentConversations();if(send)await sendChat(branch);return branch;
 }
 function renderChatRecord(chat,c){
@@ -168,13 +179,13 @@ function renderChatRecord(chat,c){
   const previousAccount=chat.record.accountId,previousStatus=chat.record.status;chat.record=c;const r=chat.r;if(c.archived&&typeof cancelDictation==='function')cancelDictation(chat);
   r('title').textContent=c.name;r('name').textContent=c.name;chat.w.setAttribute('aria-label',c.name);chat.w.dataset.status=c.approvals?.length?'Autorisation requise':chatStates[c.status]||c.status;
   r('identity').textContent=(c.accountId?c.accountName+' · '+engineLabel(c.provider):'Aucun moteur attribué')+(c.project?' · '+c.project:'');r('state').textContent=chatStates[c.status]||c.status;r('state').dataset.state=c.status;r('state').hidden=c.status==='sleeping';r('state').title=chatStates[c.status]||c.status;
-  r('model').textContent=c.accountId?(c.model||'Modèle par défaut'):'Choisir un moteur';updateChatComposer(chat);r('prompt').disabled=!!c.archived;r('stop').hidden=!['running','queued'].includes(c.status);
+  r('model').textContent=c.accountId?(c.model||'Modèle par défaut'):'Choisir un moteur';r('model').title=r('model').textContent;updateChatComposer(chat);r('prompt').disabled=!!c.archived;r('stop').hidden=!['running','queued'].includes(c.status);
   if(c.kind==='agent'){
     r('form').hidden=true;r('resume').hidden=!['interrupted','error','cancelled'].includes(c.status)||!c.accountId;
     r('stop').hidden=true;r('stopRun').hidden=!['running','queued'].includes(c.status);r('configToggle').hidden=true;
     r('engineToggle').hidden=['queued','running','completed'].includes(c.status);
   }
-  if(chat.initial){r('prompt').value=c.draft||'';chat.initial=false;}
+  if(chat.initial){r('prompt').value=c.draft||'';fitChatPrompt(chat);chat.initial=false;}
   const signature=JSON.stringify([c.messages,c.partial,c.status,c.error,c.archived,c.accountId,!!c.activity?.length,!!c.usage]);
   if(chat.signature!==signature){
     const bottom=chatAtBottom(chat)||!chat.signature;const transcript=r('transcript'),scrollTop=transcript.scrollTop;transcript.replaceChildren();
@@ -576,5 +587,5 @@ async function renderChatConfig(chat){
   }catch(e){if(chat.panelToken===token)panel.append(chatNode('p','chat-error',e.message));return;}
   const instructions=chatField(panel,'Instructions',c.instructions,'textarea'),memory=chatField(panel,'Mémoire persistante',c.memory,'textarea');
   panel.append(chatSaveButton(chat,'Enregistrer les réglages',()=>({name:name.value,projectId:project.value||null,instructions:instructions.value,memory:memory.value})),
-    managerAction('Exporter la conversation',()=>chatExport(chat.record)),managerAction('Nouveau contexte · réglages et mémoire seulement',()=>makeBranch(chat,0)),managerAction('Résumer la conversation',()=>{chat.r('prompt').value='Résume notre conversation, les décisions, tâches en cours et informations utiles.';chat.r('prompt').focus();}),managerAction('Nouveau contexte (branche textuelle)',()=>makeBranch(chat,chat.record.messages.length)));
+    managerAction('Exporter la conversation',()=>chatExport(chat.record)),managerAction('Nouveau contexte · réglages et mémoire seulement',()=>makeBranch(chat,0)),managerAction('Résumer la conversation',()=>{chat.r('prompt').value='Résume notre conversation, les décisions, tâches en cours et informations utiles.';fitChatPrompt(chat);chat.r('prompt').focus();}),managerAction('Nouveau contexte (branche textuelle)',()=>makeBranch(chat,chat.record.messages.length)));
 }

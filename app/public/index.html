@@ -32,11 +32,15 @@
       <div class="wb-sidebar-footer"><button type="button" data-open="aiAccounts" class="wb-navitem">✳ <span>Moteurs IA</span></button><button type="button" data-open="connectors" class="wb-navitem">⊕ <span>Connecteurs</span></button></div>
     </aside>
     <div class="wb-main">
-      <header class="wb-toolbar"><button class="wb-icon" id="wbSidebarToggle" aria-label="Afficher ou masquer la navigation" title="Conversations">☰</button><div id="wbBreadcrumb">Espace de travail</div><div class="toolbar-spacer"></div><button class="wb-icon" data-open="terminal" title="Terminal">›_</button><button class="wb-icon" data-open="shared" title="Espace d’échange global /shared">▰</button><button class="wb-icon" data-open="environments" title="Environnements">▣</button><button class="wb-icon" id="wbContextToggle" aria-label="Afficher ou masquer le contexte" title="Contexte">◫</button></header>
+      <header class="wb-toolbar"><button class="wb-icon" id="wbSidebarToggle" aria-controls="wbSidebar" aria-expanded="true" aria-label="Afficher ou masquer la navigation" title="Conversations">☰</button><div id="wbBreadcrumb">Espace de travail</div><div class="toolbar-spacer"></div><button class="wb-icon" data-open="terminal" title="Terminal">›_</button><button class="wb-icon" data-open="shared" title="Espace d’échange global /shared">▰</button><button class="wb-icon" data-open="environments" title="Environnements">▣</button><button class="wb-icon" id="wbContextToggle" aria-controls="wbContext" aria-expanded="true" aria-label="Afficher ou masquer le contexte" title="Contexte">◫</button></header>
       <div id="wbPane" class="wb-pane"></div><div id="wbChatHost" class="wb-chat-host" hidden></div>
       <div class="wb-status" id="wbStatus" role="status"></div>
     </div>
-    <aside class="wb-context" id="wbContext"></aside>
+    <button type="button" id="wbDrawerBackdrop" class="wb-drawer-backdrop" aria-label="Fermer le panneau latéral" tabindex="-1" hidden></button>
+    <aside class="wb-context" id="wbContext" aria-label="Contexte">
+      <div class="wb-context-head"><h2>Contexte</h2><button type="button" class="wb-icon" id="wbContextClose" title="Fermer le contexte" aria-label="Fermer le contexte">×</button></div>
+      <div class="wb-context-body" id="wbContextBody"></div>
+    </aside>
   </section>
 
   <section class="window" id="settings" hidden data-width="920" data-height="650" data-icon="⚙" aria-label="Paramètres">
@@ -99,7 +103,7 @@
         </div>
         <div class="transcription-actions"><button type="submit" id="transcriptionSave" class="button">Enregistrer</button><span id="transcriptionStatus" role="status" class="small-copy"></span></div>
       </form>
-      <div class="transcription-test"><h2>Tester la dictée</h2><p>Parle quelques secondes, puis arrête. Aucun message ne sera envoyé à un agent.</p><div class="transcription-actions"><button type="button" id="transcriptionTest" class="button secondary">Tester le microphone</button><button type="button" class="chat-button" id="transcriptionTestCancel" hidden>Annuler</button><span id="transcriptionTestStatus" role="status" class="small-copy"></span></div><textarea id="transcriptionTestResult" rows="4" readonly placeholder="Résultat de la transcription"></textarea></div>
+      <div class="transcription-test"><h2>Tester la dictée</h2><p>Parle quelques secondes, puis arrête. Aucun message ne sera envoyé à un agent.</p><div class="transcription-actions"><button type="button" id="transcriptionTest" class="button secondary">Tester le microphone</button><button type="button" class="chat-button" id="transcriptionTestCancel" hidden>Annuler</button><canvas id="transcriptionTestMeter" class="dictation-meter" width="104" height="28" role="img" aria-label="Niveau du microphone" hidden></canvas><span id="transcriptionTestStatus" role="status" class="small-copy"></span></div><textarea id="transcriptionTestResult" rows="4" readonly placeholder="Résultat de la transcription"></textarea></div>
     </div></div><div class="settings-panel" id="about" hidden><div class="content about-copy"><div class="brand"><img class="brand-mark" src="/assets/brand.png" alt="" width="26" height="26">PowerPilot AI <span id="aboutVersion" style="color:var(--muted);font-size:13px"></span></div><p>Bureau Web autohébergé avec environnements Linux indépendants.</p><h2>Mise à jour</h2><p>Utilise Paramètres → Mises à jour pour installer les nouvelles versions. En cas de panne, la commande de secours reste disponible depuis le VPS.</p><code>sh powerpilot update</code><p>Gestion SSH centralisée et environnements locaux ou distants. Les agents IA utilisent des conversations persistantes et un service MCP commun.</p></div></div></div>
     </div>
   </section>

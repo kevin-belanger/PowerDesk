@@ -368,3 +368,31 @@ input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline
 .dictation-mic.dictation-recording{background:#732f3d;border-color:#e07888;color:#ffe1e5}
 .dictation-status{font-size:12px;color:#b7cad5;padding:4px 8px;overflow-wrap:anywhere}
 .dictation-preview{font-size:14px;color:#a5c6bb;padding:5px 8px;white-space:pre-wrap;max-height:100px;overflow:auto}
+
+/* Compact composer: one line when empty, growing only with the message. */
+.chat-compose{padding:5px clamp(9px,3%,30px) 8px}
+.chat-compose-form{padding:4px 6px;border-radius:12px}
+.chat-compose-form textarea{box-sizing:border-box;min-height:34px;max-height:min(156px,26dvh);padding:6px 7px;resize:none;overflow-y:auto;line-height:1.4}
+.chat-compose-tools{gap:4px;padding:0 2px 2px;flex-wrap:wrap}
+.chat-compose-tools .toolbar-spacer{min-width:0}
+.chat-compose-tools .small-copy{min-width:0;max-width:28%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-compose-tools .chat-compose-icon{width:34px;height:34px;min-height:34px;min-width:34px;padding:0;flex:none;border-radius:8px}
+.chat-compose-tools .chat-compose-icon:not(.chat-send):not(.dictation-recording){border-color:transparent}
+.chat-compose-tools .chat-compose-icon:hover:not(:disabled){border-color:#52746f}
+.chat-compose-tools .chat-send{border-radius:50%;margin-left:2px}
+.chat-compose-tools .dictation-mic{border-radius:50%}
+.chat-compose-tools .chat-compose-icon[aria-busy=true]{opacity:.55}
+.chat-jump{position:relative;bottom:auto;right:auto;align-self:flex-end;margin:-32px 12px 5px;flex:none}
+.dictation-strip{display:flex;align-items:center;gap:8px;min-width:0;padding:1px 7px 2px}
+.dictation-strip .dictation-status{padding:0;flex:1;min-width:0;line-height:1.4}
+.dictation-meter{display:block;width:104px;height:28px;flex:0 0 104px;background:#111c28;border-radius:5px}
+.dictation-preview{font-size:13px;padding:3px 7px;max-height:76px}
+@media(max-width:760px){
+  .chat-compose{padding:4px 6px 6px}
+  .chat-compose-form{padding:3px 5px}
+  .chat-compose-form textarea{font-size:16px;min-height:36px;max-height:min(130px,25dvh);padding:6px}
+  .chat-compose-tools{gap:3px;padding:0 1px 1px}
+  .chat-compose-tools .chat-compose-icon{min-width:40px;width:40px;min-height:40px;height:40px}
+  .chat-compose-tools .small-copy{display:none}
+  .dictation-meter{width:88px;flex-basis:88px}
+}

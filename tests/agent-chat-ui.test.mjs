@@ -73,6 +73,19 @@ test('Agents dans Chromium : navigation, ressources, brouillons, images, survol 
     assert.equal(await page.locator('#wbTabs').count(),0);assert.equal(await one.locator('[data-role=detach]').count(),0);
     assert.ok((await page.locator('#wbSidebar').boundingBox()).x<(await page.locator('.wb-main').boundingBox()).x);
     assert.ok((await page.locator('#wbContext').boundingBox()).x>(await page.locator('.wb-main').boundingBox()).x);
+    const composer=one.locator('[data-role=prompt]');assert.ok((await composer.boundingBox()).height<50);
+    await composer.fill('Une ligne\nUne autre ligne\nUne troisième ligne');assert.ok((await composer.boundingBox()).height>50);
+    await composer.fill('');
+    await page.setViewportSize({width:390,height:844});
+    await page.locator('#wbContextToggle').click();await page.locator('#wbContextClose').waitFor();
+    await page.locator('#wbContextToggle').click();assert.equal(await page.locator('#wbContext').isVisible(),false);
+    await page.locator('#wbContextToggle').click();await page.locator('#wbContextClose').click();assert.equal(await page.locator('#wbContext').isVisible(),false);
+    await page.locator('#wbContextToggle').click();await page.locator('#wbDrawerBackdrop').click({position:{x:8,y:100}});assert.equal(await page.locator('#wbContext').isVisible(),false);
+    await page.locator('#wbContextToggle').click();await page.keyboard.press('Escape');assert.equal(await page.locator('#wbContext').isVisible(),false);
+    assert.ok((await composer.boundingBox()).height<50);
+    assert.ok((await one.locator('[data-role=attach]').boundingBox()).width>=40);
+    await page.setViewportSize({width:1440,height:960});
+    await page.locator('#wbSidebarToggle').click();await page.locator('#wbContextToggle').click();
     const assistant=one.locator('.chat-message.assistant').first(),meta=assistant.locator('.chat-message-meta');
     await page.mouse.move(5,5);assert.equal(await meta.evaluate(n=>getComputedStyle(n).opacity),'0');
     const before=await assistant.boundingBox();await assistant.hover();await page.waitForFunction(()=>getComputedStyle(document.querySelector('.chat-message-meta')).opacity==='1');assert.deepEqual(await assistant.boundingBox(),before);
@@ -156,7 +169,7 @@ test('Pièces jointes : aperçus locaux, retrait avant transfert, envoi et image
   vm.runInContext('loadAgentConversations=async()=>{};refreshChat=()=>{};',ctx);
   const fields=new Map(),r=id=>{if(!fields.has(id))fields.set(id,new Node());return fields.get(id);};
   const chat={id:'test',record:{status:'sleeping',accountId:'a'},attachments:[],imageCache:new Map(),r,draftPromise:Promise.resolve(),draftDirty:false};
-  ctx.chat=chat;ctx.files=[Object.assign(new Blob(['img'],{type:'image/png'}),{name:'retirer.png'}),Object.assign(new Blob(['img'],{type:'image/png'}),{name:'garder.png'})];r('prompt').value='Analyse ceci';
+  ctx.chat=chat;const prompt=r('prompt');prompt.clientWidth=300;prompt.style={};prompt.scrollHeight=34;ctx.fitChatPrompt(chat);assert.equal(prompt.style.height,'34px');prompt.scrollHeight=95;ctx.fitChatPrompt(chat);assert.equal(prompt.style.height,'95px');ctx.files=[Object.assign(new Blob(['img'],{type:'image/png'}),{name:'retirer.png'}),Object.assign(new Blob(['img'],{type:'image/png'}),{name:'garder.png'})];r('prompt').value='Analyse ceci';
   vm.runInContext('stageChatFiles(chat,files)',ctx);
   assert.equal(chat.attachments.length,2);assert.equal(uploads.length,0);assert.equal(r('attachments').children[0].children[0].tag,'img');
   r('attachments').children[0].children.at(-1).click();assert.equal(chat.attachments.length,1);assert.equal(revoked.length,1);

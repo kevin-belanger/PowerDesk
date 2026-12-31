@@ -2,6 +2,34 @@
 let activeDictation=null,transcriptionSettings=null,transcriptionLoading=false;
 const transcriptionMicIcon='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/></svg>';
 const transcriptionStopIcon='<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+// Use the actual PCM samples already captured by the worklet; no extra audio
+// processing node, network request or simulated animation.
+function dictationLevel(buffer){
+  const samples=new Int16Array(buffer);let sum=0;
+  for(const sample of samples)sum+=sample*sample;
+  const rms=Math.sqrt(sum/Math.max(1,samples.length))/32768;
+  return Math.max(0,Math.min(1,(20*Math.log10(Math.max(rms,0.00001))+55)/45));
+}
+function createDictationMeter(canvas){
+  const ctx=canvas.getContext?.('2d'),levels=Array(13).fill(0);let listening=false;
+  function draw(){
+    if(!ctx)return;
+    const w=canvas.width,h=canvas.height,step=w/levels.length;
+    ctx.clearRect(0,0,w,h);
+    ctx.fillStyle='#72d5c3';
+    levels.forEach((level,i)=>{
+      const height=2+level*(h-6);
+      ctx.fillRect(i*step+2,(h-height)/2,Math.max(2,step-3),height);
+    });
+  }
+  return {
+    show(active){
+      canvas.hidden=!active;
+      if(active!==listening){listening=active;levels.fill(0);draw();}
+    },
+    push(level){if(listening){levels.shift();levels.push(level);draw();}}
+  };
+}
 async function transcriptionApi(path='',body){
   const r=await fetch('/api/transcription'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await r.json();if(!r.ok)throw Error(data.error||'Transcription indisponible.');return data;
@@ -32,7 +60,7 @@ function stopDictation(owner){
   };
   s.finish=finish;s.node.port.postMessage('flush');s.flushTimer=setTimeout(finish,700);
 }
-async function startDictation(owner,{onState,onResult,onPartial}){
+async function startDictation(owner,{onState,onResult,onPartial,onLevel}){
   if(activeDictation){onState('idle','Une dictée est déjà en cours.');return;}
   if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext||!window.AudioWorkletNode){onState('idle','Microphone indisponible. Utilise HTTPS ou localhost avec un navigateur récent.');return;}
   const s={owner,onState,onResult,onPartial,phase:'starting',flushed:false};activeDictation=s;
@@ -57,6 +85,7 @@ async function startDictation(owner,{onState,onResult,onPartial}){
       if(activeDictation!==s)return;
       if(data==='flushed'){s.finish?.();return;}
       if(s.flushed||ws.readyState!==1)return;
+      if(s.phase==='recording'&&onLevel)onLevel(dictationLevel(data));
       if(ws.bufferedAmount>512000){endDictation(s,'Connexion audio trop lente.');return;}
       ws.send(data);
     };
@@ -142,11 +171,13 @@ async function manageTranscriptionModel(action){
 }
 $('transcriptionPrepare').addEventListener('click',()=>manageTranscriptionModel('prepare'));
 $('transcriptionRemove').addEventListener('click',()=>manageTranscriptionModel('remove-model'));
+const settingsDictationMeter=createDictationMeter($('transcriptionTestMeter'));
 $('transcriptionTest').addEventListener('click',()=>{
   if(activeDictation?.owner==='settings-test'){stopDictation('settings-test');return;}
   $('transcriptionTestResult').value='';
   startDictation('settings-test',{
-    onState:(state,message)=>{$('transcriptionTest').textContent=state==='recording'?'Terminer':state==='idle'?'Tester le microphone':'Patiente…';$('transcriptionTest').disabled=state==='starting'||state==='processing';$('transcriptionTestCancel').hidden=state==='idle';$('transcriptionTestStatus').textContent=message;},
+    onLevel:level=>settingsDictationMeter.push(level),
+    onState:(state,message)=>{settingsDictationMeter.show(state==='recording');$('transcriptionTest').textContent=state==='recording'?'Terminer':state==='idle'?'Tester le microphone':'Patiente…';$('transcriptionTest').disabled=state==='starting'||state==='processing';$('transcriptionTestCancel').hidden=state==='idle';$('transcriptionTestStatus').textContent=message;},
     onPartial:text=>{const out=$('transcriptionTestResult');out.value=text;out.scrollTop=out.scrollHeight;},
     onResult:result=>{$('transcriptionTestResult').value=result.text;$('transcriptionTestStatus').textContent=result.incomplete?'Transcription interrompue — texte reconnu conservé.':'Audio : '+result.seconds+' s · Attente après arrêt : '+((result.tailMs??result.elapsedMs)/1000).toFixed(1)+' s';loadTranscriptionSettings();}
   });
@@ -154,18 +185,19 @@ $('transcriptionTest').addEventListener('click',()=>{
 $('transcriptionTestCancel').addEventListener('click',()=>cancelDictation('settings-test'));
 
 function bindChatDictation(chat){
-  const r=chat.r,button=r('dictation');button.innerHTML=transcriptionMicIcon;
+  const r=chat.r,button=r('dictation'),meter=createDictationMeter(r('dictationMeter'));button.innerHTML=transcriptionMicIcon;
   function state(phase,message){
     chat.dictationPhase=phase;button.innerHTML=phase==='recording'?transcriptionStopIcon:transcriptionMicIcon;
     button.title=phase==='recording'?'Terminer la dictée':'Dicter un message';button.setAttribute('aria-label',button.title);
     button.classList.toggle('dictation-recording',phase==='recording');button.setAttribute('aria-pressed',String(phase==='recording'));
+    meter.show(phase==='recording');r('dictationStrip').hidden=phase!=='recording'&&!message;
     r('dictationCancel').hidden=phase==='idle';r('dictationStatus').textContent=message;r('dictationStatus').hidden=!message;
     if(phase==='idle'){r('dictationPreview').hidden=true;r('dictationPreview').textContent='';}
     updateChatComposer(chat);
   }
   button.addEventListener('click',()=>{
     if(activeDictation?.owner===chat){stopDictation(chat);return;}
-    startDictation(chat,{onState:state,onPartial:text=>{const preview=r('dictationPreview');preview.textContent=text;preview.hidden=!text;preview.scrollTop=preview.scrollHeight;},onResult:result=>{
+    startDictation(chat,{onState:state,onLevel:level=>meter.push(level),onPartial:text=>{const preview=r('dictationPreview');preview.textContent=text;preview.hidden=!text;preview.scrollTop=preview.scrollHeight;},onResult:result=>{
       if(chat.record.archived||!result.text)return;
       const input=r('prompt'),separator=input.value&&!/\s$/.test(input.value)?' ':'';
       input.value=(input.value+separator+result.text).slice(0,input.maxLength);input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();
