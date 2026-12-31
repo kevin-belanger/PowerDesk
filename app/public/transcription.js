@@ -86,7 +86,12 @@ function updateTranscriptionForm(){
   const installed=!!c?.installed.includes(model),meta=c?.models[model];
   $('transcriptionModelInfo').textContent=meta?(installed?'Modèle téléchargé':'Téléchargement : environ '+meta.download+' Mio')+' · Limite mémoire du conteneur : '+meta.memory+' Mio.':'';
   $('transcriptionPrepare').disabled=installed||!c||c.busy||transcriptionLoading;
-  $('transcriptionRemove').disabled=!installed||!c||c.busy||transcriptionLoading;
+  const activeModel=c?.active==='local'&&c.local.model===model;
+  $('transcriptionRemove').disabled=!installed||!c||c.busy||transcriptionLoading||activeModel;
+  $('transcriptionRemove').title=activeModel?'Désactive Whisper ou enregistre un autre modèle avant de le supprimer.':'Supprimer le modèle téléchargé';
+  const localStatus=c?.localStatus;
+  $('transcriptionLocalStatus').textContent=c?.active==='local'?(localStatus?.message||''):'Whisper non sélectionné.';
+  $('transcriptionLocalStatus').dataset.state=localStatus?.state||'stopped';
   $('transcriptionRemoteModelLabel').hidden=$('transcriptionProtocol').value==='whisper';
   $('transcriptionUrl').placeholder=$('transcriptionProtocol').value==='whisper'?'http://serveur:8080/inference':'https://serveur.example/v1/audio/transcriptions';
   $('transcriptionSave').disabled=!c||transcriptionLoading;
@@ -94,7 +99,7 @@ function updateTranscriptionForm(){
 }
 function renderTranscriptionSettings(c){
   transcriptionSettings=c;$('transcriptionProvider').value=c.active;$('transcriptionLanguage').value=c.language;
-  $('transcriptionLocalModel').value=c.local.model;$('transcriptionThreads').value=c.local.threads;
+  $('transcriptionLocalModel').value=c.local.model;$('transcriptionThreads').value=c.local.threads;$('transcriptionMode').value=c.local.mode||'always';
   $('transcriptionOpenaiModel').value=c.openai.model;$('transcriptionOpenaiKey').value='';$('transcriptionOpenaiKey').placeholder=c.openai.hasKey?'Clé enregistrée':'Clé API OpenAI';
   $('transcriptionOpenaiClear').checked=false;$('transcriptionProtocol').value=c.remote.protocol;$('transcriptionUrl').value=c.remote.url;
   $('transcriptionRemoteModel').value=c.remote.model;$('transcriptionRemoteKey').value='';$('transcriptionRemoteKey').placeholder=c.remote.hasKey?'Jeton enregistré':'Facultatif';$('transcriptionRemoteClear').checked=false;
@@ -104,11 +109,21 @@ async function loadTranscriptionSettings(){
   if(transcriptionLoading)return;
   try{renderTranscriptionSettings(await transcriptionApi());}catch(e){$('transcriptionStatus').textContent=e.message;}
 }
+// Refresh runtime state without overwriting unsaved fields.
+window.setInterval?.(async()=>{
+  if($('settings').hidden||$('transcription').hidden||transcriptionLoading||!transcriptionSettings)return;
+  try{
+    const state=await transcriptionApi();
+    if(transcriptionLoading)return;
+    Object.assign(transcriptionSettings,{localStatus:state.localStatus,installed:state.installed,busy:state.busy});
+    updateTranscriptionForm();
+  }catch{}
+},3000);
 for(const id of ['transcriptionProvider','transcriptionLocalModel','transcriptionProtocol'])$(id).addEventListener('change',updateTranscriptionForm);
 $('transcriptionForm').addEventListener('submit',async e=>{
   e.preventDefault();if(transcriptionLoading)return;
   const body={active:$('transcriptionProvider').value,language:$('transcriptionLanguage').value,
-    local:{model:$('transcriptionLocalModel').value,threads:Number($('transcriptionThreads').value)},
+    local:{model:$('transcriptionLocalModel').value,threads:Number($('transcriptionThreads').value),mode:$('transcriptionMode').value},
     openai:{model:$('transcriptionOpenaiModel').value,key:$('transcriptionOpenaiKey').value,clearKey:$('transcriptionOpenaiClear').checked},
     remote:{protocol:$('transcriptionProtocol').value,url:$('transcriptionUrl').value,model:$('transcriptionRemoteModel').value,key:$('transcriptionRemoteKey').value,clearKey:$('transcriptionRemoteClear').checked}};
   transcriptionLoading=true;updateTranscriptionForm();$('transcriptionStatus').textContent='Enregistrement…';

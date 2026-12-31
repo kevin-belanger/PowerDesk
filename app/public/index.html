@@ -77,9 +77,11 @@
         <div id="transcriptionLocal" class="transcription-fields" hidden>
           <label>Modèle Whisper<select id="transcriptionLocalModel"><option value="tiny">Tiny — très léger</option><option value="base">Base — léger</option><option value="small">Small — équilibré</option><option value="medium">Medium — exigeant</option><option value="large">Large v3 — très exigeant</option></select></label>
           <label>Processeurs alloués<select id="transcriptionThreads"><option value="1">1 vCPU</option><option value="2">2 vCPU</option><option value="4">4 vCPU</option></select></label>
+          <label>Disponibilité du modèle<select id="transcriptionMode"><option value="always">Toujours actif (recommandé)</option><option value="idle">À la demande — arrêt après 15 min</option></select></label>
           <p id="transcriptionModelInfo" class="small-copy"></p>
+          <p id="transcriptionLocalStatus" class="small-copy" role="status"></p>
           <div class="transcription-actions"><button type="button" class="button secondary" id="transcriptionPrepare">Télécharger le modèle</button><button type="button" class="button secondary" id="transcriptionRemove">Supprimer le modèle</button></div>
-          <p class="small-copy">Le modèle est téléchargé au premier usage si nécessaire. Le conteneur s’arrête après chaque dictée.</p>
+          <p class="small-copy">Le modèle reste chargé en mémoire en mode Toujours actif. En mode À la demande, il se charge dès le début d’une dictée et se décharge après 15 minutes sans dictée.</p>
         </div>
         <div id="transcriptionOpenai" class="transcription-fields" hidden>
           <label>Modèle<select id="transcriptionOpenaiModel"><option value="gpt-live-transcribe">gpt-live-transcribe — continu</option><option value="gpt-transcribe">gpt-transcribe — après la dictée</option><option value="gpt-4o-mini-transcribe">gpt-4o-mini-transcribe</option><option value="gpt-4o-transcribe">gpt-4o-transcribe</option></select></label>

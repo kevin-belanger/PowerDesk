@@ -498,7 +498,7 @@ function shutdown() {
   stopping = true;
   codex.close();
   agents.close();
-  transcription.close();
+  const transcriptionClosing=transcription.close().catch(()=>{});
   for(const ws of wss.clients)ws.terminate();
   console.log('Arrêt du serveur Web demandé');
   const deadline = setTimeout(() => {
@@ -507,7 +507,8 @@ function shutdown() {
     process.exit(0);
   }, 2000);
   deadline.unref();
-  server.close(() => {
+  server.close(async () => {
+    await transcriptionClosing;
     clearTimeout(deadline);
     process.exit(0);
   });

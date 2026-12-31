@@ -20,7 +20,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
 const temp=async fn=>{const dir=await mkdtemp(join(tmpdir(),'pp-dictation-'));try{await fn(dir);}finally{await rm(dir,{recursive:true,force:true});}};
 
 test('Dictée : réglages persistants, secrets masqués, fournisseur actif, WAV et annulation',()=>temp(async dir=>{
-  const calls=[],runtime={cleanup:async()=>{},installed:async()=>['base'],removeModel:async model=>calls.push(['remove',model]),run:async opts=>{calls.push(opts);return 'Bonjour PowerPilot.';}};
+  const calls=[],warmups=[],runtime={cleanup:async()=>{},installed:async()=>['base'],removeModel:async model=>calls.push(['remove',model]),run:async opts=>{calls.push(opts);return 'Bonjour PowerPilot.';},prepare:async opts=>calls.push(opts),ensure:async local=>warmups.push(local),stop:async()=>{},status:()=>({state:'ready'})};
   let manager=await createTranscription(dir,{runtime});
   assert.equal((await manager.get()).active,'off');
   const off=new Socket();manager.connect(off);assert.equal(off.sent[0].type,'error');
@@ -29,7 +29,7 @@ test('Dictée : réglages persistants, secrets masqués, fournisseur actif, WAV 
   assert.doesNotMatch(JSON.stringify(await manager.get()),/private-key|remote-key/);
   assert.equal((await manager.get()).openai.hasKey,true);
   manager=await createTranscription(dir,{runtime});
-  assert.equal((await manager.get()).local.model,'small');
+  assert.equal((await manager.get()).local.model,'small');assert.equal((await manager.get()).local.mode,'always');assert.equal(warmups.length,2);
   const ws=new Socket();manager.connect(ws);assert.equal(ws.sent[0].type,'ready');
   const second=new Socket();manager.connect(second);assert.match(second.sent[0].message,/déjà/);
   await assert.rejects(()=>manager.save({active:'off'}),{status:409});
@@ -74,12 +74,53 @@ test('OpenAI : configuration Realtime officielle, audio, delta et commit manuel'
   upstream.message({type:'conversation.item.input_audio_transcription.completed',transcript:'Bonjour'});
   client.close();assert.deepEqual(events,['ready','Bon','Bonjour']);
 });
-test('Whisper : conteneur éphémère limité, modèle persistant et nettoyage sur erreur',()=>temp(async dir=>{
-  let create,removed=0;
-  const fake={listContainers:async()=>[],getImage:()=>({inspect:async()=>{}}),createContainer:async opts=>{create=opts;return {start:async()=>{},wait:async()=>({StatusCode:1}),remove:async()=>{removed++;}};}};
-  const runtime=createWhisperRuntime(fake,dir,'/host');
+test('Whisper : serveur unique réutilisé, réseau privé, limites CPU/RAM et arrêt explicite',()=>temp(async dir=>{
+  let create,created=0,removed=0,running=false;
+  const fake={listContainers:async()=>[],getImage:()=>({inspect:async()=>{}}),createContainer:async opts=>{
+    create=opts;created++;return {start:async()=>{running=true;},inspect:async()=>({State:{Running:running}}),remove:async()=>{removed++;running=false;}};
+  }};
+  const runtime=createWhisperRuntime(fake,dir,'/host',{fetcher:async(url,opts)=>{
+    if(url.endsWith('/'))return new Response('',{status:running?200:503});
+    assert.equal(url,'http://powerpilot-whisper-server:8080/inference');assert.equal(opts.body.get('language'),'fr');
+    assert.equal(Buffer.from(await opts.body.get('file').arrayBuffer()).readUInt32LE(24),16000);
+    return Response.json({text:'Texte Whisper.'});
+  }});
   await runtime.cleanup();
-  await assert.rejects(()=>runtime.run({model:'base',threads:1,language:'fr',wav:pcmWav(audio,16000),signal:new AbortController().signal}),/Whisper a échoué/);
-  assert.equal(create.HostConfig.NanoCpus,1e9);assert.equal(create.HostConfig.Memory,1024**3);assert.equal(create.HostConfig.PortBindings,undefined);
-  assert.match(create.Cmd[0],/ggml-base.bin/);assert.match(create.Cmd[0],/whisper-cli/);assert.equal(removed,1);
+  const local={model:'base',threads:1};
+  await Promise.all([runtime.ensure(local),runtime.ensure(local)]);
+  assert.equal(runtime.status().state,'ready');assert.equal(created,1);
+  const opts={...local,language:'fr',wav:pcmWav(audio,16000),signal:new AbortController().signal};
+  assert.equal(await runtime.run(opts),'Texte Whisper.');assert.equal(await runtime.run(opts),'Texte Whisper.');
+  assert.equal(created,1);assert.equal(removed,0);
+  assert.equal(create.HostConfig.NanoCpus,1e9);assert.equal(create.HostConfig.Memory,1024**3);
+  assert.equal(create.HostConfig.NetworkMode,'powerpilot-ai_default');assert.equal(create.HostConfig.PortBindings,undefined);
+  assert.match(create.Cmd[0],/ggml-base.bin/);assert.match(create.Cmd[0],/whisper-server/);
+  await runtime.stop();assert.equal(runtime.status().state,'stopped');assert.equal(removed,1);
+  await runtime.ensure(local);assert.equal(created,2);await runtime.stop();
+}));
+test('Mode toujours actif par défaut, changement de modèle et arrêt uniquement après inactivité',()=>temp(async dir=>{
+  const calls=[];let state='stopped';
+  const runtime={cleanup:async()=>{},installed:async()=>[],status:()=>({state}),ensure:async local=>{state='ready';calls.push('warm:'+local.model);},stop:async()=>{state='stopped';calls.push('stop');},prepare:async()=>{},removeModel:async()=>{},run:async()=>'ok'};
+  const manager=await createTranscription(dir,{runtime,idleMs:40});
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  await manager.save({active:'local'});
+  assert.equal((await manager.get()).local.mode,'always');assert.equal(state,'ready');
+  await wait(70);assert.equal(state,'ready');assert.deepEqual(calls,['warm:base']);
+  await manager.save({local:{mode:'idle'}});assert.equal(state,'ready');
+  const ws=new Socket();manager.connect(ws);await wait(70);assert.equal(state,'ready'); // microphone open: never unload
+  ws.audio(audio);ws.command('stop');await tick();assert.equal(ws.sent.at(-1).text,'ok');
+  await wait(70);assert.equal(state,'stopped');
+  const ws2=new Socket();manager.connect(ws2);assert.equal(ws2.sent[0].type,'ready');assert.equal(state,'ready');ws2.command('cancel');
+  await manager.save({local:{model:'small',mode:'always'}});
+  assert.equal(calls.at(-2),'stop');assert.equal(calls.at(-1),'warm:small');
+  await assert.rejects(()=>manager.remove('small'),{status:409});
+  await manager.save({active:'off'});assert.equal(state,'stopped');
+  await manager.close();
+}));
+test('Whisper : échec de chargement et nettoyage de la référence au serveur',()=>temp(async dir=>{
+  let removed=0;
+  const fake={listContainers:async()=>[],getImage:()=>({inspect:async()=>{}}),createContainer:async()=>({start:async()=>{},inspect:async()=>({State:{Running:false}}),remove:async()=>{removed++;}})};
+  const runtime=createWhisperRuntime(fake,dir,'/host',{fetcher:async()=>new Response('',{status:503})});
+  await runtime.cleanup();await assert.rejects(()=>runtime.ensure({model:'base',threads:1}),/s’est arrêté/);assert.equal(runtime.status().state,'error');assert.equal(removed,1);
+  await runtime.stop();assert.equal(runtime.status().state,'stopped');
 }));

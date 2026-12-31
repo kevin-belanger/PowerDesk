@@ -5,7 +5,7 @@ import {createWhisperRuntime,whisperModels} from './transcription-runtime.mjs';
 
 const RATE=24000,MAX_SECONDS=180,MAX_BYTES=RATE*2*MAX_SECONDS;
 const fail=(status,message)=>Object.assign(Error(message),{status});
-const defaults=()=>({active:'off',language:'fr',local:{model:'base',threads:1},openai:{model:'gpt-live-transcribe',key:''},remote:{protocol:'openai',url:'',model:'whisper-1',key:''}});
+const defaults=()=>({active:'off',language:'fr',local:{model:'base',threads:1,mode:'always'},openai:{model:'gpt-live-transcribe',key:''},remote:{protocol:'openai',url:'',model:'whisper-1',key:''}});
 const providers=['off','local','openai','remote'];
 const openaiModels=['gpt-live-transcribe','gpt-transcribe','gpt-4o-mini-transcribe','gpt-4o-transcribe'];
 function option(v,values,label){if(!values.includes(v))throw fail(400,label+' invalide.');return v;}
@@ -18,7 +18,7 @@ function endpoint(raw){
 }
 function configure(old,body){
   const active=option(body.active??old.active,providers,'Transcripteur'),language=option(body.language??old.language,['auto','fr','en'],'Langue');
-  const local={model:option(body.local?.model??old.local.model,Object.keys(whisperModels),'Modèle Whisper'),threads:option(Number(body.local?.threads??old.local.threads),[1,2,4],'Nombre de processeurs')};
+  const local={model:option(body.local?.model??old.local.model,Object.keys(whisperModels),'Modèle Whisper'),threads:option(Number(body.local?.threads??old.local.threads),[1,2,4],'Nombre de processeurs'),mode:option(body.local?.mode??old.local.mode??'always',['always','idle'],'Mode de fonctionnement')};
   const openai={model:option(body.openai?.model??old.openai.model,openaiModels,'Modèle OpenAI'),key:secret(body.openai?.key,old.openai.key,body.openai?.clearKey)};
   const remote={protocol:option(body.remote?.protocol??old.remote.protocol,['openai','whisper'],'Protocole'),url:endpoint(body.remote?.url??old.remote.url),model:body.remote?.model??old.remote.model,key:secret(body.remote?.key,old.remote.key,body.remote?.clearKey)};
   if(typeof remote.model!=='string'||remote.model.length>200||/[\r\n\0]/.test(remote.model))throw fail(400,'Modèle distant invalide.');
@@ -27,7 +27,7 @@ function configure(old,body){
   return {active,language,local,openai,remote};
 }
 export function pcmWav(pcm,rate=RATE){
-  // Whisper's local CLI requires 16 kHz. The capture is normalized to 24 kHz.
+  // Whisper receives 16 kHz WAV. The capture is normalized to 24 kHz.
   let bytes=pcm;
   if(rate===16000){
     const count=Math.floor(pcm.length/2*2/3);bytes=Buffer.alloc(count*2);
@@ -88,28 +88,45 @@ export function openRealtime(config,WebSocket,{ready,partial,final,error}){
   };
 }
 
-export async function createTranscription(dataDir,{docker,hostDir,WebSocket,fetcher=fetch,runtime=createWhisperRuntime(docker,dataDir,hostDir)}={}){
+export async function createTranscription(dataDir,{docker,hostDir,WebSocket,fetcher=fetch,idleMs=15*60*1000,runtime=createWhisperRuntime(docker,dataDir,hostDir)}={}){
   const dir=resolve(dataDir,'transcription'),file=resolve(dir,'settings.json');
   await mkdir(dir,{recursive:true,mode:0o700});
   await runtime.cleanup();
-  let config=await readFile(file,'utf8').then(JSON.parse).catch(e=>{if(e.code==='ENOENT')return defaults();throw e;});
-  let busy=false,controller=null;
-  const begin=()=>{if(busy)throw fail(409,'Une transcription ou une préparation est déjà en cours.');busy=true;controller=new AbortController();return controller;};
-  const release=job=>{if(controller===job){controller=null;busy=false;}};
-  const get=async()=>({active:config.active,language:config.language,local:config.local,openai:{model:config.openai.model,hasKey:!!config.openai.key},remote:{protocol:config.remote.protocol,url:config.remote.url,model:config.remote.model,hasKey:!!config.remote.key},models:whisperModels,installed:await runtime.installed(),busy,maxSeconds:MAX_SECONDS});
+  let config=configure(defaults(),await readFile(file,'utf8').then(JSON.parse).catch(e=>{if(e.code==='ENOENT')return {};throw e;}));
+  let busy=false,controller=null,idleTimer=null,closed=false;
+  const clearIdle=()=>{clearTimeout(idleTimer);idleTimer=null;};
+  const warm=()=>runtime.ensure(config.local).catch(()=>{}); // background; never delay Web startup or microphone capture
+  const scheduleIdle=()=>{
+    clearIdle();
+    if(closed||busy||config.active!=='local'||config.local.mode!=='idle'||runtime.status().state==='stopped')return;
+    idleTimer=setTimeout(()=>runtime.stop().catch(()=>{}),idleMs);idleTimer.unref?.();
+  };
+  const begin=()=>{if(busy)throw fail(409,'Une transcription ou une préparation est déjà en cours.');clearIdle();busy=true;controller=new AbortController();return controller;};
+  const release=job=>{if(controller===job){controller=null;busy=false;if(!closed&&config.active==='local'&&config.local.mode==='always'&&job.signal.aborted&&runtime.status().state==='stopped')warm();scheduleIdle();}};
+  const get=async()=>({active:config.active,language:config.language,local:config.local,localStatus:runtime.status(),openai:{model:config.openai.model,hasKey:!!config.openai.key},remote:{protocol:config.remote.protocol,url:config.remote.url,model:config.remote.model,hasKey:!!config.remote.key},models:whisperModels,installed:await runtime.installed(),busy,maxSeconds:MAX_SECONDS});
   async function save(body){
-    if(busy)throw fail(409,'Termine la transcription avant de modifier les réglages.');
-    const next=configure(config,body),tmp=file+'.'+randomUUID();
-    await writeFile(tmp,JSON.stringify(next),{mode:0o600});await rename(tmp,file);config=next;return get();
+    const next=configure(config,body),job=begin(),tmp=file+'.'+randomUUID();
+    try{
+      if(config.active==='local'&&(next.active!=='local'||next.local.model!==config.local.model||next.local.threads!==config.local.threads))await runtime.stop();
+      await writeFile(tmp,JSON.stringify(next),{mode:0o600});await rename(tmp,file);config=next;
+      if(config.active==='local'&&config.local.mode==='always')warm();
+    }finally{release(job);}
+    return get();
   }
   async function prepare(model){
     if(!Object.hasOwn(whisperModels,model))throw fail(400,'Modèle Whisper invalide.');
     const job=begin(),timer=setTimeout(()=>job.abort(Error('Préparation trop longue.')),15*60*1000);
-    try{await runtime.run({model,threads:config.local.threads,language:config.language,signal:job.signal});}
-    finally{clearTimeout(timer);release(job);}
+    try{
+      if(config.active==='local'&&model===config.local.model)await runtime.ensure(config.local);
+      else await runtime.prepare({model,threads:config.local.threads,signal:job.signal});
+    }finally{clearTimeout(timer);release(job);}
     return get();
   }
-  async function remove(model){const job=begin();try{await runtime.removeModel(model);}finally{release(job);}return get();}
+  async function remove(model){
+    if(config.active==='local'&&config.local.model===model)throw fail(409,'Sélectionne un autre modèle ou désactive Whisper avant de supprimer ce modèle.');
+    const job=begin();try{await runtime.removeModel(model);}finally{release(job);}return get();
+  }
+  if(config.active==='local'&&config.local.mode==='always')warm();
   function connect(ws){
     const tell=msg=>{if(ws.readyState===1)ws.send(JSON.stringify(msg));};
     if(config.active==='off'){tell({type:'error',message:'Active un transcripteur dans Paramètres → Transcription.'});ws.close();return;}
@@ -154,7 +171,10 @@ export async function createTranscription(dataDir,{docker,hostDir,WebSocket,fetc
     if(chosen.active==='openai'){
       try{realtime=openRealtime(chosen,WebSocket,{ready,partial:delta=>{interim=(interim+delta).slice(0,30000);tell({type:'partial',text:interim});},final:finish,error:m=>close('error',m)});}
       catch{close('error','Impossible de connecter OpenAI.');}
-    }else ready();
+    }else{
+      if(chosen.active==='local')warm();
+      ready();
+    }
   }
-  return {get,save,prepare,remove,connect,close:()=>controller?.abort()};
+  return {get,save,prepare,remove,connect,close:()=>{closed=true;clearIdle();controller?.abort();return runtime.stop();}};
 }
